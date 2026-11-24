@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\NotificationLook;
 use Illuminate\Database\Eloquent\Model;
 
 class GmuNotification extends Model
@@ -17,18 +18,7 @@ class GmuNotification extends Model
     /** The page where the person acts on this, the same one the email's button opens. */
     public function actionUrl(): ?string
     {
-        $related = $this->related_type ? $this->related : null;
-
-        return match (true) {
-            // An agreement waiting for the PI opens the agreement itself (the owner's "Staff Pages" design).
-            $related instanceof \App\Models\Seed\SeedApplication && $this->type === 'seed_agreement'
-                && $this->user_id === $related->pi_id && $related->status === \App\Support\SeedGrant::AGREEMENT_ISSUED
-                => route('seed.applications.agreement', $related),
-            $related instanceof \App\Models\Seed\SeedApplication && $this->user !== null
-                => app(\App\Services\SeedGrant\Workflow::class)->linkFor($this->user, $related),
-            $related instanceof \App\Models\Seed\SeedCall => route('seed.calls.show', $related),
-            default => null,
-        };
+        return $this->user ? NotificationLook::url($this->type, $this->user, NotificationLook::subject($this)) : null;
     }
 
     public function markAsRead(): void

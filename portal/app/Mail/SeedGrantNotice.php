@@ -24,7 +24,7 @@ class SeedGrantNotice extends Mailable
         'action'   => ['band' => '#1D4FC4', 'muted' => '#BCD0FB', 'chip' => '#F59E0B', 'chipInk' => '#451A03', 'kicker' => 'Action needed'],
         'deadline' => ['band' => '#1D4FC4', 'muted' => '#BCD0FB', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Reminder'],
         'call'     => ['band' => '#1D4FC4', 'muted' => '#BCD0FB', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'New call'],
-        'review'   => ['band' => '#047857', 'muted' => '#A7F3D0', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Review'],
+        'review'   => ['band' => '#047857', 'muted' => '#A7F3D0', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Review assigned'],
         'approval' => ['band' => '#4338CA', 'muted' => '#C7D2FE', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Awaiting decision'],
         'outcome'  => ['band' => '#18181B', 'muted' => '#A1A1AA', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Decision'],
         'gmu'      => ['band' => '#18181B', 'muted' => '#A1A1AA', 'chip' => '#F59E0B', 'chipInk' => '#451A03', 'kicker' => 'Action needed'],
@@ -51,47 +51,39 @@ class SeedGrantNotice extends Mailable
     ) {}
 
     /** The email for one person about one application or call. */
-    public static function for(User $user, string $type, string $headline, string $body, string $url, SeedApplication|SeedCall $subject): self
+    public static function for(User $user, string $type, string $headline, string $body, SeedApplication|SeedCall $subject): self
     {
         $application = $subject instanceof SeedApplication ? $subject : null;
-        $isPi = $application && $user->id === $application->pi_id;
-        $gmu = $user->can('manage-seed-grants');
+        $audience = NotificationLook::audience($type, $user, $subject);
 
-        $kind = match (true) {
-            $subject instanceof SeedCall                          => 'call',
-            $type === 'seed_reminder'                             => 'deadline',
-            $type === 'seed_approval'                             => 'approval',
-            $type === 'seed_review' && ! $isPi && ! $gmu          => 'review',
-            $isPi && $type === 'seed_agreement' && $application->status === S::AGREEMENT_ISSUED => 'action',
-            $isPi && in_array($type, ['seed_decision', 'seed_screened', 'seed_approved'], true) => 'outcome',
-            $isPi                                                 => 'update',
-            $gmu && in_array($type, ['seed_approved'], true)     => 'outcome',
-            $gmu                                                  => 'gmu',
-            default                                               => 'update',
+        // The band follows who it is for; a reminder keeps that colour and says "Reminder".
+        $kind = match ($audience) {
+            'call'      => 'call',
+            'reviewer'  => 'review',
+            'approver'  => 'approval',
+            'applicant' => match (true) {
+                $type === 'seed_agreement' && $application->status === S::AGREEMENT_ISSUED => 'action',
+                $type === 'seed_reminder' => 'deadline',
+                in_array($type, ['seed_decision', 'seed_screened', 'seed_approved'], true) => 'outcome',
+                default => 'update',
+            },
+            'gmu'       => $type === 'seed_approved' ? 'outcome' : 'gmu',
+            default     => 'update',
         };
+        $style = self::KINDS[$kind];
+        if ($type === 'seed_reminder' && $kind === 'review') {
+            $style['kicker'] = 'Reminder';
+        }
 
         return new self(
-            $user->name, $headline, $body, $url,
+            $user->name, $headline, $body,
+            (string) NotificationLook::url($type, $user, $subject),
             $application ? $application->reference : 'Call ' . $subject->code,
-            self::button($kind, $type, $isPi, $application, $subject),
-            self::KINDS[$kind],
+            NotificationLook::button($type, $user, $subject),
+            $style,
             self::facts($kind, $type, $application, $subject),
-            NotificationLook::why($type, $user, $application),
+            NotificationLook::why($type, $user, $subject),
         );
-    }
-
-    private static function button(string $kind, string $type, bool $isPi, ?SeedApplication $application, SeedApplication|SeedCall $subject): string
-    {
-        return match (true) {
-            $subject instanceof SeedCall => 'Read the call',
-            $kind === 'action'           => 'Read the agreement',
-            $kind === 'review'           => 'Open my reviews',
-            $kind === 'approval'         => 'Open awaiting decision',
-            $isPi && $application?->isEditableByApplicant() => 'Continue the application',
-            $isPi && $type === 'seed_decision' => 'Read their comments',
-            $isPi                        => 'Open the application',
-            default                      => 'Open the submission',
-        };
     }
 
     /** @return array<int, array{0:string,1:string}> */
@@ -110,6 +102,8 @@ class SeedGrantNotice extends Mailable
         return array_values(array_filter(match (true) {
             $kind === 'action'   => [['Award', S::tzs($application->approved_amount)], ['Project', $application->title]],
             $kind === 'review'   => [$round?->due_at ? ['Review due', $round->due_at->format('j M Y')] : null],
+            $kind === 'deadline' => [($due = NotificationLook::deadline($application)) ? ['Deadline', $due] : null],
+            $type === 'seed_reviews_late' => [$round?->due_at ? ['Reviews were due', $round->due_at->format('j M Y')] : null],
             $kind === 'approval' => [[$application->reference, ($means ? 'Mean ' . $means['total'] . ' · ' : '') . 'TZS ' . number_format($application->requestedAmount() / 1e6, 1) . 'M']],
             $type === 'seed_decision' && ($due = $application->latestRound()?->response_due_at) => [['Response due', $due->format('j M Y')]],
             default              => [],

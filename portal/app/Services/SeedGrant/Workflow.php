@@ -758,7 +758,7 @@ class Workflow
             . ' Read the call to see who may apply, and start your concept note in the portal.';
 
         $this->notifier->send($staff, 'seed_call', $title, $message, $call);
-        $this->email($staff, 'seed_call', $title, $message, fn () => route('seed.calls.show', $call), $call);
+        $this->email($staff, 'seed_call', $title, $message, $call);
 
         return $staff->count();
     }
@@ -772,7 +772,7 @@ class Workflow
     public function tell(mixed $recipients, string $type, string $title, string $message, SeedApplication $application): void
     {
         $this->notifier->send($recipients, $type, $title, $message, $application);
-        $this->email($recipients, $type, $title, $message, fn (User $user) => $this->emailLinkFor($user, $type, $application), $application);
+        $this->email($recipients, $type, $title, $message, $application);
     }
 
     /**
@@ -781,14 +781,15 @@ class Workflow
      * On a web request the emails go once the page has been sent back, so a
      * step that tells all of GMU or every reviewer doesn't keep the person
      * who clicked waiting on the mail server. Commands and tests send them
-     * straight away. A failure is logged and never undoes the step.
+     * straight away. A failure is logged and never undoes the step. The
+     * button opens the same page as the notification's (NotificationLook).
      */
-    private function email(mixed $recipients, string $type, string $title, string $message, \Closure $link, SeedApplication|SeedCall $subject): void
+    private function email(mixed $recipients, string $type, string $title, string $message, SeedApplication|SeedCall $subject): void
     {
         $mails = [];
         foreach ($recipients instanceof User ? [$recipients] : $recipients as $user) {
             if ($user instanceof User && $user->is_active && filled($user->email)) {
-                $mails[] = [$user, SeedGrantNotice::for($user, $type, $title, $message, $link($user), $subject)];
+                $mails[] = [$user, SeedGrantNotice::for($user, $type, $title, $message, $subject)];
             }
         }
         if (! $mails) {
@@ -806,27 +807,6 @@ class Workflow
         };
 
         app()->runningInConsole() ? $send() : app()->terminating($send);
-    }
-
-    /** The email button's page: the agreement itself when it waits for the PI, else linkFor(). */
-    private function emailLinkFor(User $user, string $type, SeedApplication $application): string
-    {
-        return $type === 'seed_agreement' && $user->id === $application->pi_id && $application->status === SeedGrant::AGREEMENT_ISSUED
-            ? route('seed.applications.agreement', $application)
-            : $this->linkFor($user, $application);
-    }
-
-    /** The page this person acts on for this application. */
-    public function linkFor(User $user, SeedApplication $application): string
-    {
-        return match (true) {
-            $user->id === $application->pi_id            => route('seed.applications.show', $application),
-            $user->can('manage-seed-grants')             => route('seed.submissions.show', $application),
-            $user->can('approve-seed-grants')            => route('seed.approvals.show', $application),
-            $application->assignments()->where('reviewer_id', $user->id)->whereNull('removed_at')->exists()
-                                                         => route('seed.reviews.index'),
-            default                                      => route('dashboard'),
-        };
     }
 
     /** GMU staff who run the call. */

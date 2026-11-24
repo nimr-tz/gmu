@@ -8,6 +8,8 @@ use App\Models\Seed\SeedApplication;
 use App\Models\Seed\SeedCall;
 use App\Models\Seed\SeedReviewRound;
 use App\Models\User;
+use App\Services\SeedGrant\Workflow;
+use App\Support\NotificationLook;
 use App\Support\SeedGrant as S;
 use Carbon\Carbon;
 use Illuminate\Console\Scheduling\Schedule;
@@ -106,6 +108,15 @@ class NotificationsTest extends TestCase
         $this->assertStringContainsString('by the end of 3 Dec 2026 (in 3 days)', $this->reminders($this->reviewerB)->first()->message);
         Mail::assertSent(SeedGrantNotice::class, fn ($mail) => $mail->hasTo($this->reviewerB->email) && str_contains($mail->actionUrl, '/seed-grant/reviews'));
         Mail::assertNotSent(SeedGrantNotice::class, fn ($mail) => $mail->hasTo($this->reviewerA->email));
+
+        // A reviewer's reminder is a reviewer's email: emerald, "Reminder", to their review.
+        $mail = $this->mailTo($this->reviewerB);
+        $this->assertSame(SeedGrantNotice::KINDS['review']['band'], $mail->style['band']);
+        $this->assertSame('Reminder', $mail->style['kicker']);
+        $this->assertSame('Open my reviews', $mail->button);
+        $this->assertSame(route('seed.reviews.show', $this->assignment($application, $this->reviewerB)), $mail->actionUrl);
+        $this->assertSame([['Review due', '3 Dec 2026']], $mail->facts);
+        $this->assertSame('You are receiving this because GMU assigned you as a reviewer.', $mail->why);
     }
 
     public function test_a_late_review_is_flagged_to_the_reviewer_and_to_gmu_once_the_due_day_has_ended(): void
@@ -125,6 +136,14 @@ class NotificationsTest extends TestCase
         $this->assertCount(1, $gmu);
         $this->assertStringContainsString('1 of 2 reviewers have not submitted: Sara Kimaro.', $gmu->first()->message);
         $this->assertSame(0, $this->reviewerA->notifications()->where('title', 'like', '%overdue%')->count());
+
+        // GMU's notice is GMU's own: ink, and when the reviews were due.
+        $this->assertSame('seed_reviews_late', $gmu->first()->type);
+        $mail = $this->mailTo($this->gmu);
+        $this->assertSame(SeedGrantNotice::KINDS['gmu']['band'], $mail->style['band']);
+        $this->assertSame('Open submission', $mail->button);
+        $this->assertSame([['Reviews were due', '3 Dec 2026']], $mail->facts);
+        $this->assertSame(SeedGrantNotice::KINDS['review']['band'], $this->mailTo($this->reviewerB)->style['band']);
     }
 
     public function test_a_decided_round_sends_no_reminders(): void
@@ -135,7 +154,7 @@ class NotificationsTest extends TestCase
         $this->travelTo($this->eat('2026-12-05 07:00'));
         $this->remind();
 
-        $this->assertSame(0, GmuNotification::where('type', 'seed_reminder')->count());
+        $this->assertSame(0, GmuNotification::whereIn('type', ['seed_reminder', 'seed_reviews_late'])->count());
     }
 
     public function test_applicants_are_reminded_before_their_revision_concept_note_and_full_proposal_are_due(): void
@@ -157,6 +176,15 @@ class NotificationsTest extends TestCase
         $this->assertSame(['Full proposal due 3 Dec 2026: ' . $shortlisted->reference], $this->reminders($shortlisted->pi)->pluck('title')->all());
         $this->assertSame(['Revision due 2 Dec 2026: ' . $revising->reference], $this->reminders($revising->pi)->pluck('title')->all());
         $this->assertStringContainsString('(tomorrow)', $this->reminders($revising->pi)->first()->message);
+
+        // The emails say what to finish and by when, as the owner's Deadline email does.
+        $draftMail = $this->mailTo($draft->pi);
+        $this->assertSame('Reminder', $draftMail->style['kicker']);
+        $this->assertSame('Finish the concept note', $draftMail->button);
+        $this->assertSame([['Deadline', '3 Dec 2026, end of day EAT']], $draftMail->facts);
+        $this->assertSame('Finish the full proposal', $this->mailTo($shortlisted->pi)->button);
+        $this->assertSame([['Deadline', '2 Dec 2026, end of day EAT']], $this->mailTo($revising->pi)->facts);
+        $this->assertSame('Continue the application', $this->mailTo($revising->pi)->button);
     }
 
     public function test_a_dry_run_sends_nothing(): void
@@ -218,7 +246,7 @@ class NotificationsTest extends TestCase
 
         $this->actingAs($this->reviewerB)->get(route('notifications.index'))->assertOk()
             ->assertSee('1 unread')->assertSee(route('notifications.open', $notice), false)->assertSee('Mark all read');
-        $this->actingAs($this->reviewerB)->get(route('notifications.open', $notice))->assertRedirect(route('seed.reviews.index'));
+        $this->actingAs($this->reviewerB)->get(route('notifications.open', $notice))->assertRedirect(route('seed.reviews.show', $this->assignment($application, $this->reviewerB)));
         $this->assertNotNull($notice->fresh()->read_at);
         $this->actingAs($this->reviewerB)->get(route('notifications.index'))->assertOk()
             ->assertSee('Everything here has been read')->assertDontSee('Mark all read');
@@ -236,6 +264,88 @@ class NotificationsTest extends TestCase
 
         $this->assertSame(0, $this->gmu->unreadNotificationsCount());
         $this->assertSame(1, $this->reviewerB->unreadNotificationsCount());
+    }
+
+    // ── What each email says ────────────────────────────────────────────────
+
+    public function test_a_revision_request_email_opens_the_reviewers_comments(): void
+    {
+        $application = $this->application(S::CONCEPT_REVISION);
+        $application->rounds()->create(['stage' => 'concept', 'number' => 1, 'due_at' => '2026-11-20',
+            'decision' => 'revise', 'decision_note' => 'Name a framework.', 'response_due_at' => '2026-12-09', 'decided_at' => now()]);
+
+        app(Workflow::class)->tell($application->pi, 'seed_decision', 'The reviewers have asked for a revision', 'GMU asks you to revise it.', $application);
+
+        $mail = $this->mailTo($application->pi);
+        $this->assertSame('Decision', $mail->style['kicker']);
+        $this->assertSame('Read their comments', $mail->button);
+        $this->assertSame([['Response due', '9 Dec 2026']], $mail->facts);
+        $this->assertSame('Read their comments', NotificationLook::action($application->pi->notifications()->firstOrFail(), $application->pi));
+    }
+
+    public function test_a_new_reviewer_is_asked_to_declare_interests_first(): void
+    {
+        $application = $this->application(S::SCREENED);
+        $assignment = $application->assignments()->create(['stage' => 'concept', 'reviewer_id' => $this->reviewerA->id, 'label' => 'A', 'coi_status' => 'pending']);
+
+        app(Workflow::class)->tell($this->reviewerA, 'seed_review', 'Review request: ' . $application->reference, 'GMU has asked you to review.', $application);
+
+        $mail = $this->mailTo($this->reviewerA);
+        $this->assertSame('Review assigned', $mail->style['kicker']);
+        $this->assertSame('Declare interests', $mail->button);
+        $this->assertSame(route('seed.reviews.show', $assignment), $mail->actionUrl);
+
+        $assignment->update(['coi_status' => 'none']);
+        $this->assertSame('Open my reviews', NotificationLook::action($this->reviewerA->notifications()->firstOrFail(), $this->reviewerA));
+    }
+
+    public function test_a_gmu_officer_assigned_as_a_reviewer_hears_about_it_as_a_reviewer(): void
+    {
+        $application = $this->application(S::SCREENED);
+        $assignment = $application->assignments()->create(['stage' => 'concept', 'reviewer_id' => $this->gmu->id, 'label' => 'A', 'coi_status' => 'none']);
+
+        app(Workflow::class)->tell($this->gmu, 'seed_review', 'Review open: ' . $application->reference, 'Your review is open.', $application);
+
+        $mail = $this->mailTo($this->gmu);
+        $this->assertSame(SeedGrantNotice::KINDS['review']['band'], $mail->style['band']);
+        $this->assertSame(route('seed.reviews.show', $assignment), $mail->actionUrl);
+        $this->assertSame(route('seed.reviews.show', $assignment), $this->gmu->notifications()->firstOrFail()->actionUrl());
+    }
+
+    public function test_the_page_and_the_email_open_the_same_page_with_the_same_words(): void
+    {
+        $this->call->update(['concept_deadline' => '2026-12-03']);
+        $draft = $this->application(S::DRAFT);
+        $this->inReview('2026-12-03');
+        $this->travelTo($this->eat('2026-12-01 07:00'));
+        $this->remind();
+        $this->travelTo($this->eat('2026-12-04 07:00'));
+        $this->remind();
+
+        foreach ([$draft->pi, $this->reviewerB, $this->gmu] as $user) {
+            $notice = $user->notifications()->latest('id')->firstOrFail();
+            $mail = $this->mailTo($user);
+            $this->assertSame($notice->actionUrl(), $mail->actionUrl, $user->name);
+            $this->assertSame(NotificationLook::action($notice, $user), $mail->button, $user->name);
+        }
+    }
+
+    public function test_the_mail_test_sends_the_portal_email(): void
+    {
+        $this->artisan('gmu:mail-test', ['recipient' => 'someone@nimr.or.tz'])->assertSuccessful();
+
+        Mail::assertSent(SeedGrantNotice::class, fn ($mail) => $mail->hasTo('someone@nimr.or.tz')
+            && $mail->headline === 'NIMR Grants can send email' && $mail->style['kicker'] === 'Test');
+    }
+
+    private function mailTo(User $user): SeedGrantNotice
+    {
+        return Mail::sent(SeedGrantNotice::class, fn ($mail) => $mail->hasTo($user->email))->last();
+    }
+
+    private function assignment(SeedApplication $application, User $reviewer)
+    {
+        return $application->assignments()->where('reviewer_id', $reviewer->id)->firstOrFail();
     }
 
     // ── The scheduler ───────────────────────────────────────────────────────

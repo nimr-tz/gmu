@@ -86,7 +86,8 @@ class Reminders
                         'Reviews overdue: ' . $application->reference,
                         'Round ' . $round->number . ' of the ' . $stage . ' was due on ' . $date . '. '
                             . $names->count() . ' of ' . $panel->count() . ' reviewers have not submitted: ' . $names->join(', ', ' and ') . '. '
-                            . 'Remind them, or assign another reviewer.');
+                            . 'Remind them, or assign another reviewer.',
+                        'seed_reviews_late');
                 }
             }
         }
@@ -160,7 +161,7 @@ class Reminders
     }
 
     /** Send this reminder to this person unless they have already had it. */
-    private function once(?User $user, string $key, SeedApplication $application, string $title, string $message): void
+    private function once(?User $user, string $key, SeedApplication $application, string $title, string $message, string $type = 'seed_reminder'): void
     {
         if (! $user || ! $user->is_active || DB::table('seed_reminders')->where('user_id', $user->id)->where('key', $key)->exists()) {
             return;
@@ -171,7 +172,7 @@ class Reminders
             return;
         }
 
-        $this->workflow->tell($user, 'seed_reminder', $title, $message, $application);
+        $this->workflow->tell($user, $type, $title, $message, $application);
         DB::table('seed_reminders')->insert(['user_id' => $user->id, 'key' => $key, 'sent_at' => now()]);
     }
 }
