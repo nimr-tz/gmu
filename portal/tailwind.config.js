@@ -64,6 +64,7 @@ export default {
             subtle: token('subtle'),
             border: token('border'),
             input: token('input'),
+            field: token('field'),
             ring: token('ring'),
             primary: { DEFAULT: token('primary'), foreground: token('primary-foreground'), soft: token('primary-soft') },
             sidebar: {

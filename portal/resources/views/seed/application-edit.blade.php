@@ -17,7 +17,7 @@
     $pages     = $application->pageEstimate($stage);
     $lines     = $application->budgetLines($stage);
     $blankRows = max(3, 6 - $lines->count());
-    $cell      = 'h-9 w-full rounded-md border-transparent bg-transparent px-2 text-sm shadow-none transition-colors hover:border-border focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/20';
+    $cell      = 'h-9 w-full rounded-md border-field bg-card px-2 text-sm shadow-none transition-colors hover:border-gray-500 focus:border-primary focus:ring-2 focus:ring-primary/20';
     $revising  = $application->isRevising();
     $deadline  = $isConcept ? $call->concept_deadline : $call->proposal_deadline;
     $noun      = $isConcept ? 'concept note' : 'full proposal';

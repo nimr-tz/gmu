@@ -214,6 +214,18 @@ class ManyCallsTest extends TestCase
         $this->actingAs($this->gmu)->get(route('seed.calls.show', $call))->assertOk()->assertSee('Where this call stands');
     }
 
+    public function test_missing_details_on_the_call_page_lead_to_the_profile_not_the_welcome(): void
+    {
+        $call = SeedCall::create(['title' => 'Open to all staff', 'code' => '2700', 'fiscal_year' => '2027/28', 'min_amount' => 1, 'max_amount' => 10,
+            'status' => 'open', 'config' => CallForm::defaults()]);
+        $this->pi->forceFill(['employment_type' => null])->save();
+
+        $this->actingAs($this->pi)->get(route('seed.calls.show', $call))->assertOk()
+            ->assertSee('Your employment type is not recorded.')
+            ->assertSee('href="' . route('profile.edit') . '"', false)
+            ->assertDontSee(route('profile.complete.details'), false);
+    }
+
     public function test_drafts_are_hidden_from_staff(): void
     {
         $this->actingAs($this->gmu)->post(route('seed.calls.store'), $this->callPayload(['status' => 'draft', 'title' => 'Hidden call']))->assertSessionHasNoErrors();

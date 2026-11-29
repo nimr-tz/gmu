@@ -28,6 +28,9 @@
         --subtle: 161 161 170;
         --border: 230 230 233;
         --input: 228 228 231;
+        /* The outline of a field people type into: 3:1 against white, so every box
+           reads as a place to fill in, not as part of the card. */
+        --field: 145 145 153;
         --ring: 38 100 235;
 
         /* Brand: NIMR blue #2664EB. An accent: links, focus, selection, done, the lead series. */
@@ -93,8 +96,8 @@
 
     /* Form controls (also used bare, inside components). */
     .input, .select, .textarea {
-        @apply block w-full rounded-md border-input bg-card px-3 text-sm text-foreground shadow-xs
-               placeholder:text-subtle transition-colors
+        @apply block w-full rounded-md border border-field bg-card px-3 text-sm text-foreground shadow-xs
+               placeholder:text-subtle transition-colors hover:border-gray-500
                focus:border-primary focus:ring-2 focus:ring-primary/20 focus:ring-offset-0
                disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground;
     }
@@ -106,8 +109,8 @@
     .input[aria-invalid='true'], .select[aria-invalid='true'], .textarea[aria-invalid='true'] {
         @apply border-danger focus:border-danger focus:ring-danger/20;
     }
-    .checkbox { @apply h-4 w-4 rounded border-input text-primary shadow-xs focus:ring-2 focus:ring-primary/20 focus:ring-offset-0; }
-    .radio { @apply h-4 w-4 border-input text-primary shadow-xs focus:ring-2 focus:ring-primary/20 focus:ring-offset-0; }
+    .checkbox { @apply h-4 w-4 rounded border-field text-primary shadow-xs focus:ring-2 focus:ring-primary/20 focus:ring-offset-0; }
+    .radio { @apply h-4 w-4 border-field text-primary shadow-xs focus:ring-2 focus:ring-primary/20 focus:ring-offset-0; }
     .label { @apply block text-[13px] font-medium text-foreground; }
     .help { @apply mt-1.5 block text-xs text-muted-foreground; }
     .error-text { @apply mt-1.5 block text-xs font-medium text-danger-ink; }

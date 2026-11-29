@@ -16,7 +16,7 @@
     ][class_basename($type)] ?? Str::headline(class_basename($type));
     $filtered = collect(request()->only('user_id', 'model_type', 'action', 'date_from', 'date_to', 'search'))->filter()->isNotEmpty();
     $lastDay = null;
-    $control = 'h-8 rounded-lg border border-input bg-card px-2 text-[13px]';
+    $control = 'h-8 rounded-lg border border-field bg-card px-2 text-[13px]';
 @endphp
 
 @section('title', 'Audit register')

@@ -212,9 +212,7 @@
                             <p class="text-sm text-muted-foreground">This call is not accepting concept notes.</p>
                         @elseif($problems)
                             <x-alert tone="warn" icon="info">@foreach($problems as $p)<p>{{ $p }}</p>@endforeach</x-alert>
-                            @if(auth()->user()->isNreimsLinked())
-                                <x-button class="w-full" :href="route('profile.complete.details', ['change' => 1])">Update my details</x-button>
-                            @endif
+                            <x-button class="w-full" :href="route('profile.edit')" icon="user">Update my details</x-button>
                         @else
                             <div class="flex items-start gap-2.5 rounded-[10px] border border-blue-100 bg-blue-50 px-3.5 py-3 text-[13.5px] leading-snug text-blue-700">
                                 <span class="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-white"><x-icon name="check" class="size-[11px]" /></span>Your profile meets the eligibility rules.
