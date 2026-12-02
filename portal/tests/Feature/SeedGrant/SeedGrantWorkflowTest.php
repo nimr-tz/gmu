@@ -256,7 +256,22 @@ class SeedGrantWorkflowTest extends TestCase
         // Agreement: issued, accepted online with all three confirmations, signed copy uploaded.
         $this->actingAs($this->gmu)->post(route('seed.submissions.issue-agreement', $application))->assertRedirect();
         $this->actingAs($this->pi)->get(route('seed.applications.agreement', $application))
-            ->assertOk()->assertSee('TZS 8,450,000')->assertSee('Ethics approval before data collection.');
+            ->assertOk()->assertSee('TZS 8,450,000')->assertSee('Ethics approval before data collection.')->assertSee('12 months from');
+
+        // The open call's study length can still change; the issued agreement keeps its 12 months.
+        $this->actingAs($this->gmu)->get(route('seed.calls.edit', $this->call))->assertOk()
+            ->assertSee('Grant agreements already issued keep the length they were issued with.');
+        $this->actingAs($this->gmu)->put(route('seed.calls.update', $this->call), [
+            'title' => $this->call->title, 'code' => '2627', 'fiscal_year' => '2026/27', 'min_amount' => 1, 'max_amount' => 99_000_000,
+            'duration_months' => 18, 'equipment_cap_percent' => 20, 'status' => 'open',
+        ])->assertSessionHasNoErrors();
+        $this->call->refresh();
+        $this->assertSame(18, $this->call->duration_months);
+        $this->assertSame(2_000_000, $this->call->min_amount, 'The award range stays locked.');
+        $this->actingAs($this->pi)->get(route('seed.calls.show', $this->call))->assertOk()->assertSee('18 months');
+        $this->actingAs($this->pi)->get(route('seed.applications.agreement', $application))->assertOk()
+            ->assertSee('12 months from')->assertDontSee('18 months from');
+
         $this->actingAs($this->pi)->post(route('seed.applications.agreement.accept', $application), ['read' => '1'])->assertSessionHasErrors(['ethics', 'reporting']);
         $this->actingAs($this->pi)->post(route('seed.applications.agreement.accept', $application), ['read' => '1', 'ethics' => '1', 'reporting' => '1'])
             ->assertSessionHasNoErrors();

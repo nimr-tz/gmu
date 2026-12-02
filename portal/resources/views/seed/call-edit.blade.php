@@ -83,7 +83,7 @@
         @if($locked)
             <div class="flex gap-3 rounded-xl border border-ok-line bg-card px-4 py-3.5 shadow-pop">
                 <span class="grid size-[30px] shrink-0 place-items-center rounded-lg bg-blue-50 text-ok-ink"><x-icon name="lock" class="size-4" /></span>
-                <div><p class="text-sm font-semibold">This call is {{ strtolower(['open' => 'Open', 'closed' => 'Closed'][$call->status] ?? $call->status) }}, so its form is locked.</p><p class="mt-0.5 text-[13.5px] leading-normal text-gray-700">You can still change the title, summary, deadlines, funds available and status, and raise word limits. Everything else stays as applicants found it.</p></div>
+                <div><p class="text-sm font-semibold">This call is {{ strtolower(['open' => 'Open', 'closed' => 'Closed'][$call->status] ?? $call->status) }}, so its form is locked.</p><p class="mt-0.5 text-[13.5px] leading-normal text-gray-700">You can still change the title, summary, study length, deadlines, funds available and status, and raise word limits. Everything else stays as applicants found it.</p></div>
             </div>
         @endif
 
@@ -132,8 +132,8 @@
                     @error('max_amount')<span class="text-[12.5px] text-danger-ink">{{ $message }}</span>@enderror
                 </label>
                 <label class="{{ $field }}"><span class="{{ $label }}">Study length (months)</span>
-                    <input type="number" min="1" max="36" name="duration_months" class="input font-mono" value="{{ old('duration_months', $call->duration_months) }}" required @disabled($locked)>
-                    @if($locked)<input type="hidden" name="duration_months" value="{{ $call->duration_months }}">@endif
+                    <input type="number" min="1" max="36" name="duration_months" class="input font-mono" value="{{ old('duration_months', $call->duration_months) }}" required>
+                    @if($locked)<span class="{{ $help }}">Grant agreements already issued keep the length they were issued with.</span>@endif
                 </label>
                 <label class="{{ $field }}"><span class="{{ $label }}">Concept note deadline</span>
                     <input type="date" name="concept_deadline" class="input" x-model="deadline" :class="tried && ! deadline && 'border-danger'">

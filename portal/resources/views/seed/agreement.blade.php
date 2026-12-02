@@ -108,7 +108,7 @@
         </div>
 
         <h3 class="{{ $h }}">4. Period and milestones</h3>
-        <p>{{ $call->duration_months }} months from the date funds are first released. Milestones are those in the approved workplan:</p>
+        <p>{{ $application->studyMonths() }} months from the date funds are first released. Milestones are those in the approved workplan:</p>
         <p class="mt-2 whitespace-pre-line">{{ $application->sectionText('proposal', 'workplan') }}</p>
 
         <h3 class="{{ $h }}">5. Reporting</h3>

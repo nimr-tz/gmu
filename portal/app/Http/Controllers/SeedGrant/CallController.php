@@ -202,8 +202,9 @@ class CallController extends Controller
 
         unset($data['features']);
         if ($locked) {
-            // Once open, what applicants were promised stays put: code, amounts, length and the equipment cap.
-            $data = array_intersect_key($data, array_flip(['title', 'summary', 'envelope', 'concept_deadline', 'proposal_deadline', 'status']));
+            // Once open, what applicants were promised stays put: code, amounts and the equipment cap.
+            // The study length stays editable (management, 2 Dec 2026); issued agreements keep their own.
+            $data = array_intersect_key($data, array_flip(['title', 'summary', 'envelope', 'duration_months', 'concept_deadline', 'proposal_deadline', 'status']));
         }
 
         $call->fill($data);

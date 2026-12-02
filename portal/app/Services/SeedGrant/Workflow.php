@@ -546,6 +546,8 @@ class Workflow
 
         $application->status = SeedGrant::AGREEMENT_ISSUED;
         $application->agreement_issued_at = now();
+        // The call's study length can change later; the agreement keeps the one it was issued with.
+        $application->agreement_duration_months = $application->call->duration_months;
         $application->save();
 
         $this->tell($application->pi, 'seed_agreement', 'Your grant agreement is ready',

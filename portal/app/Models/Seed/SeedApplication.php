@@ -110,6 +110,12 @@ class SeedApplication extends Model
         return in_array($this->status, SeedGrant::APPLICANT_EDITABLE, true);
     }
 
+    /** The study length in months: the one in the grant agreement once issued, otherwise the call's current one. */
+    public function studyMonths(): ?int
+    {
+        return $this->agreement_duration_months ?? $this->call?->duration_months;
+    }
+
     public function isRevising(): bool
     {
         return in_array($this->status, [SeedGrant::CONCEPT_REVISION, SeedGrant::PROPOSAL_REVISION], true);
