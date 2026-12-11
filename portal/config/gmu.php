@@ -30,6 +30,7 @@ return [
     'contact_email' => env('GMU_CONTACT_EMAIL', 'grantsunit@nimr.or.tz'),
 
     'designations' => [
+        'Research Assistant',
         'Research Scientist II',
         'Research Scientist I',
         'Senior Research Scientist',
@@ -44,6 +45,7 @@ return [
         'Headquarters',
         'Amani Centre',
         'Dodoma Centre',
+        'Mabibo Centre',
         'Mbeya Medical Research Centre',
         'Muhimbili Centre',
         'Mwanza Centre',

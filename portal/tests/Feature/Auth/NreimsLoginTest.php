@@ -125,6 +125,20 @@ class NreimsLoginTest extends TestCase
         $this->get(route('profile.complete.details', ['change' => 1]))->assertOk()->assertSee('Confirm your details');
     }
 
+    public function test_research_assistants_and_mabibo_staff_can_complete_the_welcome(): void
+    {
+        $this->get($this->nreimsReturns($this->neema()));
+
+        $this->get(route('profile.complete.details'))->assertOk()
+            ->assertSee('>Research Assistant<', false)->assertSee('>Mabibo Centre<', false);
+        $this->post(route('profile.complete.store'), ['designation' => 'Research Assistant', 'research_center' => 'Mabibo Centre'] + $this->postDetails())
+            ->assertSessionHasNoErrors();
+
+        $user = User::where('nreims_id', 4812)->firstOrFail();
+        $this->assertSame('Research Assistant', $user->designation);
+        $this->assertSame('Mabibo Centre', $user->research_center);
+    }
+
     private function postDetails(): array
     {
         return [
