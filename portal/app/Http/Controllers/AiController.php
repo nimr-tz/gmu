@@ -16,28 +16,49 @@ class AiController extends Controller
 
     public function matchingIndex()
     {
-        $calls = FundingCall::where('status', 'open')->orderBy('deadline')->get();
-        return view('ai.matching', compact('calls'));
+        return view('ai.matching', ['calls' => $this->openCalls(), 'call' => null, 'matches' => [], 'llmActive' => $this->ai->llmAvailable()]);
     }
 
     public function matchCall(FundingCall $call)
     {
-        $matches = $this->ai->matchResearchersToCall($call);
-        return view('ai.matching-results', compact('call', 'matches'));
+        $call->load('donor:id,name,acronym');
+
+        return view('ai.matching', [
+            'calls'      => $this->openCalls(),
+            'call'       => $call,
+            'matches'    => $this->ai->matchResearchersToCall($call),
+            'interested' => $call->interests()->pluck('user_id')->all(),
+            'llmActive'  => $this->ai->llmAvailable(),
+        ]);
+    }
+
+    private function openCalls()
+    {
+        return FundingCall::with('donor:id,name,acronym')->where('status', 'open')->orderBy('deadline')->get();
     }
 
     // ── Risk Analysis ────────────────────────────────────────────────────────
 
     public function riskIndex()
     {
-        $awards = Award::where('status', 'active')->orderBy('title')->get();
-        return view('ai.risk', compact('awards'));
+        return view('ai.risk', ['awards' => $this->activeAwards(), 'award' => null, 'result' => null, 'llmActive' => $this->ai->llmAvailable()]);
     }
 
     public function riskAnalysis(Award $award)
     {
-        $result = $this->ai->analyseAwardRisk($award);
-        return view('ai.risk-result', compact('award', 'result'));
+        $award->load('donor:id,name,acronym');
+
+        return view('ai.risk', [
+            'awards' => $this->activeAwards(),
+            'award'  => $award,
+            'result' => $this->ai->analyseAwardRisk($award),
+            'llmActive' => $this->ai->llmAvailable(),
+        ]);
+    }
+
+    private function activeAwards()
+    {
+        return Award::with('donor:id,name,acronym')->where('status', 'active')->orderBy('end_date')->get();
     }
 
     // ── Report Quality ───────────────────────────────────────────────────────
@@ -71,8 +92,9 @@ class AiController extends Controller
     public function hub()
     {
         return view('ai.hub', [
-            'llmActive'    => $this->ai->llmAvailable(),
-            'providerName' => $this->ai->providerName(),
+            'llmActive' => $this->ai->llmAvailable(),
+            'openCalls' => FundingCall::where('status', 'open')->count(),
+            'awards'    => Award::where('status', 'active')->count(),
         ]);
     }
 }

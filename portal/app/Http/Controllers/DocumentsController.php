@@ -15,25 +15,32 @@ class DocumentsController extends Controller
     {
         $this->authorize('viewAny', Document::class);
 
-        $query = Document::with('uploadedBy');
+        $visible = function () {
+            $query = Document::query();
+            if (! auth()->user()->hasAnyRole(['coordinator', 'planning_officer'])) {
+                $query->where(function ($q) {
+                    $q->where('is_public', true)->orWhere('uploaded_by', auth()->id());
+                });
+            }
+            return $query;
+        };
 
-        if (!auth()->user()->hasAnyRole(['coordinator', 'planning_officer'])) {
-            $query->where(function ($q) {
-                $q->where('is_public', true)->orWhere('uploaded_by', auth()->id());
-            });
-        }
+        $counts = $visible()->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category')->all();
+
+        $query = $visible()->with('uploadedBy');
 
         if ($request->category) {
             $query->where('category', $request->category);
         }
 
         if ($request->search) {
-            $query->where('title', 'like', "%{$request->search}%");
+            $term = "%{$request->search}%";
+            $query->where(fn($q) => $q->where('title', 'like', $term)->orWhere('description', 'like', $term)->orWhere('file_name', 'like', $term));
         }
 
         $documents = $query->orderBy('created_at', 'desc')->paginate(20)->withQueryString();
 
-        return view('documents.index', compact('documents'));
+        return view('documents.index', compact('documents', 'counts'));
     }
 
     public function create()

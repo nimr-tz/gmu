@@ -83,7 +83,7 @@
         @if($locked)
             <div class="flex gap-3 rounded-xl border border-ok-line bg-card px-4 py-3.5 shadow-pop">
                 <span class="grid size-[30px] shrink-0 place-items-center rounded-lg bg-blue-50 text-ok-ink"><x-icon name="lock" class="size-4" /></span>
-                <div><p class="text-sm font-semibold">This call is {{ strtolower(['open' => 'Open', 'closed' => 'Closed'][$call->status] ?? $call->status) }}, so its form is locked.</p><p class="mt-0.5 text-[13.5px] leading-normal text-gray-700">You can still change the title, summary, study length, deadlines, funds available and status, and raise word limits. Everything else stays as applicants found it.</p></div>
+                <div><p class="text-sm font-semibold">This call is {{ strtolower(['open' => 'Open', 'closed' => 'Closed'][$call->status] ?? $call->status) }}, so its form is locked.</p><p class="mt-0.5 text-[13.5px] leading-normal text-gray-700">You can still change the title, summary, maximum award, study length, deadlines, funds available and status, and raise word limits. Everything else stays as applicants found it.</p></div>
             </div>
         @endif
 
@@ -127,8 +127,8 @@
                     @if($locked)<input type="hidden" name="min_amount" value="{{ $call->min_amount }}">@endif
                 </label>
                 <label class="{{ $field }}"><span class="{{ $label }}">Maximum award (TZS)</span>
-                    <input type="number" min="0" name="max_amount" class="input font-mono" value="{{ old('max_amount', $call->max_amount) }}" required @disabled($locked)>
-                    @if($locked)<input type="hidden" name="max_amount" value="{{ $call->max_amount }}">@endif
+                    <input type="number" min="{{ $call->min_amount ?? 0 }}" name="max_amount" class="input font-mono" value="{{ old('max_amount', $call->max_amount) }}" required>
+                    @if($locked)<span class="{{ $help }}">Budgets are checked against the new maximum when they are next submitted.</span>@endif
                     @error('max_amount')<span class="text-[12.5px] text-danger-ink">{{ $message }}</span>@enderror
                 </label>
                 <label class="{{ $field }}"><span class="{{ $label }}">Study length (months)</span>

@@ -2,151 +2,200 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Award;
-use App\Models\FundingCall;
 use App\Models\Proposal;
 use App\Models\Report;
-use App\Models\Donor;
 use App\Models\SubAward;
 use App\Services\AuditReadinessScore;
-use App\Models\EthicsRenewal;
-use App\Models\ComplianceCalendar;
+use App\Support\DonorLook;
 use App\Support\Money;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * Portfolio analytics for donor funding, from the owner's "Analytics" board:
+ * six key figures, then where proposals and awards stand, who funds us,
+ * how reliably reports go out, spend against time, and recent activity.
+ * Money is summed in the reporting currency, at each award's booked rate.
+ */
 class AnalyticsController extends Controller
 {
+    /** The pipeline stages the board draws, in order, and the statuses each covers. */
+    private const STAGES = [
+        'In development'  => ['concept', 'under_development'],
+        'Internal review' => ['internal_review'],
+        'In clearance'    => ['approved'],
+        'With donor'      => ['submitted'],
+        'Awarded'         => ['awarded'],
+        'Not funded'      => ['declined'],
+    ];
+
+    /** The records whose changes count as donor-funding activity: seed grants and accounts stay out. */
+    private const DONOR_RECORDS = [
+        \App\Models\Donor::class, \App\Models\FundingCall::class, Proposal::class, \App\Models\ProposalApproval::class,
+        Award::class, \App\Models\AwardAmendment::class, \App\Models\AwardCloseout::class, \App\Models\Expenditure::class,
+        Report::class, SubAward::class, \App\Models\LibraryItem::class,
+    ];
+
     public function index()
     {
-        // ── Portfolio KPIs ───────────────────────────────────────────────────
+        $base = Money::base();
+
+        $awards = Award::withHealth()
+            ->withSum('budgets as base_allocated_total', 'base_allocated_amount')
+            ->withSum('budgets as base_spent_total', 'base_spent_amount')
+            ->with('donor:id,name,acronym')
+            ->get()
+            ->each(fn (Award $award) => $award->setAttribute('health', DonorLook::awardHealth($award)));
+
+        $active = $awards->where('status', 'active');
+        $running = $active->reject(fn (Award $award) => DonorLook::awardEnded($award));
+        $ended = $active->filter(fn (Award $award) => DonorLook::awardEnded($award));
+
+        $overdue = Report::with('award:id,created_at')
+            ->where('status', 'pending')
+            ->whereNotNull('due_date')
+            ->get()
+            ->filter(fn (Report $report) => DonorLook::reportStatus($report)[0] === 'overdue');
+
+        $decided = Proposal::decided()->count();
+        $funded = Proposal::funded()->count();
+        $partners = SubAward::whereIn('status', ['active', 'completed']);
+
         $kpis = [
-            'total_awards'          => Award::count(),
-            'active_awards'         => Award::where('status', 'active')->count(),
-            'total_funding'         => Award::where('status', 'active')->sum('base_total_budget'),
-            'base_currency'         => Money::base(),
-            'open_calls'            => FundingCall::where('status', 'open')->count(),
-            'proposals_total'       => Proposal::count(),
-            'proposals_submitted'   => Proposal::submitted()->count(),
-            'proposals_funded'      => Proposal::funded()->count(),
-            'proposals_awaiting'    => Proposal::whereNotIn('status', array_merge(Proposal::DECIDED_STATUSES, ['withdrawn']))->count(),
-            'success_rate'          => $this->successRate(),
-            'success_rate_basis'    => Proposal::decided()->count(),
-            'overdue_reports'       => Report::where('status', 'pending')->where('due_date', '<', now())->count(),
-            'compliance_overdue'    => ComplianceCalendar::where('status', 'upcoming')->where('due_date', '<', now())->count(),
-            'ethics_expiring_soon'  => EthicsRenewal::where('expiry_date', '<=', now()->addDays(60))
-                                        ->whereNotIn('renewal_status', ['renewed', 'expired'])->count(),
-            // Slide 12 of the concept: an annual audit-readiness score.
-            'audit_readiness'       => app(AuditReadinessScore::class)->portfolioAverage(),
-            'sub_award_exposure'    => SubAward::whereIn('status', ['active', 'completed'])->sum('base_amount'),
-            'open_sub_awards'       => SubAward::whereIn('status', ['draft', 'active', 'suspended'])->count(),
-            'awaiting_closeout'     => Award::whereDate('end_date', '<', now())
-                                        ->where('status', '!=', 'completed')->count(),
+            'managed'        => (float) $active->sum('base_total_budget'),
+            'managed_count'  => $active->count(),
+            'decided'        => $decided,
+            'funded'         => $funded,
+            'success_rate'   => $decided ? (int) round($funded / $decided * 100) : null,
+            'readiness'      => app(AuditReadinessScore::class)->portfolioAverage(),
+            'partners'       => (float) (clone $partners)->sum('base_amount'),
+            'partners_count' => (clone $partners)->count(),
+            'overdue'        => $overdue->count(),
+            'overdue_refs'   => $this->references($overdue->pluck('award')->filter()->unique('id')),
+            'closeout'       => $ended->count(),
+            'closeout_refs'  => $this->references($ended),
         ];
 
-        // ── Awards by Status (pie) ───────────────────────────────────────────
-        $awardsByStatus = Award::select('status', DB::raw('count(*) as total'))
-            ->groupBy('status')
-            ->pluck('total', 'status');
+        $firstYear = $awards->pluck('start_date')->filter()->min()?->year;
+        $span = $firstYear && $firstYear < now()->year ? $firstYear . ' to ' . now()->year : (string) now()->year;
 
-        // ── Awards per Year (bar) ────────────────────────────────────────────
-        // Finding M12: YEAR() is MySQL-only, and the grant year is the year the
-        // award started, not the day somebody typed the record in.
-        $awardsPerYear = Award::whereNotNull('start_date')
-            ->get(['start_date'])
-            ->groupBy(fn($award) => $award->start_date->format('Y'))
-            ->map->count()
-            ->sortKeys();
+        return view('analytics.index', [
+            'base'      => $base,
+            'span'      => $span,
+            'kpis'      => $kpis,
+            'stages'    => $this->stages(),
+            'health'    => $this->health($awards),
+            'donors'    => $this->donors($awards),
+            'onTime'    => $this->onTime(),
+            'spend'     => $this->spend($running),
+            'perYear'   => $awards->filter(fn (Award $award) => $award->start_date)
+                               ->groupBy(fn (Award $award) => $award->start_date->format('Y'))
+                               ->map->count()
+                               ->sortKeys(),
+            'activity'  => ActivityLog::with(['user:id,name', 'subject'])
+                               ->whereIn('model_type', self::DONOR_RECORDS)
+                               ->orderByDesc('created_at')->limit(6)->get(),
+        ]);
+    }
 
-        // ── Funding by Donor (horizontal bar, top 8) ─────────────────────────
-        // Finding M3: summed in the reporting currency, not raw contract amounts.
-        $fundingByDonor = Award::select('donor_id', DB::raw('SUM(base_total_budget) as total'))
-            ->with('donor:id,name,acronym')
-            ->groupBy('donor_id')
-            ->orderByDesc('total')
-            ->limit(8)
-            ->get()
-            ->map(fn($a) => [
-                'label'  => $a->donor?->acronym ?? $a->donor?->name ?? 'Unknown',
-                'amount' => (float) $a->total,
-            ]);
+    /** "AW-2025-004, AW-2025-007", or null when there are none. */
+    private function references(Collection $awards): ?string
+    {
+        if ($awards->isEmpty()) {
+            return null;
+        }
+        $refs = $awards->take(2)->map(fn (Award $award) => $award->reference());
 
-        // ── Proposals by Status (donut) ──────────────────────────────────────
-        $proposalsByStatus = Proposal::select('status', DB::raw('count(*) as total'))
-            ->groupBy('status')
-            ->pluck('total', 'status');
+        return $refs->implode(', ') . ($awards->count() > 2 ? ' and ' . ($awards->count() - 2) . ' more' : '');
+    }
 
-        // ── Report submission timeliness (last 12 months) ────────────────────
-        $reportTimeliness = $this->reportTimeliness();
+    /** Proposal counts per pipeline stage; withdrawn proposals are left out. */
+    private function stages(): array
+    {
+        $byStatus = Proposal::select('status', DB::raw('count(*) as total'))->groupBy('status')->pluck('total', 'status');
 
-        // ── Budget utilisation across active awards ───────────────────────────
-        $budgetUtilisation = $this->budgetUtilisation();
+        return collect(self::STAGES)
+            ->map(fn (array $statuses) => (int) collect($statuses)->sum(fn ($status) => $byStatus[$status] ?? 0))
+            ->all();
+    }
 
-        // ── Recent audit log entries ─────────────────────────────────────────
-        $recentActivity = \App\Models\ActivityLog::with('user')
-            ->orderByDesc('created_at')
-            ->limit(10)
-            ->get();
+    /** Award counts by health, active and ended; stopped awards only when there are any. */
+    private function health(Collection $awards): array
+    {
+        $counts = $awards->countBy(fn (Award $award) => $award->health[0]);
+        $rows = [
+            'On track'          => $counts['ontrack'] ?? 0,
+            'At risk'           => $counts['atrisk'] ?? 0,
+            'Off track'         => $counts['offtrack'] ?? 0,
+            'Awaiting closeout' => $counts['closeout'] ?? 0,
+        ];
+        if ($counts['stopped'] ?? 0) {
+            $rows['Suspended or terminated'] = $counts['stopped'];
+        }
 
-        return view('analytics.index', compact(
-            'kpis',
-            'awardsByStatus',
-            'awardsPerYear',
-            'fundingByDonor',
-            'proposalsByStatus',
-            'reportTimeliness',
-            'budgetUtilisation',
-            'recentActivity',
-        ));
+        return $rows;
+    }
+
+    /** Total award value per donor, largest first, top eight. */
+    private function donors(Collection $awards): array
+    {
+        return $awards->groupBy('donor_id')
+            ->map(fn (Collection $group) => [
+                'label'  => $group->first()->donor?->acronym ?: ($group->first()->donor?->name ?? 'Unknown donor'),
+                'amount' => (float) $group->sum('base_total_budget'),
+            ])
+            ->sortByDesc('amount')
+            ->take(8)
+            ->values()
+            ->all();
     }
 
     /**
-     * Share of proposals the donor ruled on that were funded (finding M1).
-     *
-     * Withdrawn proposals never reached a donor, and internally "approved" ones
-     * are still awaiting a decision — neither belongs in the ratio.
+     * Share of reports sent to the donor by their due date, for the last four
+     * calendar quarters. A report counts once its due day has ended or it has
+     * been sent; one still unsent after its due day counts as late.
      */
-    private function successRate(): float
+    private function onTime(): array
     {
-        $decided = Proposal::decided()->count();
-        $funded  = Proposal::funded()->count();
+        $start = now()->startOfQuarter()->subQuarters(3);
+        $reports = Report::whereNotNull('due_date')
+            ->where('due_date', '>=', $start->toDateString())
+            ->where('due_date', '<=', now()->endOfQuarter()->toDateString())
+            ->get(['due_date', 'sent_to_donor_on']);
 
-        return $decided > 0 ? round(($funded / $decided) * 100, 1) : 0;
+        $quarters = [];
+        for ($i = 0; $i < 4; $i++) {
+            $from = $start->copy()->addQuarters($i);
+            $label = 'Q' . $from->quarter . ' ' . $from->year;
+            $counted = $reports->filter(function (Report $report) use ($from) {
+                $due = Carbon::parse($report->due_date);
+
+                return $due->betweenIncluded($from, $from->copy()->endOfQuarter())
+                    && ($report->sent_to_donor_on || $due->copy()->endOfDay()->isPast());
+            });
+            $sent = $counted->filter(fn (Report $report) => $report->sent_to_donor_on
+                && $report->sent_to_donor_on->lte($report->due_date));
+
+            $quarters[$label] = $counted->count() ? (int) round($sent->count() / $counted->count() * 100) : null;
+        }
+
+        return $quarters;
     }
 
-    private function reportTimeliness(): array
+    /** Running awards' spend against the share of their time used, most spent first. */
+    private function spend(Collection $running): array
     {
-        // Submitted reports in the last 12 months — on-time vs late
-        $reports = Report::whereIn('status', ['submitted', 'approved'])
-            ->whereNotNull('submitted_date')
-            ->where('submitted_date', '>=', now()->subMonths(12))
-            ->get(['due_date', 'submitted_date']);
+        return $running->map(function (Award $award) {
+            $allocated = (float) $award->base_allocated_total;
 
-        $onTime = $reports->filter(fn($r) => $r->submitted_date <= $r->due_date)->count();
-        $late   = $reports->count() - $onTime;
-
-        return ['on_time' => $onTime, 'late' => $late, 'total' => $reports->count()];
-    }
-
-    private function budgetUtilisation(): array
-    {
-        return Award::where('status', 'active')
-            ->withSum('budgets as allocated_total', 'base_allocated_amount')
-            ->withSum('budgets as spent_total', 'base_spent_amount')
-            ->get()
-            ->map(function ($award) {
-                $allocated = (float) $award->allocated_total;
-                $spent     = (float) $award->spent_total;
-                $pct       = $allocated > 0 ? round(($spent / $allocated) * 100, 1) : 0;
-                return [
-                    'label'     => $award->contract_number ?? $award->title,
-                    'allocated' => (float) $allocated,
-                    'spent'     => (float) $spent,
-                    'pct'       => $pct,
-                    'light'     => $pct > 100 ? 'red' : ($pct > 85 ? 'yellow' : 'green'),
-                ];
-            })
-            ->sortByDesc('pct')
-            ->values()
-            ->all();
+            return [
+                'award' => $award,
+                'spent' => $allocated > 0 ? (int) round((float) $award->base_spent_total / $allocated * 100) : 0,
+                'time'  => DonorLook::timeUsed($award),
+            ];
+        })->sortByDesc('spent')->values()->all();
     }
 }

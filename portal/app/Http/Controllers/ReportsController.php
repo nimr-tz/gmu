@@ -16,14 +16,37 @@ class ReportsController extends Controller
     {
         $this->authorize('viewAny', Report::class);
 
-        $user  = auth()->user();
-        $query = Report::with('award.donor', 'award.proposal.leadPi', 'submittedBy');
+        $user = auth()->user();
 
-        if (! $user->isGmuStaff()) {
-            $query->whereHas('award.proposal', function ($q) use ($user) {
-                $q->where('lead_pi_id', $user->id)
-                  ->orWhereHas('teamMembers', fn($t) => $t->where('user_id', $user->id));
-            });
+        // Researchers see the reports for the awards they lead or work on; GMU sees them all.
+        $visible = function () use ($user) {
+            $query = Report::query();
+            if (! $user->isGmuStaff()) {
+                $query->whereHas('award.proposal', function ($q) use ($user) {
+                    $q->where('lead_pi_id', $user->id)
+                      ->orWhereHas('teamMembers', fn($t) => $t->where('user_id', $user->id));
+                });
+            }
+            return $query;
+        };
+
+        $today = now()->toDateString();
+        $views = [
+            'overdue' => fn($q) => $q->whereNull('sent_to_donor_on')->where('status', 'pending')->whereDate('due_date', '<', $today),
+            'due'     => fn($q) => $q->whereNull('sent_to_donor_on')->where('status', '!=', 'approved')
+                                     ->whereDate('due_date', '>=', $today)->whereDate('due_date', '<=', now()->addDays(30)->toDateString()),
+            'gmu'     => fn($q) => $q->whereNull('sent_to_donor_on')->whereIn('status', ['submitted', 'under_review']),
+            'sent'    => fn($q) => $q->whereNotNull('sent_to_donor_on'),
+        ];
+        $counts = ['all' => $visible()->count()];
+        foreach ($views as $key => $scope) {
+            $counts[$key] = $scope($visible())->count();
+        }
+
+        $query = $visible()->with('award.donor', 'award.proposal.leadPi', 'submittedBy');
+
+        if (isset($views[$request->view])) {
+            $views[$request->view]($query);
         }
 
         if ($request->award_id) {
@@ -38,9 +61,18 @@ class ReportsController extends Controller
             $query->where('report_type', $request->type);
         }
 
+        if ($request->search) {
+            $term = "%{$request->search}%";
+            $query->where(function ($q) use ($term) {
+                $q->where('title', 'like', $term)
+                  ->orWhereHas('award', fn($a) => $a->where('title', 'like', $term)->orWhere('contract_number', 'like', $term))
+                  ->orWhereHas('award.donor', fn($d) => $d->where('name', 'like', $term)->orWhere('acronym', 'like', $term));
+            });
+        }
+
         $reports = $query->orderBy('due_date')->paginate(20)->withQueryString();
 
-        return view('reports.index', compact('reports'));
+        return view('reports.index', compact('reports', 'counts'));
     }
 
     public function create(Request $request)
@@ -88,7 +120,7 @@ class ReportsController extends Controller
     {
         $this->authorize('view', $report);
 
-        $report->load('award.donor', 'award.proposal.leadPi', 'submittedBy', 'verifiedBy');
+        $report->load('award.donor', 'award.proposal.leadPi', 'submittedBy', 'verifiedBy', 'sentBy');
         return view('reports.show', compact('report'));
     }
 

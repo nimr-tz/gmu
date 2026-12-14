@@ -45,6 +45,8 @@ Route::middleware(['auth'])->group(function () {
 
     // ── Seed grant ─────────────────────────────────────────────────────────
     Route::prefix('seed-grant')->name('seed.')->group(function () {
+        Route::get('overview', [SeedGrant\DashboardController::class, 'overview'])->name('overview');
+
         // Calls: as many as NIMR runs, each with its own features and settings.
         Route::get('calls',                [SeedGrant\CallController::class, 'index'])->name('calls.index');
         Route::get('calls/new',            [SeedGrant\CallController::class, 'create'])->name('calls.create');

@@ -154,7 +154,7 @@ class SeedGrantDemoSeeder extends Seeder
         $seed = SeedCall::updateOrCreate(['code' => '2627'], [
             'title' => 'Early-Career Researchers’ Implementation Science Seed Grant', 'fiscal_year' => '2026/27',
             'summary' => 'Focused, time-bound studies on how proven health interventions, services, policies or technologies can be delivered more effectively, equitably and sustainably in real Tanzanian settings.',
-            'min_amount' => 2_000_000, 'max_amount' => 10_000_000, 'envelope' => 50_000_000, 'duration_months' => 12, 'equipment_cap_percent' => 20,
+            'min_amount' => 2_000_000, 'max_amount' => 15_000_000, 'envelope' => 50_000_000, 'duration_months' => 12, 'equipment_cap_percent' => 20,
             'status' => 'open', 'concept_deadline' => now()->addWeeks(3)->toDateString(), 'proposal_deadline' => now()->addWeeks(10)->toDateString(),
             'config' => CallForm::defaults(),
         ]);

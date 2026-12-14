@@ -114,6 +114,8 @@ class GrantMatchingEngine
             'grade'       => $this->grade(min(100, $score)),
             'reasons'     => $reasons,
             'researcher'  => $researcher->name,
+            'user_id'     => $researcher->id,
+            'centre'      => $profile?->research_center ?: $researcher->research_center,
             'call'        => $call->title,
         ];
     }

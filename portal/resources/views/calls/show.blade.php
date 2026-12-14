@@ -1,188 +1,207 @@
-@extends('layouts.gmu')
+@extends('layouts.app')
 
-@section('title', Str::limit($call->title, 40))
-@section('crumb', 'Funding call')
+{{--
+    A funding call, from the owner's external grant pages design ("Call"). GMU edits it and
+    selects the proposal team from those interested; staff read it, download the call
+    document and say they are interested. Once a call is past, a banner says what happens next.
+--}}
 
-@section('content')
 @php
-    $days = $call->days_until_deadline;
-    $tone = $call->status !== 'open' ? null : ($days <= 7 ? 'danger' : ($days <= 14 ? 'warn' : null));
+    use App\Support\DonorLook;
+    $user = auth()->user();
+    [$stLabel, $stTone] = DonorLook::callStatus($call);
+    $past = in_array($call->status, ['closed', 'archived'], true);
+    $canSelect = $user->can('selectTeam', $call);
+    $canInterest = $user->can('expressInterest', $call);
+    $action = 'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[13px] font-medium text-white shadow-xs disabled:opacity-50 ' . DonorLook::action($user);
+    $file = $call->call_document ? basename($call->call_document) : null;
+    $selectedNow = $call->interests->where('status', 'selected')->pluck('user_id')->all();
 @endphp
 
-<div class="page-head">
-    <div style="min-width:0;">
-        <a href="{{ route('calls.index') }}" class="small">&larr; Funding calls</a>
-        <h1 style="margin-top:8px;">{{ $call->title }}</h1>
-        <div class="row" style="gap:12px; margin-top:10px;">
-            <x-ui.pill :tone="$tone">
-                {{ $call->status === 'open' ? ($days < 0 ? 'Deadline passed' : 'Closes in ' . $days . ' days') : ucfirst($call->status) }}
-            </x-ui.pill>
-            <span class="small muted">{{ $call->donor?->name }}@if($call->theme) · {{ $call->theme }}@endif</span>
-            @if($call->solicitation_number)<span class="mono small muted-3">{{ $call->solicitation_number }}</span>@endif
-        </div>
+@section('title', $call->title)
+@section('context', 'Donor funding · Funding calls · ' . $call->reference())
+@section('band', DonorLook::band($user))
+
+@section('content')
+<header class="mb-[18px] flex flex-col gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+        @if($call->theme)<span class="inline-flex h-5 items-center rounded-md px-[7px] text-xs font-semibold {{ DonorLook::theme($call->theme) }}">{{ DonorLook::themeShort($call->theme) }}</span>@endif
+        <span class="font-mono text-xs text-muted-foreground">{{ $call->reference() }}</span>
+        <x-badge :tone="$stTone" dot>{{ $stLabel }}</x-badge>
     </div>
-    <div class="page-actions">
-        @if($call->call_document)
-            <a href="{{ route('calls.document', $call) }}" class="btn"><i class="fas fa-file-pdf"></i> Call document</a>
-        @endif
-        @can('update', $call)
-            <a href="{{ route('calls.edit', $call) }}" class="btn"><i class="fas fa-pen"></i> Edit</a>
-        @endcan
-        @can('create', App\Models\Proposal::class)
-            <a href="{{ route('proposals.create', ['funding_call_id' => $call->id]) }}" class="btn btn-primary">
-                <i class="fas fa-plus"></i> Register a proposal
-            </a>
-        @endcan
+    <div class="max-w-[820px]">
+        <h1 class="text-[22px] font-semibold leading-[30px] tracking-tight">{{ $call->title }}</h1>
+        <p class="text-[13.5px] text-muted-foreground">{{ $call->donor?->name ?? 'No donor recorded' }} · {{ $call->postedBy ? 'posted by GMU' : 'recorded' }} on {{ DonorLook::date($call->created_at) }}</p>
     </div>
-</div>
+</header>
 
-<div class="stack">
-
-    <div class="stats">
-        <x-ui.stat label="Deadline" :value="$call->deadline?->format('d M Y')"
-                   :note="$days < 0 ? abs($days) . ' days ago' : $days . ' days remaining'" :tone="$tone" />
-        <x-ui.stat label="Estimated budget"
-                   :value="$call->estimated_budget ? $call->currency . ' ' . number_format($call->estimated_budget, 0) : 'Not stated'"
-                   note="As advertised by the donor" />
-        <x-ui.stat label="Expressions of interest" :value="$call->interests->count()"
-                   :note="$call->interests->where('status', 'selected')->count() . ' selected'" />
-        <x-ui.stat label="Proposals" :value="$call->proposals->count()" note="Registered against this call" />
-    </div>
-
-    <div class="grid grid-wide">
-        <div class="stack">
-            <x-ui.card title="About this call">
-                @if($call->description)
-                    <p style="line-height:1.75; color:var(--muted);">{{ $call->description }}</p>
-                @else
-                    <p class="small muted-3">No description was recorded.</p>
-                @endif
-
-                @if($call->eligibility)
-                    <div class="divider"></div>
-                    <div class="eyebrow" style="margin-bottom:8px;">Eligibility</div>
-                    <p class="small" style="line-height:1.75; color:var(--muted);">{{ $call->eligibility }}</p>
-                @endif
-            </x-ui.card>
-
-            {{-- Expressions of interest --}}
-            @if($canSeeInterests || $userInterest)
-                <x-ui.card title="Expressions of interest"
-                           :note="$canSeeInterests ? 'Who has put themselves forward, and the GMU decision' : 'Your submission'"
-                           :flush="true">
-                    <div class="list">
-                        @forelse($call->interests as $interest)
-                            <div class="list-row" style="align-items:flex-start;">
-                                <div class="list-main">
-                                    <span class="list-title">{{ $interest->user?->name }}</span>
-                                    <span class="list-sub">{{ $interest->user?->department }}</span>
-                                    @if($interest->motivation)
-                                        <p class="small muted" style="margin-top:8px; line-height:1.65;">{{ $interest->motivation }}</p>
-                                    @endif
-                                    @if($interest->gmu_notes)
-                                        <p class="small" style="margin-top:6px; color:var(--muted-2);"><em>GMU note:</em> {{ $interest->gmu_notes }}</p>
-                                    @endif
-                                </div>
-                                <x-ui.pill :tone="$interest->status === 'selected' ? 'ok' : ($interest->status === 'not_selected' ? 'danger' : 'warn')">
-                                    {{ Str::headline($interest->status) }}
-                                </x-ui.pill>
-                            </div>
-                        @empty
-                            <x-ui.empty icon="fa-hand-paper">Nobody has expressed interest yet.</x-ui.empty>
-                        @endforelse
-                    </div>
-                </x-ui.card>
+@if($past)
+    <div role="status" class="mb-[18px] flex items-start gap-2.5 rounded-[10px] bg-gray-100 px-3.5 py-2.5 text-[13.5px] text-gray-700">
+        <x-icon name="info" class="mt-0.5 size-4" />
+        <span>
+            @if($call->status === 'closed')
+                This call closed on {{ DonorLook::date($call->deadline) }}. GMU builds the proposal team from those interested, and those selected hear by email.
+            @else
+                This call is archived. Nothing more can be done on it; it stays here for the record.
             @endif
+        </span>
+    </div>
+@elseif($user->can('update', $call) || $call->call_document)
+    <div class="mb-[18px] flex flex-wrap gap-2">
+        @can('update', $call)
+            <x-button :href="route('calls.edit', $call)" icon="pencil">Edit call</x-button>
+        @elseif($call->call_document)
+            <x-button :href="route('calls.document', $call)" icon="download">Download call document</x-button>
+        @endcan
+    </div>
+@endif
 
-            {{-- Team selection --}}
-            @can('selectTeam', $call)
-                @if($call->interests->isNotEmpty())
-                    <x-ui.card title="Select the team" note="NIMR submits one proposal per call — choose who takes it forward">
-                        <form method="POST" action="{{ route('calls.select-team', $call) }}">
-                            @csrf
-                            <div class="stack-sm">
-                                @foreach($call->interests as $interest)
-                                    <label class="check">
-                                        <input type="checkbox" name="selected_user_ids[]" value="{{ $interest->user_id }}"
-                                               @checked($interest->status === 'selected')>
-                                        <span>{{ $interest->user?->name }} <span class="muted-3">— {{ $interest->user?->department }}</span></span>
-                                    </label>
-                                @endforeach
-                            </div>
-                            <x-ui.field label="Note to those selected" name="gmu_notes" class="wide">
-                                <textarea name="gmu_notes" rows="2" class="textarea" style="margin-top:14px;"></textarea>
-                            </x-ui.field>
-                            <div class="form-actions"><button class="btn btn-primary">Save selection and notify</button></div>
-                        </form>
-                    </x-ui.card>
-                @endif
-            @endcan
-
-            {{-- Proposals against this call --}}
-            <x-ui.card title="Proposals" :flush="true">
-                <div class="list">
-                    @forelse($call->proposals as $proposal)
-                        <a href="{{ route('proposals.show', $proposal) }}" class="list-row">
-                            <div class="list-main">
-                                <span class="list-title">{{ $proposal->title }}</span>
-                                <span class="list-sub">Registered {{ $proposal->created_at?->format('d M Y') }}</span>
-                            </div>
-                            <x-ui.pill>{{ Str::headline($proposal->status) }}</x-ui.pill>
-                        </a>
-                    @empty
-                        <x-ui.empty icon="fa-file-alt">No proposal registered against this call yet.</x-ui.empty>
-                    @endforelse
-                </div>
-            </x-ui.card>
-        </div>
-
-        <div class="stack">
-            @can('expressInterest', $call)
-                <x-ui.card title="Express interest" note="Tell the GMU you intend to apply">
-                    @if($userInterest)
-                        <x-ui.pill :tone="$userInterest->status === 'selected' ? 'ok' : ($userInterest->status === 'not_selected' ? 'danger' : 'warn')">
-                            {{ Str::headline($userInterest->status) }}
-                        </x-ui.pill>
-                        <p class="small muted" style="margin-top:12px; line-height:1.7;">
-                            You expressed interest on {{ $userInterest->created_at?->format('d M Y') }}.
-                            @if($userInterest->status === 'pending') The GMU will confirm the team shortly. @endif
-                        </p>
+<div class="flex flex-wrap items-start gap-4">
+    <div class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
+        <x-card title="About the call">
+            @if($call->description)
+                <p class="whitespace-pre-line text-sm leading-[22px] text-gray-700">{{ $call->description }}</p>
+            @else
+                <p class="text-sm text-muted-foreground">GMU has not added a description. The call document has the full text.</p>
+            @endif
+            @if($call->eligibility || $call->theme)
+                <dl class="mt-3.5 grid gap-x-4 gap-y-3.5 sm:grid-cols-3">
+                    @if($call->eligibility)
+                        <div class="min-w-0 sm:col-span-2"><dt class="text-[12.5px] text-muted-foreground">Eligibility</dt><dd class="whitespace-pre-line text-sm font-medium">{{ $call->eligibility }}</dd></div>
                     @endif
+                    @if($call->theme)
+                        <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Theme</dt><dd class="text-sm font-medium">{{ $call->theme }}</dd></div>
+                    @endif
+                </dl>
+            @endif
+        </x-card>
 
-                    <form method="POST" action="{{ route('calls.interest', $call) }}" style="margin-top:{{ $userInterest ? '16px' : '0' }};">
+        <x-card title="Call document">
+            @if($file)
+                <div class="flex items-center gap-3">
+                    <x-icon name="file-text" class="text-muted-foreground" />
+                    <div class="flex min-w-0 flex-1 flex-col">
+                        <span class="truncate font-medium">{{ $file }}</span>
+                        <span class="text-[12.5px] text-muted-foreground">{{ strtoupper(pathinfo($file, PATHINFO_EXTENSION)) }}</span>
+                    </div>
+                    <x-button :href="route('calls.document', $call)" icon="download">Download</x-button>
+                </div>
+            @else
+                <p class="text-[13.5px] text-muted-foreground">No call document yet. {{ $user->can('update', $call) ? 'Add it from Edit call so staff can read the full call.' : 'GMU adds it when the donor publishes one.' }}</p>
+            @endif
+        </x-card>
+
+        @if($canInterest && (! $userInterest || $userInterest->status === 'pending'))
+            <x-card title="Express interest" description="GMU reads every expression of interest before it selects the proposal team">
+                @if($userInterest)
+                    <div class="mb-4 flex flex-wrap items-center gap-2 text-[13.5px] text-gray-700">
+                        <x-badge tone="warn" dot>Waiting on GMU</x-badge>
+                        You sent your interest on {{ DonorLook::date($userInterest->created_at) }}. GMU selects the team; you can still change what you wrote.
+                    </div>
+                @endif
+                <form method="POST" action="{{ route('calls.interest', $call) }}">
+                    @csrf
+                    <div class="grid gap-4">
+                        <x-field label="Why this call fits your work" name="motivation" required help="At least 50 characters">
+                            <textarea id="motivation" name="motivation" rows="3" class="textarea" required minlength="50">{{ old('motivation', $userInterest?->motivation) }}</textarea>
+                        </x-field>
+                        <x-field label="Relevant experience" name="relevant_experience" required help="Studies, grants or roles that show you can deliver">
+                            <textarea id="relevant_experience" name="relevant_experience" rows="2" class="textarea" required minlength="30">{{ old('relevant_experience', $userInterest?->relevant_experience) }}</textarea>
+                        </x-field>
+                    </div>
+                    <div class="flex justify-end pt-3.5">
+                        <button type="submit" class="{{ $action }}">{{ $userInterest ? 'Update my interest' : 'Send my interest' }}</button>
+                    </div>
+                </form>
+            </x-card>
+        @elseif(! $canSelect && $userInterest)
+            @php $mine = ['selected' => ['Selected for the team', 'ok'], 'not_selected' => ['Not selected this time', 'neutral']][$userInterest->status] ?? ['Waiting on GMU', 'warn']; @endphp
+            <x-card title="Your interest">
+                <div class="flex flex-wrap items-center gap-2 text-[13.5px] text-gray-700">
+                    <x-badge :tone="$mine[1]" dot>{{ $mine[0] }}</x-badge>
+                    You sent your interest on {{ DonorLook::date($userInterest->created_at) }}.
+                    {{ $userInterest->status === 'selected' ? 'GMU selected you for the proposal team' . ($userInterest->gmu_notes ? ': ' . $userInterest->gmu_notes : '.') : ($userInterest->status === 'not_selected' ? 'GMU did not select you for this team.' : 'GMU has not decided yet.') }}
+                </div>
+            </x-card>
+        @endif
+
+        @if($canSelect)
+            @php $n = $call->interests->count(); @endphp
+            <x-card title="Select the team" flush
+                :description="$n ? $n . ' ' . Str::plural('person', $n) . ' interested. Those you select are told by email.' : 'Nobody has said they are interested yet.'">
+                @if($n)
+                    <form method="POST" action="{{ route('calls.select-team', $call) }}"
+                          x-data="{ picked: {{ Js::from(array_map('strval', old('selected_user_ids', $selectedNow))) }} }">
                         @csrf
-                        <x-ui.field label="Why this call fits your work" name="motivation" help="At least 50 characters">
-                            <textarea name="motivation" rows="3" class="textarea" required>{{ old('motivation', $userInterest?->motivation) }}</textarea>
-                        </x-ui.field>
-                        <x-ui.field label="Relevant experience" name="relevant_experience" help="At least 30 characters">
-                            <textarea name="relevant_experience" rows="3" class="textarea" required>{{ old('relevant_experience', $userInterest?->relevant_experience) }}</textarea>
-                        </x-ui.field>
-                        <div class="form-actions">
-                            <button class="btn btn-primary btn-block">{{ $userInterest ? 'Update my submission' : 'Express interest' }}</button>
+                        <ul>
+                            @foreach($call->interests as $interest)
+                                <li class="border-b border-gray-100 px-4 py-2.5" x-data="{ open: false }">
+                                    <div class="flex items-center gap-3">
+                                        <input type="checkbox" name="selected_user_ids[]" value="{{ $interest->user_id }}" x-model="picked"
+                                               class="checkbox" aria-label="Select {{ $interest->user?->name }}">
+                                        <div class="flex min-w-0 flex-1 flex-col">
+                                            <span class="font-medium">{{ $interest->user?->name ?? 'Former staff member' }}</span>
+                                            <span class="text-[12.5px] text-muted-foreground">{{ collect([$interest->user?->research_center, $interest->user?->designation])->filter()->implode(' · ') ?: 'No profile details' }}</span>
+                                        </div>
+                                        @if($interest->status !== 'pending')
+                                            <x-badge :tone="$interest->status === 'selected' ? 'ok' : 'neutral'">{{ $interest->status === 'selected' ? 'Selected' : 'Not selected' }}</x-badge>
+                                        @endif
+                                        <button type="button" class="text-[13px] text-primary hover:underline" x-on:click="open = ! open" x-bind:aria-expanded="open" x-text="open ? 'Hide interest' : 'Read interest'">Read interest</button>
+                                    </div>
+                                    <div x-cloak x-show="open" class="mt-2.5 space-y-2 rounded-lg bg-muted px-3 py-2.5 pl-10 text-[13px]">
+                                        <p><span class="text-muted-foreground">Why it fits:</span> {{ $interest->motivation }}</p>
+                                        <p><span class="text-muted-foreground">Experience:</span> {{ $interest->relevant_experience }}</p>
+                                    </div>
+                                </li>
+                            @endforeach
+                        </ul>
+                        <div class="flex flex-col gap-3 px-4 py-3.5">
+                            <x-field label="Note to those selected" name="gmu_notes">
+                                <textarea id="gmu_notes" name="gmu_notes" rows="2" class="textarea">{{ old('gmu_notes') }}</textarea>
+                            </x-field>
+                            <div class="flex items-center justify-between gap-3">
+                                <span class="text-[13px] text-muted-foreground"><span x-text="picked.length">{{ count($selectedNow) }}</span> of {{ $n }} selected</span>
+                                <button type="submit" class="{{ $action }}" x-bind:disabled="picked.length === 0"
+                                        x-text="'Select ' + picked.length + ' and notify them'">Select and notify them</button>
+                            </div>
                         </div>
                     </form>
-                </x-ui.card>
-            @endcan
+                @else
+                    <x-empty icon="users" compact>Staff who say they are interested appear here, with what they wrote. You then pick the proposal team.</x-empty>
+                @endif
+            </x-card>
+        @endif
+    </div>
 
-            <x-ui.card title="Call details">
-                <div class="stack-sm small">
-                    <div class="row-between"><span class="muted">Donor</span><span>{{ $call->donor?->name }}</span></div>
-                    <div class="row-between"><span class="muted">Theme</span><span>{{ $call->theme ?? '—' }}</span></div>
-                    <div class="row-between"><span class="muted">Opened</span><span>{{ $call->open_date?->format('d M Y') ?? '—' }}</span></div>
-                    <div class="row-between"><span class="muted">Deadline</span><span>{{ $call->deadline?->format('d M Y') }}</span></div>
-                    <div class="row-between"><span class="muted">Origin</span><span>{{ Str::headline($call->initiation_type) }}</span></div>
-                    <div class="row-between"><span class="muted">Posted by</span><span>{{ $call->postedBy?->name }}</span></div>
+    <div class="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
+        <x-card title="Key facts">
+            <dl class="grid grid-cols-2 gap-x-4 gap-y-3.5">
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Deadline</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->deadline) }}</dd></div>
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Estimated budget</dt><dd class="font-mono text-sm">{{ $call->estimated_budget !== null ? DonorLook::money($call->estimated_budget, $call->currency) : 'Not given' }}</dd></div>
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Donor</dt><dd class="text-sm font-medium">
+                    @if($call->donor && $user->can('view', $call->donor))<a href="{{ route('donors.show', $call->donor) }}" class="text-primary hover:underline">{{ $call->donor->name }}</a>@else{{ $call->donor?->name ?? '—' }}@endif
+                </dd></div>
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Solicitation number</dt><dd class="font-mono text-[13px]">{{ $call->solicitation_number ?: '—' }}</dd></div>
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Opens</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->open_date) }}</dd></div>
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Origin</dt><dd class="text-sm font-medium">{{ DonorLook::origin($call->initiation_type) }}</dd></div>
+            </dl>
+        </x-card>
+
+        <x-card title="Interest so far">
+            <div class="grid grid-cols-2 gap-3">
+                <div class="flex flex-col gap-1 rounded-xl border border-review-line bg-violet-50 px-4 py-3.5">
+                    <span class="text-[12.5px] text-muted-foreground">Interested</span>
+                    <span class="text-xl font-semibold tabular-nums">{{ $canSelect ? $call->interests->count() : $call->interests()->count() }}</span>
                 </div>
-            </x-ui.card>
-
-            @can('view-analytics')
-                <x-ui.card title="Who fits this call?" note="Rule-based matching across active researchers">
-                    <a href="{{ route('ai.match-call', $call) }}" class="btn btn-block">
-                        <i class="fas fa-robot"></i> Score researchers
-                    </a>
-                </x-ui.card>
-            @endcan
-        </div>
+                <div class="flex flex-col gap-1 rounded-xl border border-review-line bg-violet-50 px-4 py-3.5">
+                    <span class="text-[12.5px] text-muted-foreground">Proposals</span>
+                    <span class="text-xl font-semibold tabular-nums">{{ $call->proposals->count() }}</span>
+                </div>
+            </div>
+            @if($call->proposals->isNotEmpty())
+                <a href="{{ route('proposals.index', ['funding_call_id' => $call->id]) }}" class="mt-3 inline-block text-[13px] text-primary hover:underline">See the {{ $call->proposals->count() }} {{ Str::plural('proposal', $call->proposals->count()) }}</a>
+            @endif
+        </x-card>
     </div>
 </div>
 @endsection

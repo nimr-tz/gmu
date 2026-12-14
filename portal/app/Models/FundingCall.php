@@ -38,6 +38,12 @@ class FundingCall extends Model
     public function interests() { return $this->hasMany(CallInterest::class); }
     public function proposals() { return $this->hasMany(Proposal::class); }
 
+    /** The call's portal reference, "FC-2026-014": the year it was recorded and its number. */
+    public function reference(): string
+    {
+        return 'FC-' . ($this->created_at?->year ?? now()->year) . '-' . str_pad((string) $this->getKey(), 3, '0', STR_PAD_LEFT);
+    }
+
     public function getDaysUntilDeadlineAttribute(): int
     {
         return Days::until($this->deadline);

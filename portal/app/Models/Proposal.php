@@ -42,6 +42,12 @@ class Proposal extends Model
     public function award() { return $this->hasOne(Award::class); }
     public function approvals() { return $this->hasMany(ProposalApproval::class); }
 
+    /** The proposal's portal reference, "PR-2026-031": the year it was registered and its number. */
+    public function reference(): string
+    {
+        return 'PR-' . ($this->created_at?->year ?? now()->year) . '-' . str_pad((string) $this->getKey(), 3, '0', STR_PAD_LEFT);
+    }
+
     /** Has this level signed off? (finding M9) */
     public function hasApprovalAt(string $level): bool
     {

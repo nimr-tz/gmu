@@ -123,14 +123,15 @@ class AwardLifecycleTest extends TestCase
         $this->proposal($this->user('pi'), $call, ['status' => 'internal_review']);
         $this->proposal($this->user('pi'), $call, ['status' => 'withdrawn']);
 
-        // Finding M1: 2 of 3 decided = 66.7%, not 0% as the old formula gave.
+        // Finding M1: 2 of 3 decided = 67%, not 0% as the old formula gave.
         $this->assertSame(3, Proposal::decided()->count());
         $this->assertSame(2, Proposal::funded()->count());
 
         $this->actingAs($planning)
             ->get(route('analytics'))
             ->assertOk()
-            ->assertSee('66.7%');
+            ->assertSee('67%')
+            ->assertSee('2 of 3 decided proposals funded');
     }
 
     public function test_day_counts_are_whole_days(): void

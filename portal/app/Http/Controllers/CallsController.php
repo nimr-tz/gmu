@@ -17,19 +17,36 @@ class CallsController extends Controller
     {
         $this->authorize('viewAny', FundingCall::class);
 
-        $query = FundingCall::with('donor', 'postedBy')
+        // Drafts are GMU's until they open (FundingCallPolicy::view); the list follows the same rule.
+        $visible = fn () => FundingCall::query()
+            ->when(! auth()->user()->can('create', FundingCall::class), fn ($q) => $q->where('status', '!=', 'draft'));
+
+        $closingSoon = fn ($q) => $q->where('status', 'open')->whereDate('deadline', '>=', today())->whereDate('deadline', '<=', today()->addDays(30));
+        $past        = fn ($q) => $q->whereIn('status', ['closed', 'archived']);
+
+        $counts = [
+            'all'          => $visible()->count(),
+            'open'         => $visible()->where('status', 'open')->count(),
+            'closing_soon' => $closingSoon($visible())->count(),
+            'past'         => $past($visible())->count(),
+        ];
+
+        $query = $visible()->with('donor', 'postedBy')
             ->withCount('interests', 'proposals');
 
-        if ($request->filter === 'closing_soon') {
-            $query->where('status', 'open')->where('deadline', '<=', now()->addDays(30));
-        } elseif ($request->status) {
-            $query->where('status', $request->status);
-        }
+        match ($request->filter) {
+            'open'         => $query->where('status', 'open'),
+            'closing_soon' => $closingSoon($query),
+            'past'         => $past($query),
+            default        => $request->status ? $query->where('status', $request->status) : null,
+        };
 
         if ($request->search) {
             $query->where(function ($q) use ($request) {
                 $q->where('title', 'like', "%{$request->search}%")
-                  ->orWhere('theme', 'like', "%{$request->search}%");
+                  ->orWhere('theme', 'like', "%{$request->search}%")
+                  ->orWhere('solicitation_number', 'like', "%{$request->search}%")
+                  ->orWhereHas('donor', fn ($d) => $d->where('name', 'like', "%{$request->search}%")->orWhere('acronym', 'like', "%{$request->search}%"));
             });
         }
 
@@ -40,7 +57,7 @@ class CallsController extends Controller
         $calls  = $query->orderBy('deadline')->paginate(15)->withQueryString();
         $donors = Donor::orderBy('name')->get();
 
-        return view('calls.index', compact('calls', 'donors'));
+        return view('calls.index', compact('calls', 'donors', 'counts'));
     }
 
     public function create()

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\DonorPolicy;
 use App\Models\Donor;
+use App\Support\DonorLook;
 use App\Support\UploadRules;
 use App\Support\GrantFiles;
 use Illuminate\Http\Request;
@@ -25,14 +26,19 @@ class DonorPoliciesController extends Controller
             $query->where('policy_type', $request->policy_type);
         }
 
+        if (isset(DonorLook::POLICY_GROUPS[$request->group])) {
+            $query->whereIn('policy_type', DonorLook::POLICY_GROUPS[$request->group][1]);
+        }
+
         if ($request->search) {
             $query->where('title', 'like', "%{$request->search}%");
         }
 
+        $counts = DonorPolicy::selectRaw('policy_type, count(*) as n')->groupBy('policy_type')->pluck('n', 'policy_type')->all();
         $policies = $query->orderBy('created_at', 'desc')->paginate(20)->withQueryString();
         $donors   = Donor::orderBy('name')->get();
 
-        return view('donor-policies.index', compact('policies', 'donors'));
+        return view('donor-policies.index', compact('policies', 'donors', 'counts'));
     }
 
     public function create(Request $request)

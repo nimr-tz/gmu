@@ -1,203 +1,232 @@
-@extends('layouts.gmu')
+@extends('layouts.app')
 
-@section('title', $user->name)
-@section('crumb', 'Researcher profile')
+{{--
+    A researcher's profile, from the owner's external grant pages design ("Researcher
+    profile"): about, grants led and proposal history, publications, then expertise,
+    qualifications, contact and the conflict-of-interest declaration. Disclosures are seen
+    only by the researcher and the Coordinator who reviews them.
+--}}
 
-@section('content')
 @php
+    use App\Support\DonorLook;
+    $viewer = auth()->user();
     $expertise = collect($profile?->expertise_areas ?? []);
-    $quals     = collect($profile?->qualifications ?? []);
-    $pubs      = collect($profile?->publications ?? []);
-    $initials  = collect(explode(' ', $user->name))->take(2)->map(fn($p) => mb_substr($p, 0, 1))->implode('');
-    $funded    = $proposals->filter(fn($p) => $p->award !== null);
+    $quals = collect($profile?->qualifications ?? []);
+    $pubs = collect($profile?->publications ?? []);
+    $centre = $profile?->research_center ?: $user->research_center;
+    $position = $profile?->position ?: ($user->designation ?: $user->role?->display_name);
+    $latest = $fcois->first();
+    $own = $viewer->id === $user->id;
+    // Names are often stored with their title already ("Dr Fatuma Mchome"): add it only once.
+    $honorific = rtrim((string) $profile?->title, '.');
+    $display = $honorific && ! Str::startsWith($user->name, [$honorific . ' ', $honorific . '. ']) ? $honorific . ' ' . $user->name : $user->name;
 @endphp
 
-<div class="page-head">
-    <div class="row" style="gap:18px; min-width:0;">
-        <div class="avatar" style="width:58px; height:58px; flex:0 0 58px; font-size:19px;">{{ strtoupper($initials) }}</div>
-        <div style="min-width:0;">
-            <h1>{{ $profile?->title ? $profile->title . ' ' : '' }}{{ $user->name }}</h1>
-            <p class="lede">
-                {{ $profile?->position ?? $user->role?->display_name }}
-                @if($user->research_center) · {{ $user->research_center }}@endif
-                @if($profile?->orcid_id) · <span class="mono">ORCID {{ $profile->orcid_id }}</span>@endif
-            </p>
-        </div>
-    </div>
-    <div class="page-actions">
-        @if($canEdit)
-            <a href="{{ route('researchers.edit', $user) }}" class="btn btn-primary"><i class="fas fa-pen"></i> Edit profile</a>
-        @endif
-    </div>
-</div>
+@section('title', $user->name)
+@section('context', ($own ? 'Account · Researcher profile' : 'Resources · Researcher profiles · ' . $user->name))
+@section('band', $own ? 'bg-blue-700' : DonorLook::band($viewer))
 
-<div class="stack">
+@section('content')
+<x-page-header :title="$display" :description="collect([$position, $centre])->filter()->implode(' · ')">
+    @if($canEdit)
+        <x-slot:actions><x-button :href="route('researchers.edit', $user)" icon="pencil">Edit profile</x-button></x-slot:actions>
+    @endif
+</x-page-header>
 
-    <div class="stats">
-        <x-ui.stat label="Grants led" :value="$funded->count()" note="Proposals that became awards" />
-        <x-ui.stat label="Proposals" :value="$proposals->count()" note="Across all stages" />
-        <x-ui.stat label="Publications" :value="$pubs->count()" note="On record in this profile" />
-        <x-ui.stat label="Expertise areas" :value="$expertise->count()"
-                   note="Used by the matching engine" />
-    </div>
+<div class="flex flex-wrap items-start gap-4">
+    <div class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
+        <x-card title="About">
+            @if($profile?->bio)
+                <p class="whitespace-pre-line text-sm leading-[22px] text-gray-700">{{ $profile->bio }}</p>
+            @else
+                <p class="text-sm text-muted-foreground">No biography yet.{{ $canEdit ? ' Add one from Edit profile; GMU reads it when building proposal teams.' : '' }}</p>
+            @endif
+        </x-card>
 
-    <div class="grid grid-wide">
-        <div class="stack">
-            <x-ui.card title="About">
-                @if($profile?->bio)
-                    <p style="line-height:1.75; color:var(--muted);">{{ $profile->bio }}</p>
-                @else
-                    <p class="small muted-3">No biography recorded yet.</p>
-                @endif
-
-                @if($expertise->isNotEmpty())
-                    <div class="divider"></div>
-                    <div class="eyebrow" style="margin-bottom:10px;">Expertise</div>
-                    <div class="row" style="gap:7px;">
-                        @foreach($expertise as $area)<x-ui.pill>{{ $area }}</x-ui.pill>@endforeach
-                    </div>
-                @endif
-            </x-ui.card>
-
-            <x-ui.card title="Grant history" note="Proposals led, and what became of them" :flush="true">
-                <div class="table-wrap">
-                    <table class="table">
-                        <thead><tr><th>Proposal</th><th>Call</th><th>Status</th><th>Outcome</th></tr></thead>
+        <x-card title="Grants led and proposal history" flush>
+            @if($proposals->isEmpty())
+                <x-empty icon="file-text" title="No proposals yet">Donor proposals this researcher leads appear here, with what became of them.</x-empty>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="data-table min-w-[560px]">
+                        <thead><tr><th class="w-[58%]">Grant or proposal</th><th>Role</th><th>Outcome</th></tr></thead>
                         <tbody>
-                            @forelse($proposals as $proposal)
+                            @foreach($proposals as $proposal)
+                                @php
+                                    $award = $proposal->award;
+                                    [$oLabel, $oTone] = $award ? array_slice(DonorLook::awardHealth($award), 1) : DonorLook::proposalStage($proposal);
+                                    if ($award && in_array(DonorLook::awardHealth($award)[0], ['ontrack', 'atrisk', 'offtrack'], true)) { [$oLabel, $oTone] = ['Active award', 'ok']; }
+                                    $canOpen = $award ? $viewer->can('view', $award) : $viewer->can('view', $proposal);
+                                @endphp
                                 <tr>
-                                    <td><a href="{{ route('proposals.show', $proposal) }}" class="strong">{{ Str::limit($proposal->title, 44) }}</a>
-                                        <div class="tiny muted-3">{{ $proposal->created_at?->format('M Y') }}</div></td>
-                                    <td class="small muted">{{ Str::limit($proposal->fundingCall?->title, 28) }}</td>
-                                    <td><x-ui.pill :tone="match($proposal->status) {
-                                        'awarded' => 'ok', 'declined' => 'danger', 'internal_review' => 'warn', default => null }">
-                                        {{ Str::headline($proposal->status) }}</x-ui.pill></td>
-                                    <td class="small">
-                                        @if($proposal->award)
-                                            <a href="{{ route('awards.show', $proposal->award) }}">{{ $proposal->award->contract_number }}</a>
-                                        @else — @endif
+                                    <td>
+                                        <div class="flex min-w-0 flex-col">
+                                            @if($canOpen)
+                                                <a href="{{ $award ? route('awards.show', $award) : route('proposals.show', $proposal) }}" class="font-medium text-foreground hover:text-primary">{{ $award?->title ?? $proposal->title }}</a>
+                                            @else
+                                                <span class="font-medium">{{ $award?->title ?? $proposal->title }}</span>
+                                            @endif
+                                            <span class="text-[12.5px] text-muted-foreground"><span class="font-mono">{{ $award ? $award->reference() : $proposal->reference() }}</span> · {{ ($award?->donor ?? $proposal->fundingCall?->donor)?->name ?? 'No donor' }}</span>
+                                        </div>
                                     </td>
+                                    <td>Lead PI</td>
+                                    <td><x-badge :tone="$oTone" dot>{{ $oLabel }}</x-badge></td>
                                 </tr>
-                            @empty
-                                <tr><td colspan="4"><x-ui.empty icon="fa-file-alt">No proposals on record yet.</x-ui.empty></td></tr>
-                            @endforelse
+                            @endforeach
                         </tbody>
                     </table>
                 </div>
-            </x-ui.card>
-
-            @if($pubs->isNotEmpty())
-                <x-ui.card title="Publications" :flush="true">
-                    <div class="list">
-                        @foreach($pubs as $pub)
-                            <div class="list-row">
-                                <div class="list-main">
-                                    <span class="list-title">{{ $pub['title'] ?? 'Untitled' }}</span>
-                                    <span class="list-sub">
-                                        {{ $pub['journal'] ?? '' }}@if(! empty($pub['year'])) · {{ $pub['year'] }}@endif
-                                        @if(! empty($pub['doi'])) · <span class="mono">{{ $pub['doi'] }}</span>@endif
-                                    </span>
-                                </div>
-                            </div>
-                        @endforeach
-                    </div>
-                </x-ui.card>
             @endif
-        </div>
+        </x-card>
 
-        <div class="stack">
-            <x-ui.card title="Qualifications">
-                @forelse($quals as $qual)
-                    <div style="padding:10px 0; border-bottom:1px solid var(--line-soft);">
-                        <div style="font-size:13px; font-weight:600;">{{ $qual['degree'] ?? '' }} @if(! empty($qual['field'])) — {{ $qual['field'] }} @endif</div>
-                        <div class="tiny muted-3">{{ $qual['institution'] ?? '' }}@if(! empty($qual['year'])) · {{ $qual['year'] }}@endif</div>
-                    </div>
-                @empty
-                    <p class="small muted-3">No qualifications recorded.</p>
-                @endforelse
-            </x-ui.card>
-
-            <x-ui.card title="Contact">
-                <div class="stack-sm small">
-                    <div class="row-between"><span class="muted">Email</span><span>{{ $user->email }}</span></div>
-                    <div class="row-between"><span class="muted">Phone</span><span>{{ $profile?->phone ?? $user->phone ?? '—' }}</span></div>
-                    <div class="row-between"><span class="muted">Department</span><span>{{ $user->department ?? '—' }}</span></div>
-                    <div class="row-between"><span class="muted">Centre</span><span>{{ $user->research_center ?? '—' }}</span></div>
+        <x-card title="Publications" :description="$pubs->isEmpty() ? null : $pubs->count() . ' in all'" flush>
+            @if($pubs->isEmpty())
+                <x-empty icon="book" title="No publications listed">{{ $canEdit ? 'Add them from Edit profile.' : 'None recorded on this profile.' }}</x-empty>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="data-table min-w-[560px]">
+                        <thead><tr><th class="w-[60%]">Publication</th><th>Journal</th><th class="text-right">Year</th></tr></thead>
+                        <tbody>
+                            @foreach($pubs->sortByDesc('year') as $pub)
+                                <tr>
+                                    <td>
+                                        <div class="flex min-w-0 flex-col">
+                                            <span class="font-medium">{{ $pub['title'] ?? 'Untitled' }}</span>
+                                            @if(! empty($pub['doi']))<span class="font-mono text-xs text-muted-foreground">DOI {{ $pub['doi'] }}</span>@endif
+                                        </div>
+                                    </td>
+                                    <td class="text-gray-700">{{ $pub['journal'] ?? '—' }}</td>
+                                    <td class="num">{{ $pub['year'] ?? '—' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
                 </div>
-            </x-ui.card>
+            @endif
+        </x-card>
+    </div>
 
-            {{-- FCOI: confidential to the researcher and the Coordinator --}}
-            @if($canSeeFcoi)
-                <x-ui.card title="Conflict of interest" note="Visible to you and the Coordinator only" accent="warn" :flush="true">
-                    <div class="list">
-                        @forelse($fcois as $fcoi)
-                            <div class="list-row" style="align-items:flex-start;">
-                                <div class="list-main">
-                                    <span class="list-title">
-                                        {{ $fcoi->disclosure_year }} — {{ $fcoi->has_conflict ? 'Conflict declared' : 'No conflict' }}
-                                    </span>
-                                    <span class="list-sub">{{ $fcoi->proposal?->title ? Str::limit($fcoi->proposal->title, 30) : 'Annual disclosure' }}</span>
-                                    @if($fcoi->conflict_description)
-                                        <p class="small muted" style="margin-top:7px;">{{ $fcoi->conflict_description }}</p>
-                                    @endif
-                                    @if($fcoi->management_plan)
-                                        <p class="small muted" style="margin-top:5px;"><em>Management plan:</em> {{ $fcoi->management_plan }}</p>
-                                    @endif
-                                    @if($fcoi->reviewer_notes)
-                                        <p class="small muted-3" style="margin-top:5px;">{{ $fcoi->reviewer_notes }}</p>
-                                    @endif
+    <div class="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
+        <x-card title="Expertise">
+            @if($expertise->isEmpty())
+                <p class="text-sm text-muted-foreground">None listed.</p>
+            @else
+                <div class="flex flex-wrap gap-1.5">
+                    @foreach($expertise as $area)
+                        <span class="inline-flex h-6 items-center rounded-md bg-gray-100 px-2 text-[12.5px] font-medium text-gray-700">{{ $area }}</span>
+                    @endforeach
+                </div>
+            @endif
+        </x-card>
+
+        <x-card title="Qualifications">
+            @if($quals->isEmpty())
+                <p class="text-sm text-muted-foreground">None listed.</p>
+            @else
+                <dl class="flex flex-col gap-3">
+                    @foreach($quals as $q)
+                        <div class="flex flex-col">
+                            <dt class="text-[13.5px] font-medium">{{ collect([$q['degree'] ?? null, $q['field'] ?? null])->filter()->implode(', ') }}</dt>
+                            <dd class="text-[12.5px] text-muted-foreground">{{ collect([$q['institution'] ?? null, $q['year'] ?? null])->filter()->implode(', ') ?: '—' }}</dd>
+                        </div>
+                    @endforeach
+                </dl>
+            @endif
+        </x-card>
+
+        <x-card title="Contact">
+            <dl class="flex flex-col gap-3">
+                <div class="flex items-baseline justify-between gap-3">
+                    <dt class="text-[13px] text-muted-foreground">Email</dt>
+                    <dd class="min-w-0 truncate text-right text-[13.5px] font-medium"><a href="mailto:{{ $user->email }}" class="text-primary hover:underline">{{ $user->email }}</a></dd>
+                </div>
+                @if($profile?->phone ?: $user->phone)
+                    <div class="flex items-baseline justify-between gap-3">
+                        <dt class="text-[13px] text-muted-foreground">Phone</dt>
+                        <dd class="text-right text-[13.5px] font-medium">{{ $profile?->phone ?: $user->phone }}</dd>
+                    </div>
+                @endif
+                <div class="flex items-baseline justify-between gap-3">
+                    <dt class="text-[13px] text-muted-foreground">ORCID</dt>
+                    <dd class="text-right font-mono text-xs">
+                        @if($profile?->orcid_id)<a href="https://orcid.org/{{ $profile->orcid_id }}" class="text-primary hover:underline" rel="noopener" target="_blank">{{ $profile->orcid_id }}</a>@else — @endif
+                    </dd>
+                </div>
+                @if($profile?->linkedin_url || $profile?->researchgate_url)
+                    <div class="flex items-baseline justify-between gap-3">
+                        <dt class="text-[13px] text-muted-foreground">Links</dt>
+                        <dd class="text-right text-[13.5px] font-medium">
+                            {!! collect([
+                                $profile->linkedin_url ? '<a href="' . e($profile->linkedin_url) . '" class="text-primary hover:underline" rel="noopener" target="_blank">LinkedIn</a>' : null,
+                                $profile->researchgate_url ? '<a href="' . e($profile->researchgate_url) . '" class="text-primary hover:underline" rel="noopener" target="_blank">ResearchGate</a>' : null,
+                            ])->filter()->implode(' · ') !!}
+                        </dd>
+                    </div>
+                @endif
+            </dl>
+        </x-card>
+
+        @if($canSeeFcoi)
+            <x-card title="Conflict of interest" description="Seen by {{ $own ? 'you' : 'the researcher' }} and the Coordinator only" flush>
+                @if($fcois->isEmpty())
+                    <p class="px-5 py-4 text-sm text-muted-foreground">No declaration on record. A declaration is renewed every year.</p>
+                @else
+                    <ul class="divide-y divide-border">
+                        @foreach($fcois as $fcoi)
+                            <li class="flex flex-col gap-1.5 px-5 py-3.5">
+                                <div class="flex items-start gap-2">
+                                    <span class="min-w-0 flex-1 text-[13.5px] font-medium">{{ $fcoi->disclosure_year }} · {{ $fcoi->has_conflict ? 'Interest declared' : 'Declared, none' }}</span>
+                                    <x-badge :tone="$fcoi->status === 'cleared' ? 'ok' : ($fcoi->status === 'submitted' ? 'warn' : 'neutral')" dot>{{ ['submitted' => 'Waiting on the Coordinator', 'reviewed' => 'Reviewed', 'cleared' => 'Cleared'][$fcoi->status] ?? Str::headline($fcoi->status) }}</x-badge>
                                 </div>
-                                <x-ui.pill :tone="$fcoi->status === 'cleared' ? 'ok' : ($fcoi->status === 'submitted' ? 'warn' : null)">
-                                    {{ ucfirst($fcoi->status) }}
-                                </x-ui.pill>
-                            </div>
-
-                            @if(auth()->user()->can('review', $fcoi) && in_array($fcoi->status, ['submitted', 'reviewed']))
-                                <form method="POST" action="{{ route('fcoi.review', $fcoi) }}" class="card-body" style="background:var(--canvas);">
-                                    @csrf @method('PATCH')
-                                    <div class="row" style="gap:8px;">
-                                        <select name="status" class="select" style="width:150px;">
+                                <span class="text-[12.5px] text-muted-foreground">{{ $fcoi->proposal ? 'For ' . Str::limit($fcoi->proposal->title, 50) : 'Annual declaration' }} · {{ DonorLook::date($fcoi->updated_at) }}</span>
+                                @if($fcoi->conflict_description)<p class="text-[13px] leading-5 text-gray-700">{{ $fcoi->conflict_description }}</p>@endif
+                                @if($fcoi->management_plan)<p class="text-[13px] leading-5 text-gray-700"><span class="text-muted-foreground">Management plan:</span> {{ $fcoi->management_plan }}</p>@endif
+                                @if($fcoi->reviewer_notes)<p class="text-[13px] leading-5 text-gray-700"><span class="text-muted-foreground">Coordinator:</span> {{ $fcoi->reviewer_notes }}</p>@endif
+                                @if($viewer->can('review', $fcoi) && in_array($fcoi->status, ['submitted', 'reviewed'], true))
+                                    <form method="POST" action="{{ route('fcoi.review', $fcoi) }}" class="mt-1 flex flex-wrap items-center gap-2">
+                                        @csrf @method('PATCH')
+                                        <select name="status" class="select select-sm w-36" aria-label="Decision">
                                             <option value="reviewed">Mark reviewed</option>
                                             <option value="cleared">Clear</option>
                                         </select>
-                                        <input name="reviewer_notes" class="input" style="flex:1;" placeholder="Note (optional)">
-                                        <button class="btn btn-sm btn-primary">Record</button>
-                                    </div>
-                                </form>
-                            @endif
-                        @empty
-                            <x-ui.empty icon="fa-shield-alt">No disclosures on record.</x-ui.empty>
-                        @endforelse
-                    </div>
-
-                    @if($canEdit)
-                        <form method="POST" action="{{ route('researchers.fcoi.store', $user) }}" class="card-body" style="border-top:1px solid var(--line-soft);">
+                                        <input name="reviewer_notes" class="input input-sm min-w-0 flex-1" placeholder="Note (optional)" aria-label="Note">
+                                        <x-button type="submit" variant="primary" size="sm">Record</x-button>
+                                    </form>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+                @if($canEdit)
+                    <x-slot:footer class="bg-card">
+                        <form method="POST" action="{{ route('researchers.fcoi.store', $user) }}" class="flex flex-col gap-3 py-1.5 text-foreground" x-data="{ conflict: '0' }">
                             @csrf
-                            <div class="eyebrow" style="margin-bottom:12px;">New disclosure</div>
-                            <div class="form-grid">
-                                <x-ui.field label="Year" name="disclosure_year" required>
-                                    <input type="number" name="disclosure_year" class="input" value="{{ now()->year }}" min="2000" max="2100" required>
-                                </x-ui.field>
-                                <x-ui.field label="Any financial interest?" name="has_conflict" required>
-                                    <select name="has_conflict" class="select" required
-                                            onchange="document.getElementById('conflict-detail').hidden = this.value !== '1'">
-                                        <option value="0">No conflict to declare</option>
-                                        <option value="1">Yes — I have an interest to declare</option>
+                            <span class="text-[13px] font-medium">Make a declaration</span>
+                            <div class="grid gap-3 sm:grid-cols-[100px_1fr]">
+                                <x-field label="Year" name="disclosure_year">
+                                    <input id="disclosure_year" type="number" name="disclosure_year" class="input" value="{{ now()->year }}" min="2000" max="2100" required>
+                                </x-field>
+                                <x-field label="Any financial interest?" name="has_conflict">
+                                    <select id="has_conflict" name="has_conflict" class="select" x-model="conflict" required>
+                                        <option value="0">None to declare</option>
+                                        <option value="1">Yes, I have an interest to declare</option>
                                     </select>
-                                </x-ui.field>
-                                <div id="conflict-detail" hidden class="field wide">
-                                    <label class="label">Description</label>
-                                    <textarea name="conflict_description" rows="2" class="textarea"></textarea>
-                                    <label class="label" style="margin-top:12px;">Management plan</label>
-                                    <textarea name="management_plan" rows="2" class="textarea"></textarea>
-                                </div>
+                                </x-field>
                             </div>
-                            <div class="form-actions"><button class="btn btn-primary btn-sm">Submit disclosure</button></div>
+                            <div x-cloak x-show="conflict === '1'" class="flex flex-col gap-3">
+                                <x-field label="What the interest is" name="conflict_description">
+                                    <textarea id="conflict_description" name="conflict_description" rows="2" class="textarea"></textarea>
+                                </x-field>
+                                <x-field label="How you will manage it" name="management_plan">
+                                    <textarea id="management_plan" name="management_plan" rows="2" class="textarea"></textarea>
+                                </x-field>
+                            </div>
+                            <x-button type="submit" variant="primary" class="self-start">Submit declaration</x-button>
                         </form>
-                    @endif
-                </x-ui.card>
-            @endif
-        </div>
+                    </x-slot:footer>
+                @endif
+            </x-card>
+        @endif
     </div>
 </div>
 @endsection

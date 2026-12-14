@@ -12,7 +12,15 @@ class LibraryItemsController extends Controller
     {
         $this->authorize('viewAny', LibraryItem::class);
 
-        $query = LibraryItem::with('createdBy')->orderByDesc('updated_at');
+        // Everyone sees the published blocks and their own; GMU also sees the ones awaiting approval.
+        $user = auth()->user();
+        $visible = fn() => LibraryItem::query()->when(
+            ! $user->hasAnyRole(['coordinator', 'planning_officer']),
+            fn($q) => $q->where(fn($w) => $w->where('is_approved', true)->orWhere('created_by', $user->id))
+        );
+        $counts = $visible()->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category')->all();
+
+        $query = $visible()->with('createdBy')->orderByDesc('updated_at');
 
         if ($request->filled('category')) {
             $query->where('category', $request->category);
@@ -22,6 +30,9 @@ class LibraryItemsController extends Controller
             $query->where('is_approved', (bool) $request->approved);
         }
 
+        if ($request->filled('funder')) {
+            $query->where('funder_relevance', 'like', '%' . $request->funder . '%');
+        }
         if ($request->filled('search')) {
             $term = $request->search;
 
@@ -47,7 +58,7 @@ class LibraryItemsController extends Controller
         $items      = $query->paginate(20)->withQueryString();
         $categories = LibraryItem::categories();
 
-        return view('library.index', compact('items', 'categories'));
+        return view('library.index', compact('items', 'categories', 'counts'));
     }
 
     public function create()

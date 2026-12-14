@@ -1,81 +1,77 @@
-@extends('layouts.gmu')
+@extends('layouts.app')
 
-@section('title', Str::limit($library->title, 40))
-@section('crumb', 'Proposal library')
+{{--
+    A proposal library block, from the owner's external grant pages design ("Library block"):
+    the text to copy, when to use it, and its details. Copying counts a use.
+--}}
+
+@php
+    use App\Support\DonorLook;
+    $user = auth()->user();
+    $category = DonorLook::LIBRARY_CATEGORIES[$library->category] ?? Str::headline($library->category);
+    $words = str_word_count(strip_tags($library->content));
+    $editor = $library->updatedBy ?? $library->createdBy;
+@endphp
+
+@section('title', $library->title)
+@section('context', 'Resources · Proposal library · ' . Str::limit($library->title, 40))
+@section('band', DonorLook::band($user))
 
 @section('content')
-<div class="page-head">
-    <div style="min-width:0;">
-        <a href="{{ route('library.index') }}" class="small">&larr; Proposal library</a>
-        <h1 style="margin-top:8px;">{{ $library->title }}</h1>
-        <div class="row" style="gap:12px; margin-top:10px;">
-            <x-ui.pill :tone="$library->is_approved ? 'ok' : 'warn'">
-                {{ $library->is_approved ? 'Approved for use' : 'Awaiting approval' }}
-            </x-ui.pill>
-            <span class="small muted">{{ \App\Models\LibraryItem::categories()[$library->category] ?? $library->category }}</span>
-            <span class="small muted-3">Used {{ $library->use_count }} {{ Str::plural('time', $library->use_count) }}</span>
-        </div>
-    </div>
-    <div class="page-actions">
-        <button class="btn" onclick="copyBlock()"><i class="fas fa-copy"></i> Copy text</button>
-        @can('update', $library)
-            <a href="{{ route('library.edit', $library) }}" class="btn"><i class="fas fa-pen"></i> Edit</a>
-        @endcan
+<x-page-header :title="$library->title" :description="'Proposal library · ' . $category">
+    <x-slot:badge>
+        @unless($library->is_approved)<x-badge tone="warn" dot>Awaiting approval</x-badge>@endunless
+    </x-slot:badge>
+    <x-slot:actions>
         @can('approve', $library)
-            <form method="POST" action="{{ route('library.approve', $library) }}" class="inline-form">
+            <form method="POST" action="{{ route('library.approve', $library) }}">
                 @csrf
-                <button class="btn btn-primary">
-                    <i class="fas {{ $library->is_approved ? 'fa-eye-slash' : 'fa-check' }}"></i>
-                    {{ $library->is_approved ? 'Unpublish' : 'Approve' }}
-                </button>
+                <x-button type="submit" :variant="$library->is_approved ? 'secondary' : 'primary'">{{ $library->is_approved ? 'Unpublish' : 'Publish for all staff' }}</x-button>
             </form>
         @endcan
-    </div>
-</div>
+        @can('update', $library)<x-button :href="route('library.edit', $library)" icon="pencil">Edit block</x-button>@endcan
+    </x-slot:actions>
+</x-page-header>
 
-<div class="grid grid-wide">
-    <x-ui.card title="The text">
-        <div id="block-content" style="line-height:1.8; color:var(--ink-2); white-space:pre-line;">{{ $library->content }}</div>
-    </x-ui.card>
+<div class="flex flex-wrap items-start gap-4">
+    <div class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
+        <div x-data="{ copied: false }" data-copy-url="{{ route('library.copy', $library) }}">
+            <x-card title="The text" :description="$words . ' words'">
+                <x-slot:actions>
+                    <x-button icon="clipboard-list"
+                              x-on:click="navigator.clipboard.writeText($refs.text.innerText).then(() => { copied = true; fetch($root.dataset.copyUrl, { headers: { Accept: 'application/json' } }); setTimeout(() => copied = false, 2000) })"><span x-text="copied ? 'Copied' : 'Copy text'">Copy text</span></x-button>
+                </x-slot:actions>
+                <div x-ref="text" class="prose-text whitespace-pre-line">{{ $library->content }}</div>
+            </x-card>
+        </div>
 
-    <div class="stack">
-        @if($library->usage_notes)
-            <x-ui.card title="When to use it">
-                <p class="small muted" style="line-height:1.75;">{{ $library->usage_notes }}</p>
-            </x-ui.card>
-        @endif
-
-        <x-ui.card title="Details">
-            <div class="stack-sm small">
-                <div class="row-between"><span class="muted">Category</span>
-                    <span>{{ \App\Models\LibraryItem::categories()[$library->category] ?? $library->category }}</span></div>
-                <div class="row-between"><span class="muted">Funders</span><span>{{ $library->funder_relevance ?? 'Any' }}</span></div>
-                <div class="row-between"><span class="muted">Added by</span><span>{{ $library->createdBy?->name }}</span></div>
-                <div class="row-between"><span class="muted">Last updated</span><span>{{ $library->updated_at?->format('d M Y') }}</span></div>
-            </div>
-
-            @if($library->tags)
-                <div class="divider"></div>
-                <div class="row" style="gap:6px;">
-                    @foreach($library->tags as $tag)<x-ui.pill>{{ $tag }}</x-ui.pill>@endforeach
-                </div>
+        <x-card title="When to use it">
+            @if($library->usage_notes)
+                <p class="whitespace-pre-line text-sm leading-[22px] text-gray-700">{{ $library->usage_notes }}</p>
+            @else
+                <p class="text-sm text-muted-foreground">No guidance recorded. Adapt the text to the call before you use it.</p>
             @endif
-        </x-ui.card>
+        </x-card>
+    </div>
+
+    <div class="flex min-w-0 flex-[1_1_300px] flex-col gap-4">
+        <x-card title="Details">
+            <dl class="flex flex-col gap-3">
+                @foreach([
+                    'Category' => $category,
+                    'Status' => $library->is_approved ? 'Published' : 'Awaiting approval',
+                    'Relevant funders' => DonorLook::funders($library->funder_relevance),
+                    'Tags' => $library->tags ? implode(', ', $library->tags) : '—',
+                    'Updated' => DonorLook::date($library->updated_at) . ($editor ? ' by ' . $editor->name : ''),
+                    'Copied' => $library->use_count ? $library->use_count . ' ' . Str::plural('time', $library->use_count) : 'Not yet',
+                ] as $label => $value)
+                    <div class="flex items-baseline justify-between gap-3">
+                        <dt class="shrink-0 text-[13px] text-muted-foreground">{{ $label }}</dt>
+                        <dd class="min-w-0 break-words text-right text-[13.5px] font-medium">{{ $value }}</dd>
+                    </div>
+                @endforeach
+            </dl>
+        </x-card>
     </div>
 </div>
-
-@push('scripts')
-<script>
-function copyBlock() {
-    const text = document.getElementById('block-content').innerText;
-    navigator.clipboard.writeText(text).then(() => {
-        fetch('{{ route('library.copy', $library) }}');
-        const btn = event.currentTarget;
-        const original = btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-check"></i> Copied';
-        setTimeout(() => btn.innerHTML = original, 2000);
-    });
-}
-</script>
-@endpush
 @endsection

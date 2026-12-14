@@ -19,7 +19,7 @@ class SeedGrantCallSeeder extends Seeder
             'fiscal_year'           => '2026/27',
             'summary'               => 'Focused, time-bound studies on how proven health interventions, services, policies or technologies can be delivered more effectively, equitably and sustainably in real Tanzanian settings.',
             'min_amount'            => 2_000_000,
-            'max_amount'            => 10_000_000,
+            'max_amount'            => 15_000_000,
             'envelope'              => null,
             'duration_months'       => 12,
             'equipment_cap_percent' => 20,

@@ -1,79 +1,30 @@
-@extends('layouts.gmu')
+@extends('layouts.app')
 
 @section('title', 'Edit donor guidance')
-@section('crumb', 'Library')
+@section('context', 'Resources · Donor policies · Edit')
+@section('band', \App\Support\DonorLook::band(auth()->user()))
 
 @section('content')
-<x-ui.page-head title="Edit donor guidance" :lede="$donorPolicy->title">
-    <x-slot:actions>
-        <a href="{{ route('donor-policies.show', $donorPolicy) }}" class="btn"><i class="fas fa-download"></i> Open current file</a>
-    </x-slot:actions>
-</x-ui.page-head>
+<x-page-header title="Edit donor guidance" :description="$donorPolicy->title . ' · v' . $donorPolicy->version" />
 
-<form method="POST" action="{{ route('donor-policies.update', $donorPolicy) }}" enctype="multipart/form-data">
+<form id="policy-form" method="POST" action="{{ route('donor-policies.update', $donorPolicy) }}" enctype="multipart/form-data" class="flex flex-col gap-4">
     @csrf @method('PUT')
-
-    <div class="grid grid-wide">
-        <x-ui.card title="The document">
-            <div class="form-grid">
-                <x-ui.field label="Donor" name="donor_id" required>
-                    <select name="donor_id" class="select" required>
-                        @foreach($donors as $donor)
-                            <option value="{{ $donor->id }}" @selected(old('donor_id', $donorPolicy->donor_id) == $donor->id)>{{ $donor->name }}</option>
-                        @endforeach
-                    </select>
-                </x-ui.field>
-
-                <x-ui.field label="Type" name="policy_type" required>
-                    <select name="policy_type" class="select" required>
-                        @foreach(['grant_guidelines' => 'Grant guidelines', 'reporting_template' => 'Reporting template', 'budget_template' => 'Budget template', 'compliance_policy' => 'Compliance policy', 'other' => 'Other'] as $value => $label)
-                            <option value="{{ $value }}" @selected(old('policy_type', $donorPolicy->policy_type) === $value)>{{ $label }}</option>
-                        @endforeach
-                    </select>
-                </x-ui.field>
-
-                <x-ui.field label="Title" name="title" required wide>
-                    <input name="title" class="input" value="{{ old('title', $donorPolicy->title) }}" required maxlength="255">
-                </x-ui.field>
-
-                <x-ui.field label="Version" name="version" required>
-                    <input type="number" name="version" min="1" class="input" value="{{ old('version', $donorPolicy->version) }}" required>
-                </x-ui.field>
-
-                <x-ui.field label="Effective from" name="effective_date">
-                    <input type="date" name="effective_date" class="input"
-                           value="{{ old('effective_date', $donorPolicy->effective_date?->toDateString()) }}">
-                </x-ui.field>
-
-                <x-ui.field label="Notes" name="notes" wide>
-                    <textarea name="notes" rows="3" class="textarea">{{ old('notes', $donorPolicy->notes) }}</textarea>
-                </x-ui.field>
-
-                <x-ui.field label="Replace file" name="file" wide
-                            help="Leave empty to keep {{ $donorPolicy->file_name }}">
-                    <input type="file" name="file" class="input" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv">
-                </x-ui.field>
-            </div>
-        </x-ui.card>
-
-        <div class="stack">
-            <x-ui.card>
-                <div class="form-actions">
-                    <button class="btn btn-primary">Save changes</button>
-                    <a href="{{ route('donor-policies.index') }}" class="btn">Cancel</a>
-                </div>
-            </x-ui.card>
-
-            @can('delete', $donorPolicy)
-                <x-ui.card title="Remove this document" accent="danger">
-                    <form method="POST" action="{{ route('donor-policies.destroy', $donorPolicy) }}"
-                          onsubmit="return confirm('Remove this document and its file?')">
-                        @csrf @method('DELETE')
-                        <button class="btn btn-danger btn-block">Remove document</button>
-                    </form>
-                </x-ui.card>
-            @endcan
-        </div>
-    </div>
+    @include('donor-policies._form')
 </form>
+
+@can('delete', $donorPolicy)
+    <x-card title="Remove this guidance" class="mt-4">
+        <form method="POST" action="{{ route('donor-policies.destroy', $donorPolicy) }}" class="flex flex-wrap items-center gap-3"
+              x-data x-on:submit="if (! confirm('Remove this guidance and its file?')) $event.preventDefault()">
+            @csrf @method('DELETE')
+            <p class="min-w-[260px] flex-1 text-[13.5px] text-gray-700">The file is deleted with it. To publish a newer version, upload it as new guidance instead, so the old one stays on record.</p>
+            <x-button type="submit" variant="danger">Remove guidance</x-button>
+        </form>
+    </x-card>
+@endcan
+
+<div class="mt-4 flex flex-wrap justify-end gap-2">
+    <x-button :href="route('donor-policies.index')">Cancel</x-button>
+    <x-button type="submit" variant="primary" form="policy-form">Save guidance</x-button>
+</div>
 @endsection

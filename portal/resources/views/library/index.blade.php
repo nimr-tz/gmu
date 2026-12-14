@@ -1,78 +1,94 @@
-@extends('layouts.gmu')
+@extends('layouts.app')
+
+{{--
+    The proposal library, from the owner's external grant pages design ("Proposal library" and
+    its empty state): reusable, approved text for proposal writing.
+--}}
+
+@php
+    use App\Support\DonorLook;
+    $user = auth()->user();
+    $category = request('category');
+    $here = fn ($key) => route('library.index', array_filter(['category' => $key, 'search' => request('search')]));
+    $tabs = ['' => ['All', array_sum($counts)]];
+    foreach (DonorLook::LIBRARY_CATEGORIES as $key => $label) {
+        if (($counts[$key] ?? 0) > 0 || $category === $key) {
+            $tabs[$key] = [$label, $counts[$key] ?? 0];
+        }
+    }
+    $searching = request('search') || $category || request('approved') !== null;
+@endphp
 
 @section('title', 'Proposal library')
-@section('crumb', 'Proposals')
+@section('context', 'Resources · Proposal library')
+@section('band', DonorLook::band($user))
 
 @section('content')
-@php $current = request('category'); @endphp
+<x-page-header title="Proposal library" :description="'Reusable text for proposal writing' . (array_sum($counts) ? ' · copy a block, then adapt it to the call' : '')">
+    @can('create', App\Models\LibraryItem::class)
+        <x-slot:actions>
+            <x-button variant="primary" :href="route('library.create')" icon="plus">Add a block</x-button>
+        </x-slot:actions>
+    @endcan
+</x-page-header>
 
-<x-ui.page-head
-    title="Proposal library"
-    :lede="$items->total() . ' reusable ' . Str::plural('block', $items->total()) . ' · institutional text that does not need rewriting each time'">
-    <x-slot:actions>
-        <a href="{{ route('library.create') }}" class="btn btn-primary"><i class="fas fa-plus"></i> Add a block</a>
-    </x-slot:actions>
-</x-ui.page-head>
+<section class="overflow-hidden rounded-xl border border-border bg-card">
+    <form method="GET" action="{{ route('library.index') }}" class="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2.5">
+        <x-filter-tabs :items="collect($tabs)->mapWithKeys(fn ($tab, $key) => [$here($key ?: null) => $tab])->all()" :active="$here($category ?: null)" label="Category" />
+        @if($category)<input type="hidden" name="category" value="{{ $category }}">@endif
+        <div class="flex-1"></div>
+        <label class="relative flex items-center">
+            <span class="sr-only">Search</span>
+            <x-icon name="search" class="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+            <input type="search" name="search" value="{{ request('search') }}" placeholder="Title or text" class="input input-sm w-60 max-w-full bg-card pl-8">
+        </label>
+    </form>
 
-<div class="stack">
-
-    <div class="row-between">
-        <div class="chips">
-            <a href="{{ route('library.index') }}" class="chip {{ ! $current ? 'is-active' : '' }}">All</a>
-            @foreach($categories as $value => $label)
-                <a href="{{ route('library.index', ['category' => $value]) }}" class="chip {{ $current === $value ? 'is-active' : '' }}">{{ $label }}</a>
-            @endforeach
+    @if($items->isEmpty())
+        <x-empty icon="book" :title="$searching ? 'No blocks match' : 'No text blocks yet'">
+            @if($searching)
+                Nothing matches these filters. <a href="{{ route('library.index') }}" class="text-primary hover:underline">Show all blocks</a>
+            @else
+                GMU adds approved text here, such as the institutional profile and ethics process, so teams do not rewrite them for every proposal.
+            @endif
+        </x-empty>
+    @else
+        <div class="overflow-x-auto">
+            <table class="data-table min-w-[860px]">
+                <thead><tr>
+                    <th class="w-[36%]">Block</th>
+                    <th class="w-[12%]">Category</th>
+                    <th class="w-[22%]">Relevant funders</th>
+                    <th class="w-[16%]">Status</th>
+                    <th class="w-[14%]">Updated</th>
+                </tr></thead>
+                <tbody>
+                    @foreach($items as $item)
+                        <tr>
+                            <td>
+                                <div class="flex min-w-0 flex-col">
+                                    <a href="{{ route('library.show', $item) }}" class="font-medium text-foreground hover:text-primary">{{ $item->title }}</a>
+                                    <span class="text-[12.5px] text-muted-foreground">Text block · {{ str_word_count(strip_tags($item->content)) }} words</span>
+                                </div>
+                            </td>
+                            <td>{{ DonorLook::LIBRARY_CATEGORIES[$item->category] ?? Str::headline($item->category) }}</td>
+                            <td class="text-gray-700">{{ DonorLook::funders($item->funder_relevance) }}</td>
+                            <td>
+                                @if($item->is_approved)
+                                    <x-badge tone="ok" dot>Published</x-badge>
+                                @else
+                                    <x-badge tone="warn" dot>Awaiting approval</x-badge>
+                                @endif
+                            </td>
+                            <td class="whitespace-nowrap">{{ DonorLook::date($item->updated_at) }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
         </div>
-        <form method="GET" class="row" style="gap:8px;">
-            @if($current)<input type="hidden" name="category" value="{{ $current }}">@endif
-            <input type="search" name="search" class="input" style="width:230px;" placeholder="Search the library" value="{{ request('search') }}">
-            <button class="btn"><i class="fas fa-search"></i></button>
-        </form>
-    </div>
-
-    <div class="grid grid-cards">
-        @forelse($items as $item)
-            <div class="card">
-                <div class="card-body" style="display:flex; flex-direction:column; gap:14px;">
-                    <div class="row-between" style="align-items:flex-start;">
-                        <div>
-                            <div class="eyebrow">{{ $categories[$item->category] ?? $item->category }}</div>
-                            <a href="{{ route('library.show', $item) }}"
-                               style="display:block; margin-top:7px; font-size:14.5px; font-weight:600; line-height:1.35; color:var(--ink);">
-                                {{ $item->title }}
-                            </a>
-                        </div>
-                        @if($item->is_approved)
-                            <x-ui.pill tone="ok">Approved</x-ui.pill>
-                        @else
-                            <x-ui.pill tone="warn">Draft</x-ui.pill>
-                        @endif
-                    </div>
-
-                    <p class="small muted" style="line-height:1.65;">{{ Str::limit(strip_tags($item->content), 170) }}</p>
-
-                    <div class="row-between" style="padding-top:12px; border-top:1px solid var(--line-soft);">
-                        <span class="tiny muted-3">
-                            Used {{ $item->use_count }} {{ Str::plural('time', $item->use_count) }}
-                            @if($item->funder_relevance) · {{ $item->funder_relevance }}@endif
-                        </span>
-                        <a href="{{ route('library.show', $item) }}" class="btn btn-sm">Open</a>
-                    </div>
-                </div>
-            </div>
-        @empty
-            <div class="card" style="grid-column:1/-1;">
-                <x-ui.empty icon="fa-book-open" title="The library is empty">
-                    Capability statements, facilities descriptions, data management plans — the paragraphs every
-                    proposal needs. Write them once, approve them, and reuse.
-                    <x-slot:action>
-                        <a href="{{ route('library.create') }}" class="btn btn-primary">Add the first block</a>
-                    </x-slot:action>
-                </x-ui.empty>
-            </div>
-        @endforelse
-    </div>
-
-    <div class="pagination-wrap">{{ $items->links() }}</div>
-</div>
+        @if($items->hasPages())
+            <div class="border-t border-border px-4 py-3">{{ $items->links() }}</div>
+        @endif
+    @endif
+</section>
 @endsection

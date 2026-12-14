@@ -11,39 +11,70 @@ use Illuminate\Http\Request;
 
 class ProposalsController extends Controller
 {
+    /** The list's filters (the owner's design): each groups the statuses it shows. */
+    public const STAGES = [
+        'development' => ['concept', 'under_development'],
+        'review'      => ['internal_review'],
+        'clearance'   => ['approved'],
+        'donor'       => ['submitted'],
+        'decided'     => ['awarded', 'declined', 'withdrawn'],
+    ];
 
     public function index(Request $request)
     {
         $this->authorize('viewAny', Proposal::class);
 
-        $user  = auth()->user();
-        $query = Proposal::with('fundingCall.donor', 'leadPi', 'assignedOfficer')
-            ->withCount([
-                'reviews',
-                'reviews as approved_reviews_count' => fn($q) => $q->where('status', 'approved'),
-            ]);
+        $user = auth()->user();
 
         // GMU officers and technical reviewers see the whole pipeline;
         // researchers see the proposals they are actually on (finding C4).
-        if (! $user->isGmuStaff() && ! $user->hasRole('research_scientist')) {
-            $query->where(function ($q) use ($user) {
-                $q->where('lead_pi_id', $user->id)
-                  ->orWhere('assigned_officer_id', $user->id)
-                  ->orWhereHas('teamMembers', fn($t) => $t->where('user_id', $user->id));
-            });
+        $visible = function () use ($user) {
+            $q = Proposal::query();
+            if (! $user->isGmuStaff() && ! $user->hasRole('research_scientist')) {
+                $q->where(function ($q) use ($user) {
+                    $q->where('lead_pi_id', $user->id)
+                      ->orWhere('assigned_officer_id', $user->id)
+                      ->orWhereHas('teamMembers', fn($t) => $t->where('user_id', $user->id));
+                });
+            }
+
+            return $q;
+        };
+
+        $counts = ['all' => $visible()->count()];
+        foreach (self::STAGES as $key => $statuses) {
+            $counts[$key] = $visible()->whereIn('status', $statuses)->count();
         }
 
-        if ($request->status) {
+        $query = $visible()->with('fundingCall.donor', 'leadPi', 'assignedOfficer', 'approvals')
+            ->withCount([
+                'reviews',
+                'reviews as approved_reviews_count' => fn($q) => $q->where('status', 'approved'),
+                'reviews as revision_reviews_count' => fn($q) => $q->where('status', 'needs_revision'),
+                'approvals as returned_approvals_count' => fn($q) => $q->where('status', 'returned'),
+            ]);
+
+        if (isset(self::STAGES[$request->stage])) {
+            $query->whereIn('status', self::STAGES[$request->stage]);
+        } elseif ($request->status) {
             $query->where('status', $request->status);
         }
 
+        if ($request->funding_call_id) {
+            $query->where('funding_call_id', $request->funding_call_id);
+        }
+
         if ($request->search) {
-            $query->where('title', 'like', "%{$request->search}%");
+            $query->where(function ($q) use ($request) {
+                $q->where('title', 'like', "%{$request->search}%")
+                  ->orWhereHas('leadPi', fn ($p) => $p->where('name', 'like', "%{$request->search}%"));
+            });
         }
 
         $proposals = $query->orderBy('created_at', 'desc')->paginate(15)->withQueryString();
+        $call = $request->funding_call_id ? FundingCall::find($request->funding_call_id) : null;
 
-        return view('proposals.index', compact('proposals'));
+        return view('proposals.index', compact('proposals', 'counts', 'call'));
     }
 
     public function create(Request $request)

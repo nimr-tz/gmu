@@ -141,7 +141,7 @@ class ManyCallsTest extends TestCase
         $config['questions']['concept']['objectives']['limit'] = 300; // allowed: raising
         $config['approval']['dg'] = false;                            // ignored: the chain is fixed
 
-        $this->actingAs($this->gmu)->put(route('seed.calls.update', $call), $this->callPayload(['max_amount' => 12_000_000], $config))
+        $this->actingAs($this->gmu)->put(route('seed.calls.update', $call), $this->callPayload(['min_amount' => 3_000_000, 'max_amount' => 12_000_000], $config))
             ->assertSessionHasNoErrors();
 
         $form = $call->fresh()->form();
@@ -149,7 +149,8 @@ class ManyCallsTest extends TestCase
         $this->assertSame(250, $form->sections('concept')['problem'][2]);
         $this->assertSame(300, $form->sections('concept')['objectives'][2]);
         $this->assertSame(['gmu', 'drcp', 'dg'], $form->approvalLevels());
-        $this->assertSame(10_000_000, $call->fresh()->max_amount, 'Amounts stay as applicants found them.');
+        $this->assertSame(2_000_000, $call->fresh()->min_amount, 'The minimum award stays as applicants found it.');
+        $this->assertSame(12_000_000, $call->fresh()->max_amount, 'The maximum award may change (management, 14 Dec 2026).');
 
         $this->actingAs($this->gmu)->get(route('seed.calls.edit', $call))->assertOk()->assertSee('so its form is locked');
     }

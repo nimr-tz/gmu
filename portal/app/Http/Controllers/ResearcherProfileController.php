@@ -19,14 +19,41 @@ class ResearcherProfileController extends Controller
             return redirect()->route('researchers.show', $user);
         }
 
-        // GMU staff see the full list
-        $researchers = User::whereHas('role', fn($q) => $q->whereIn('name', ['pi', 'research_scientist']))
-            ->where('is_active', true)
-            ->with('researcherProfile', 'role')
-            ->orderBy('name')
-            ->paginate(24);
+        // GMU staff see the full list, with the grants each person has led.
+        $base = fn() => User::whereHas('role', fn($q) => $q->whereIn('name', ['pi', 'research_scientist']))
+            ->where('is_active', true);
+        $led = fn($q) => $q->whereHas('award');
 
-        return view('researchers.index', compact('researchers'));
+        $counts = [
+            'all'  => $base()->count(),
+            'led'  => $base()->whereHas('proposals', $led)->count(),
+            'none' => $base()->whereDoesntHave('proposals', $led)->count(),
+        ];
+
+        $query = $base()->with('researcherProfile', 'role')
+            ->withCount(['proposals as grants_led_count' => $led]);
+
+        if (request('led') === 'yes') {
+            $query->whereHas('proposals', $led);
+        } elseif (request('led') === 'no') {
+            $query->whereDoesntHave('proposals', $led);
+        }
+
+        if (request('centre')) {
+            $centre = request('centre');
+            $query->where(fn($q) => $q->where('research_center', $centre)
+                ->orWhereHas('researcherProfile', fn($p) => $p->where('research_center', $centre)));
+        }
+
+        if (request('search')) {
+            $term = '%' . request('search') . '%';
+            $query->where(fn($q) => $q->where('name', 'like', $term)
+                ->orWhereHas('researcherProfile', fn($p) => $p->where('expertise_areas', 'like', $term)->orWhere('position', 'like', $term)));
+        }
+
+        $researchers = $query->orderBy('name')->paginate(24)->withQueryString();
+
+        return view('researchers.index', compact('researchers', 'counts'));
     }
 
     /**
@@ -41,7 +68,7 @@ class ResearcherProfileController extends Controller
         $this->authorize('viewProfile', $user);
 
         $profile   = $user->researcherProfile;
-        $proposals = $user->proposals()->with('fundingCall', 'award')->latest()->get();
+        $proposals = $user->proposals()->with('fundingCall.donor', 'award.donor')->latest()->get();
 
         $canSeeFcoi = auth()->user()->can('viewFcoi', $user);
         $fcois      = $canSeeFcoi

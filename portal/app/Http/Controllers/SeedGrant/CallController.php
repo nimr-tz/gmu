@@ -113,7 +113,7 @@ class CallController extends Controller
             'title'                 => $previous?->title,
             'summary'               => $previous?->summary,
             'min_amount'            => $previous?->min_amount ?? 2_000_000,
-            'max_amount'            => $previous?->max_amount ?? 10_000_000,
+            'max_amount'            => $previous?->max_amount ?? 15_000_000,
             'duration_months'       => $previous?->duration_months ?? 12,
             'equipment_cap_percent' => $previous?->equipment_cap_percent ?? 20,
             'status'                => 'draft',
@@ -202,9 +202,10 @@ class CallController extends Controller
 
         unset($data['features']);
         if ($locked) {
-            // Once open, what applicants were promised stays put: code, amounts and the equipment cap.
-            // The study length stays editable (management, 2 Dec 2026); issued agreements keep their own.
-            $data = array_intersect_key($data, array_flip(['title', 'summary', 'envelope', 'duration_months', 'concept_deadline', 'proposal_deadline', 'status']));
+            // Once open, what applicants were promised stays put: code, minimum award and the equipment cap.
+            // The study length stays editable (management, 2 Dec 2026), and so does the maximum award
+            // (management, 14 Dec 2026); issued agreements keep their own.
+            $data = array_intersect_key($data, array_flip(['title', 'summary', 'envelope', 'max_amount', 'duration_months', 'concept_deadline', 'proposal_deadline', 'status']));
         }
 
         $call->fill($data);

@@ -24,25 +24,39 @@
     // or the call's tint class plus 'bg-tint-ink' for the call's own colour. Otherwise it stays white.
     $bar = trim($__env->yieldContent('topbar-colour'));
 
-    // Seed grant entries by role, with "needs action" counts (App\Support\SeedNav).
-    $seedGroups = \App\Support\SeedNav::groups($user);
+    // Or a thin band in the viewer's colour over a white top bar (the donor funding pages):
+    // a 'band' section with the background class, usually App\Support\DonorLook::band().
+    $band = trim($__env->yieldContent('band'));
 
-    // The rest of the panel: [label, route, icon, active pattern, visible].
-    $groups = [
-        'External grants' => [
-            ['Analytics', 'analytics', 'chart', 'analytics', $external && Gate::allows('view-analytics')],
-            ['Funding calls', 'calls.index', 'megaphone', 'calls.*', $external],
-            ['Donors', 'donors.index', 'building', 'donors.*', $external && $user->hasAnyRole(['coordinator', 'planning_officer'])],
-            ['Proposals', 'proposals.index', 'file-text', 'proposals.*', $external],
-            ['Active awards', 'awards.index', 'award', 'awards.*', $external],
-            ['Reports', 'reports.index', 'file', 'reports.*', $external],
-            ['Documents', 'documents.index', 'layers', 'documents.*', $external],
-        ],
-        'Administration' => [
-            ['People and roles', 'admin.users.index', 'users', 'admin.users.*', $user->isCoordinator()],
-            ['Audit register', 'admin.activity-log.index', 'history', 'admin.activity-log.*', $user->isCoordinator()],
-        ],
-    ];
+    // The panel, group by group: heading => [mark class or null, items]. Each item is
+    // [label, url, icon, active route pattern(s) split by |, count or null, count style].
+    // Seed grant entries come from App\Support\SeedNav. With the external grants switched on,
+    // the owner's "Side panel by role" design applies: the seed grant and donor funding in
+    // their own marked groups (App\Support\DonorNav), then resources and insight.
+    $seedGroups = \App\Support\SeedNav::groups($user);
+    $staffHome = $external && in_array($user->role?->name, \App\Models\User::RESEARCH_ROLES, true);
+    $panel = ['Home' => [$external ? 'bg-gray-400' : null, [[$staffHome ? 'My grants' : 'Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]]]];
+    foreach ($seedGroups as $heading => $items) {
+        if ($external && $heading === 'Account') {
+            continue; // the account menu at the foot holds notifications and the profile
+        }
+        if ($external && in_array($heading, ['Grants', 'My grants'], true)) {
+            $heading = 'Seed grant (internal)';
+            $items = array_map(fn ($i) => $i[0] === 'Calls' ? array_replace($i, [0 => 'Seed grant calls']) : $i, $items);
+        }
+        $panel[$heading] = [$external ? (\App\Support\DonorNav::MARKS[$heading] ?? null) : null, $items];
+    }
+    if ($external) {
+        foreach (\App\Support\DonorNav::groups($user) as $heading => $items) {
+            $panel[$heading] = [\App\Support\DonorNav::MARKS[$heading], array_map(fn ($i) => [...$i, false], $items)];
+        }
+    }
+    if ($user->isCoordinator()) {
+        $panel['Administration'] = [$external ? 'bg-gray-400' : null, [
+            ['People and roles', route('admin.users.index'), 'users', 'admin.users.*', null, false],
+            ['Audit register', route('admin.activity-log.index'), 'history', 'admin.activity-log.*', null, false],
+        ]];
+    }
 
     $link = fn (bool $active) => 'group flex h-8 items-center gap-2.5 rounded-md px-2 text-[13.5px] transition-colors '
         . ($active ? 'bg-card font-medium text-foreground shadow-xs ring-1 ring-border' : 'text-gray-700 hover:bg-gray-200/60 hover:text-foreground');
@@ -69,17 +83,12 @@
     </div>
 
     <nav class="flex-1 space-y-5 overflow-y-auto px-3 pb-4 pt-2" aria-label="Main">
-        <div>
-            <p class="mb-1 px-2 text-[13px] text-muted-foreground">Home</p>
-            @php $active = request()->routeIs('dashboard'); @endphp
-            <a href="{{ route('dashboard') }}" class="{{ $link($active) }}" @if($active) aria-current="page" @endif>
-                <x-icon name="layout-dashboard" class="{{ $icon($active) }}" /> Dashboard
-            </a>
-        </div>
-
-        @foreach($seedGroups as $heading => $items)
+        @foreach($panel as $heading => [$mark, $items])
+            @continue(empty($items))
             <div>
-                <p class="mb-1 px-2 text-[13px] text-muted-foreground">{{ ucfirst(strtolower($heading)) }}</p>
+                <p class="mb-1 flex items-center gap-1.5 px-2 text-[13px] text-muted-foreground">
+                    @if($mark)<span class="size-1.5 rounded-sm {{ $mark }}" aria-hidden="true"></span>@endif{{ $heading === 'Home' || $mark ? $heading : ucfirst(strtolower($heading)) }}
+                </p>
                 <div class="space-y-px">
                     @foreach($items as [$label, $url, $iconName, $pattern, $count, $alert])
                         @php $active = request()->routeIs(...explode('|', $pattern)); @endphp
@@ -89,22 +98,6 @@
                             @if($count !== null)
                                 <span class="grid h-5 min-w-5 place-items-center rounded-md px-1.5 text-[11.5px] font-semibold tabular-nums {{ $alert === 'warn' ? 'bg-warn-soft text-warn-ink' : ($alert ? 'bg-danger-soft text-danger-ink' : 'bg-primary-soft text-ok-ink') }}">{{ $count }}</span>
                             @endif
-                        </a>
-                    @endforeach
-                </div>
-            </div>
-        @endforeach
-
-        @foreach($groups as $heading => $items)
-            @php $shown = array_filter($items, fn ($i) => $i[4]); @endphp
-            @continue(empty($shown))
-            <div>
-                <p class="mb-1 px-2 text-[13px] text-muted-foreground">{{ $heading }}</p>
-                <div class="space-y-px">
-                    @foreach($shown as [$label, $route, $iconName, $pattern])
-                        @php $active = request()->routeIs($pattern); @endphp
-                        <a href="{{ route($route) }}" class="{{ $link($active) }}" @if($active) aria-current="page" @endif>
-                            <x-icon :name="$iconName" class="{{ $icon($active) }}" /> {{ $label }}
                         </a>
                     @endforeach
                 </div>
@@ -144,8 +137,9 @@
 {{-- The page: a white panel set in the frame, using the full width beside the side panel --}}
 <div class="flex min-h-full lg:pl-60 print:pl-0">
     <div class="flex min-w-0 flex-1 flex-col bg-card lg:my-2 lg:mr-2 lg:rounded-xl lg:border lg:border-border lg:shadow-xs print:m-0 print:border-0 print:shadow-none">
+        @if($band)<div class="h-[3px] shrink-0 lg:rounded-t-xl print:hidden {{ $band }}" aria-hidden="true"></div>@endif
         {{-- Top bar: where you are, and notifications. Never navigation. --}}
-        <header class="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 px-3 lg:rounded-t-xl lg:px-5 print:hidden {{ $bar ? $bar . ' text-white' : 'border-b border-border bg-card/90 backdrop-blur' }}">
+        <header class="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 px-3 lg:px-5 print:hidden {{ $band ? '' : 'lg:rounded-t-xl' }} {{ $bar ? $bar . ' text-white' : 'border-b border-border bg-card/90 backdrop-blur' }}">
             <button type="button" class="grid size-8 place-items-center rounded-md lg:hidden {{ $bar ? 'text-white/80 hover:bg-white/10 hover:text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground' }}"
                     @click="nav = true" aria-label="Open menu" aria-controls="sidebar" :aria-expanded="nav">
                 <x-icon name="menu" class="size-[18px]" />

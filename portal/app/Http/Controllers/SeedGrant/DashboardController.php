@@ -48,6 +48,17 @@ class DashboardController extends Controller
     }
 
     /**
+     * GMU's seed grant dashboard at its own address, for when the home page shows
+     * both parts of the portal (the donor funding part switched on).
+     */
+    public function overview()
+    {
+        abort_unless(auth()->user()->can('manage-seed-grants'), 403);
+
+        return SeedCall::exists() ? $this->gmu() : view('seed.dashboard-no-call', ['user' => auth()->user()]);
+    }
+
+    /**
      * GMU's dashboard across every call, kept simple: four plain figures, what
      * needs action, money by call, and which reviewers still owe reviews.
      */

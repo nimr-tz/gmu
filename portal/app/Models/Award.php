@@ -33,6 +33,12 @@ class Award extends Model
         'schedule_generated' => 'boolean',
     ];
 
+    /** The award's reference on its pages: "AW-2025-004". */
+    public function reference(): string
+    {
+        return 'AW-' . ($this->created_at?->year ?? now()->year) . '-' . str_pad((string) $this->getKey(), 3, '0', STR_PAD_LEFT);
+    }
+
     public function proposal() { return $this->belongsTo(Proposal::class); }
     public function donor() { return $this->belongsTo(Donor::class); }
     public function budgets() { return $this->hasMany(AwardBudget::class); }

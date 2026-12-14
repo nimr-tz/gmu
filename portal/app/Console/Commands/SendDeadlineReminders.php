@@ -75,7 +75,7 @@ class SendDeadlineReminders extends Command
         foreach (self::REPORT_WINDOWS as $days) {
             $flag = "reminder_sent_{$days}";
 
-            $reports = Report::with('award.proposal.leadPi')
+            $reports = Report::with('award.proposal.leadPi', 'award.donor')
                 ->where('status', 'pending')
                 ->whereDate('due_date', '>=', now()->toDateString())
                 ->whereDate('due_date', '<=', now()->addDays($days)->toDateString())
@@ -89,13 +89,7 @@ class SendDeadlineReminders extends Command
 
                 $pi = $group->first()->award->proposal->leadPi;
 
-                $reminders = $group->map(fn($r) => [
-                    'type'        => 'report',
-                    'label'       => ucfirst($r->report_type) . ' Report – ' . $r->title,
-                    'due'         => $r->due_date,
-                    'days'        => Days::until($r->due_date),
-                    'award_title' => $r->award->title,
-                ])->values()->all();
+                $reminders = $group->map(fn($r) => DeadlineReminderMail::report($r))->values()->all();
 
                 if ($dryRun) {
                     $this->line("  would remind {$pi->name} about {$group->count()} report(s) [{$days}-day window]");
@@ -122,13 +116,7 @@ class SendDeadlineReminders extends Command
             }
 
             if ($reports->isNotEmpty() && ! $dryRun) {
-                $this->notifyOffice($days, $reports->map(fn($r) => [
-                    'type'        => 'report',
-                    'label'       => ucfirst($r->report_type) . ' Report – ' . $r->title,
-                    'due'         => $r->due_date,
-                    'days'        => Days::until($r->due_date),
-                    'award_title' => $r->award->title,
-                ])->values()->all());
+                $this->notifyOffice($days, $reports->map(fn($r) => DeadlineReminderMail::report($r))->values()->all());
             }
         }
     }
@@ -138,7 +126,7 @@ class SendDeadlineReminders extends Command
         foreach (self::REPORT_WINDOWS as $days) {
             $flag = "reminder_sent_{$days}";
 
-            $items = ComplianceCalendar::with('award.proposal.leadPi')
+            $items = ComplianceCalendar::with('award.proposal.leadPi', 'award.donor')
                 ->whereIn('status', ['upcoming', 'overdue'])
                 ->whereDate('due_date', '>=', now()->toDateString())
                 ->whereDate('due_date', '<=', now()->addDays($days)->toDateString())
@@ -152,13 +140,7 @@ class SendDeadlineReminders extends Command
 
                 $pi = $group->first()->award->proposal->leadPi;
 
-                $reminders = $group->map(fn($i) => [
-                    'type'        => 'compliance',
-                    'label'       => $i->title . ' (' . $i->deliverable_type . ')',
-                    'due'         => $i->due_date,
-                    'days'        => Days::until($i->due_date),
-                    'award_title' => $i->award->title,
-                ])->values()->all();
+                $reminders = $group->map(fn($i) => DeadlineReminderMail::compliance($i))->values()->all();
 
                 if ($dryRun) {
                     $this->line("  would remind {$pi->name} about {$group->count()} deliverable(s) [{$days}-day window]");
@@ -180,7 +162,7 @@ class SendDeadlineReminders extends Command
         foreach (self::ETHICS_WINDOWS as $days) {
             $flag = "reminder_sent_{$days}";
 
-            $items = EthicsRenewal::with('award.proposal.leadPi')
+            $items = EthicsRenewal::with('award.proposal.leadPi', 'award.donor')
                 ->whereDate('expiry_date', '>=', now()->toDateString())
                 ->whereDate('expiry_date', '<=', now()->addDays($days)->toDateString())
                 ->whereNotIn('renewal_status', ['renewed', 'expired'])
@@ -194,13 +176,7 @@ class SendDeadlineReminders extends Command
 
                 $pi = $group->first()->award->proposal->leadPi;
 
-                $reminders = $group->map(fn($i) => [
-                    'type'        => 'ethics',
-                    'label'       => 'Protocol ' . $i->ethics_number,
-                    'due'         => $i->expiry_date,
-                    'days'        => Days::until($i->expiry_date),
-                    'award_title' => $i->award->title,
-                ])->values()->all();
+                $reminders = $group->map(fn($i) => DeadlineReminderMail::ethics($i))->values()->all();
 
                 if ($dryRun) {
                     $this->line("  would remind {$pi->name} about {$group->count()} protocol(s) [{$days}-day window]");
@@ -220,10 +196,10 @@ class SendDeadlineReminders extends Command
     /**
      * One recipient's failure must not stop the rest of the run.
      */
-    private function mail(User $recipient, array $reminders, int $days): void
+    private function mail(User $recipient, array $reminders, int $days, bool $office = false): void
     {
         try {
-            Mail::to($recipient->email)->send(new DeadlineReminderMail($recipient->name, $reminders, $days));
+            Mail::to($recipient->email)->send(new DeadlineReminderMail($recipient->name, $reminders, $days, $office));
             $this->emails++;
         } catch (\Throwable $e) {
             $this->failures++;
@@ -260,7 +236,7 @@ class SendDeadlineReminders extends Command
             ->get();
 
         foreach ($staff as $user) {
-            $this->mail($user, $reminders, $days);
+            $this->mail($user, $reminders, $days, true);
         }
     }
 }

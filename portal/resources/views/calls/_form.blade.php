@@ -1,0 +1,91 @@
+{{--
+    The funding call form's sections, shared by Post and Edit (the owner's design,
+    "Post / edit a funding call"): the opportunity, budget and dates, publication,
+    and the call document. Expects $donors and, when editing, $call.
+--}}
+@php $call ??= null; @endphp
+
+<x-card title="The opportunity">
+    <div class="grid gap-4 sm:grid-cols-2">
+        <x-field label="Title" name="title" required class="sm:col-span-2">
+            <input id="title" name="title" class="input" value="{{ old('title', $call?->title) }}" required maxlength="255" @error('title') aria-invalid="true" @enderror>
+        </x-field>
+        <x-field label="Donor" name="donor_id" required>
+            <select id="donor_id" name="donor_id" class="select" required @error('donor_id') aria-invalid="true" @enderror>
+                <option value="">Choose a donor</option>
+                @foreach($donors as $donor)
+                    <option value="{{ $donor->id }}" @selected((string) old('donor_id', $call?->donor_id ?? request('donor_id')) === (string) $donor->id)>{{ $donor->name }}</option>
+                @endforeach
+            </select>
+            @can('create', App\Models\Donor::class)
+                <span class="help">Not listed? <a href="{{ route('donors.create') }}" class="text-primary hover:underline">Add a donor</a></span>
+            @endcan
+        </x-field>
+        <x-field label="Theme" name="theme" help="Malaria, HIV, One Health: used to match staff to the call">
+            <input id="theme" name="theme" class="input" value="{{ old('theme', $call?->theme) }}" maxlength="255">
+        </x-field>
+        <x-field label="Description" name="description" class="sm:col-span-2">
+            <textarea id="description" name="description" rows="3" class="textarea">{{ old('description', $call?->description) }}</textarea>
+        </x-field>
+        <x-field label="Eligibility" name="eligibility" class="sm:col-span-2" help="Who may apply, and any limits per institution">
+            <textarea id="eligibility" name="eligibility" rows="2" class="textarea">{{ old('eligibility', $call?->eligibility) }}</textarea>
+        </x-field>
+    </div>
+</x-card>
+
+<x-card title="Budget and dates">
+    <div class="grid gap-4 sm:grid-cols-3">
+        <x-field label="Estimated budget" name="estimated_budget" help="Leave blank if the donor gives no figure">
+            <input id="estimated_budget" type="number" step="0.01" min="0" name="estimated_budget" class="input font-mono text-[13px]" value="{{ old('estimated_budget', $call?->estimated_budget !== null ? (float) $call->estimated_budget : null) }}" @error('estimated_budget') aria-invalid="true" @enderror>
+        </x-field>
+        <x-field label="Currency" name="currency" required>
+            <select id="currency" name="currency" class="select" required>
+                @foreach(\App\Support\Money::supported() as $code)
+                    <option value="{{ $code }}" @selected(old('currency', $call?->currency ?? \App\Support\Money::base()) === $code)>{{ $code }}</option>
+                @endforeach
+            </select>
+        </x-field>
+        <x-field label="Solicitation number" name="solicitation_number">
+            <input id="solicitation_number" name="solicitation_number" class="input font-mono text-[13px]" value="{{ old('solicitation_number', $call?->solicitation_number) }}" maxlength="100">
+        </x-field>
+        <x-field label="Opens" name="open_date">
+            <input id="open_date" type="date" name="open_date" class="input" value="{{ old('open_date', $call?->open_date?->toDateString()) }}" @error('open_date') aria-invalid="true" @enderror>
+        </x-field>
+        <x-field label="Deadline" name="deadline" required help="Runs to the end of that day, East Africa Time">
+            <input id="deadline" type="date" name="deadline" class="input" value="{{ old('deadline', $call?->deadline?->toDateString()) }}" required @error('deadline') aria-invalid="true" @enderror>
+        </x-field>
+    </div>
+</x-card>
+
+<x-card title="Publication">
+    <div class="grid gap-4 sm:grid-cols-2">
+        <x-field label="Status" name="status" required>
+            <select id="status" name="status" class="select" required>
+                @foreach(['open' => 'Open, visible to all staff', 'draft' => 'Draft, visible to GMU only', 'closed' => 'Closed', 'archived' => 'Archived'] as $value => $label)
+                    @continue(! $call && in_array($value, ['closed', 'archived'], true))
+                    <option value="{{ $value }}" @selected(old('status', $call?->status ?? 'open') === $value)>{{ $label }}</option>
+                @endforeach
+            </select>
+        </x-field>
+        <x-field label="Origin" name="initiation_type" required>
+            <select id="initiation_type" name="initiation_type" class="select" required>
+                <option value="gmu_posted" @selected(old('initiation_type', $call?->initiation_type) === 'gmu_posted')>Found by GMU</option>
+                <option value="researcher_initiated" @selected(old('initiation_type', $call?->initiation_type) === 'researcher_initiated')>Brought by a researcher</option>
+            </select>
+        </x-field>
+    </div>
+</x-card>
+
+<x-card title="Call document">
+    <x-field :label="$call?->call_document ? 'Replace the call document' : 'Call document'" name="call_document" help="PDF or Word">
+        @if($call?->call_document)
+            <p class="mb-2 text-[13px] text-gray-700">On file: <a href="{{ route('calls.document', $call) }}" class="text-primary hover:underline">{{ basename($call->call_document) }}</a></p>
+        @endif
+        <label class="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-input px-3 py-2 hover:bg-muted @error('call_document') border-danger @enderror"
+               x-data="{ name: '' }">
+            <x-icon name="upload" class="text-muted-foreground" />
+            <span class="flex-1 text-[13.5px] text-gray-700" x-text="name || 'Choose a file'">Choose a file</span>
+            <input id="call_document" type="file" name="call_document" accept=".pdf,.doc,.docx" class="sr-only" x-on:change="name = $event.target.files[0]?.name || ''">
+        </label>
+    </x-field>
+</x-card>

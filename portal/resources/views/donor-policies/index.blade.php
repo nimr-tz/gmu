@@ -1,83 +1,106 @@
-@extends('layouts.gmu')
+@extends('layouts.app')
 
-@section('title', 'Donor policies & guidelines')
-@section('crumb', 'Library')
+{{--
+    Donor policies and guidelines, from the owner's external grant pages design ("Donor
+    policies" and its empty state): the current rules and templates for each donor.
+--}}
+
+@php
+    use App\Support\DonorLook;
+    $user = auth()->user();
+    $group = request('group');
+    $here = fn ($key) => route('donor-policies.index', array_filter(['group' => $key, 'search' => request('search'), 'donor_id' => request('donor_id')]));
+    $tabs = ['' => ['All', array_sum($counts)]];
+    foreach (DonorLook::POLICY_GROUPS as $key => [$label, $types]) {
+        $n = array_sum(array_intersect_key($counts, array_flip($types)));
+        if ($n > 0 || $key !== 'other' || $group === $key) {
+            $tabs[$key] = [$label, $n];
+        }
+    }
+    $searching = request('search') || $group || request('donor_id') || request('policy_type');
+@endphp
+
+@section('title', 'Donor policies')
+@section('context', 'Resources · Donor policies')
+@section('band', DonorLook::band($user))
 
 @section('content')
-<x-ui.page-head
-    title="Donor policies &amp; guidelines"
-    :lede="$policies->total() . ' ' . Str::plural('document', $policies->total()) . ' · what each funder requires, in one place'">
-    <x-slot:actions>
-        @can('create', App\Models\DonorPolicy::class)
-            <a href="{{ route('donor-policies.create') }}" class="btn btn-primary"><i class="fas fa-upload"></i> Upload</a>
-        @endcan
-    </x-slot:actions>
-</x-ui.page-head>
+<x-page-header title="Donor policies and guidelines" :description="'The current rules and templates for each donor' . (array_sum($counts) ? ' · read these before you write a proposal' : '')">
+    @can('create', App\Models\DonorPolicy::class)
+        <x-slot:actions>
+            <x-button variant="primary" :href="route('donor-policies.create')" icon="upload">Upload guidance</x-button>
+        </x-slot:actions>
+    @endcan
+</x-page-header>
 
-<div class="stack">
-    <div class="row-between">
-        <div class="chips">
-            <a href="{{ route('donor-policies.index') }}" class="chip {{ ! request('policy_type') ? 'is-active' : '' }}">All</a>
-            @foreach(['grant_guidelines' => 'Guidelines', 'reporting_template' => 'Reporting templates', 'budget_template' => 'Budget templates', 'compliance_policy' => 'Compliance', 'other' => 'Other'] as $value => $label)
-                <a href="{{ route('donor-policies.index', ['policy_type' => $value]) }}"
-                   class="chip {{ request('policy_type') === $value ? 'is-active' : '' }}">{{ $label }}</a>
-            @endforeach
+<section class="overflow-hidden rounded-xl border border-border bg-card">
+    <form method="GET" action="{{ route('donor-policies.index') }}" class="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2.5">
+        <x-filter-tabs :items="collect($tabs)->mapWithKeys(fn ($tab, $key) => [$here($key ?: null) => $tab])->all()" :active="$here($group ?: null)" label="Type" />
+        @if($group)<input type="hidden" name="group" value="{{ $group }}">@endif
+        <div class="flex-1"></div>
+        <label class="relative flex items-center">
+            <span class="sr-only">Search</span>
+            <x-icon name="search" class="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+            <input type="search" name="search" value="{{ request('search') }}" placeholder="Title" class="input input-sm w-60 max-w-full bg-card pl-8">
+        </label>
+        @if($donors->isNotEmpty())
+            <label class="flex items-center">
+                <span class="sr-only">Donor</span>
+                <select name="donor_id" class="select select-sm bg-card" x-data x-on:change="$el.form.submit()">
+                    <option value="">All donors</option>
+                    @foreach($donors as $donor)
+                        <option value="{{ $donor->id }}" @selected((string) request('donor_id') === (string) $donor->id)>{{ $donor->acronym ?: $donor->name }}</option>
+                    @endforeach
+                </select>
+            </label>
+        @endif
+    </form>
+
+    @if($policies->isEmpty())
+        <x-empty icon="book" :title="$searching ? 'No guidance matches' : 'No guidance yet'">
+            @if($searching)
+                Nothing matches these filters. <a href="{{ route('donor-policies.index') }}" class="text-primary hover:underline">Show all guidance</a>
+            @else
+                GMU uploads each donor’s policies, grant conditions and templates here. They appear as soon as GMU adds the first one.
+            @endif
+        </x-empty>
+    @else
+        <div class="overflow-x-auto">
+            <table class="data-table min-w-[820px]">
+                <thead><tr>
+                    <th class="w-[36%]">Title</th>
+                    <th class="w-[20%]">Donor</th>
+                    <th class="w-[16%]">Type</th>
+                    <th class="w-[10%]">Version</th>
+                    <th class="w-[14%]">Effective from</th>
+                    <th class="w-10"><span class="sr-only">Edit</span></th>
+                </tr></thead>
+                <tbody>
+                    @foreach($policies as $policy)
+                        <tr>
+                            <td>
+                                <div class="flex min-w-0 flex-col">
+                                    <a href="{{ route('donor-policies.show', $policy) }}" class="font-medium text-foreground hover:text-primary">{{ $policy->title }}</a>
+                                    <span class="text-[12.5px] text-muted-foreground">{{ DonorLook::fileKind($policy->file_name) }}</span>
+                                </div>
+                            </td>
+                            <td>@if($policy->donor)<a href="{{ route('donors.show', $policy->donor) }}" class="hover:text-primary">{{ $policy->donor->acronym ?: $policy->donor->name }}</a>@else — @endif</td>
+                            <td>{{ DonorLook::POLICY_TYPES[$policy->policy_type] ?? Str::headline($policy->policy_type) }}</td>
+                            <td class="font-mono text-xs">v{{ $policy->version }}</td>
+                            <td class="whitespace-nowrap">{{ DonorLook::date($policy->effective_date) }}</td>
+                            <td class="text-right">
+                                @can('update', $policy)
+                                    <x-button variant="ghost" size="icon-sm" icon="pencil" :href="route('donor-policies.edit', $policy)" :aria-label="'Edit ' . $policy->title" />
+                                @endcan
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
         </div>
-        <form method="GET" class="row" style="gap:8px;">
-            <select name="donor_id" class="select" style="width:190px;" onchange="this.form.submit()">
-                <option value="">All donors</option>
-                @foreach($donors as $donor)
-                    <option value="{{ $donor->id }}" @selected(request('donor_id') == $donor->id)>{{ $donor->acronym ?? $donor->name }}</option>
-                @endforeach
-            </select>
-        </form>
-    </div>
-
-    <div class="grid grid-cards">
-        @forelse($policies as $policy)
-            <div class="card">
-                <div class="card-body" style="display:flex; flex-direction:column; gap:14px;">
-                    <div class="row-between" style="align-items:flex-start;">
-                        <div>
-                            <div class="eyebrow">{{ $policy->donor?->acronym ?? $policy->donor?->name }}</div>
-                            <a href="{{ route('donor-policies.show', $policy) }}"
-                               style="display:block; margin-top:7px; font-size:14.5px; font-weight:600; line-height:1.35; color:var(--ink);">
-                                {{ $policy->title }}
-                            </a>
-                        </div>
-                        <x-ui.pill>v{{ $policy->version }}</x-ui.pill>
-                    </div>
-
-                    <div class="row" style="gap:10px;">
-                        <x-ui.pill tone="info">{{ Str::headline($policy->policy_type) }}</x-ui.pill>
-                        @if($policy->effective_date)
-                            <span class="tiny muted-3">Effective {{ $policy->effective_date->format('M Y') }}</span>
-                        @endif
-                    </div>
-
-                    @if($policy->notes)<p class="small muted">{{ Str::limit($policy->notes, 110) }}</p>@endif
-
-                    <div class="row-between" style="padding-top:12px; border-top:1px solid var(--line-soft);">
-                        <span class="tiny muted-3">{{ $policy->file_name }}</span>
-                        <div class="row" style="gap:6px;">
-                            <a href="{{ route('donor-policies.show', $policy) }}" class="btn btn-sm"><i class="fas fa-download"></i> Open</a>
-                            @can('update', $policy)
-                                <a href="{{ route('donor-policies.edit', $policy) }}" class="btn btn-sm"><i class="fas fa-pen"></i></a>
-                            @endcan
-                        </div>
-                    </div>
-                </div>
-            </div>
-        @empty
-            <div class="card" style="grid-column:1/-1;">
-                <x-ui.empty icon="fa-book" title="No guidelines filed">
-                    Donor guidelines, reporting and budget templates belong here — the reference a PI needs before
-                    writing, and the GMU needs before reviewing.
-                </x-ui.empty>
-            </div>
-        @endforelse
-    </div>
-
-    <div class="pagination-wrap">{{ $policies->links() }}</div>
-</div>
+        @if($policies->hasPages())
+            <div class="border-t border-border px-4 py-3">{{ $policies->links() }}</div>
+        @endif
+    @endif
+</section>
 @endsection

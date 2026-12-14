@@ -5,12 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\Award;
 use App\Models\Donor;
 use App\Models\Proposal;
+use App\Support\DonorLook;
 use App\Support\UploadRules;
 use App\Support\GrantFiles;
 use App\Services\AuditReadinessScore;
 use App\Services\ComplianceScheduleGenerator;
 use App\Services\Notifier;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Storage;
 
 class AwardsController extends Controller
@@ -40,16 +42,36 @@ class AwardsController extends Controller
         }
 
         if ($request->search) {
-            $query->where(function ($q) use ($request) {
-                $q->where('title', 'like', "%{$request->search}%")
-                  ->orWhere('contract_number', 'like', "%{$request->search}%");
+            $term = "%{$request->search}%";
+            $query->where(function ($q) use ($term) {
+                $q->where('title', 'like', $term)
+                  ->orWhere('contract_number', 'like', $term)
+                  ->orWhereHas('proposal.leadPi', fn($p) => $p->where('name', 'like', $term))
+                  ->orWhereHas('donor', fn($d) => $d->where('name', 'like', $term)->orWhere('acronym', 'like', $term));
             });
         }
 
-        $awards  = $query->orderBy('end_date')->paginate(15)->withQueryString();
-        $donors  = Donor::orderBy('name')->get();
+        // Health is worked out per award (reports, deadlines, spend), so the
+        // health tabs count and filter the matching awards in memory.
+        $all = $query->orderBy('end_date')->get()
+            ->each(fn(Award $award) => $award->setAttribute('health', DonorLook::awardHealth($award)));
 
-        return view('awards.index', compact('awards', 'donors'));
+        $counts = ['all' => $all->count()] + collect(['ontrack', 'atrisk', 'offtrack', 'closeout'])
+            ->mapWithKeys(fn($key) => [$key => $all->filter(fn($a) => $a->health[0] === $key)->count()])
+            ->all();
+
+        $health  = in_array($request->health, ['ontrack', 'atrisk', 'offtrack', 'closeout'], true) ? $request->health : null;
+        $matches = $health ? $all->filter(fn($a) => $a->health[0] === $health)->values() : $all;
+
+        $page   = LengthAwarePaginator::resolveCurrentPage();
+        $awards = new LengthAwarePaginator(
+            $matches->forPage($page, 15)->values(), $matches->count(), 15, $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
+        $donors = $user->isGmuStaff() ? Donor::orderBy('name')->get() : collect();
+
+        return view('awards.index', compact('awards', 'donors', 'counts'));
     }
 
     public function create(Request $request)

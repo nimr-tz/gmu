@@ -1,113 +1,98 @@
-@extends('layouts.gmu')
+@extends('layouts.app')
 
-@section('title', 'Reports')
-@section('crumb', 'Awards & compliance')
+{{--
+    Donor reports, from the owner's external grant pages design ("Reports" and "Reports:
+    empty"): the technical and financial reports owed to donors, made from each award's
+    reporting schedule, filtered by where they stand.
+--}}
 
-@section('content')
 @php
-    use App\Support\Days;
-    $current = request('status');
-    $overdue = $reports->filter(fn($r) => $r->status === 'pending' && Days::isPast($r->due_date))->count();
+    use App\Support\DonorLook;
+    $user = auth()->user();
+    $mine = ! $user->isGmuStaff();
+    $view = request('view');
+    $here = fn ($key) => route('reports.index', array_filter(['view' => $key, 'search' => request('search'), 'award_id' => request('award_id')]));
+    $tabs = ['' => ['All', $counts['all'], null], 'overdue' => ['Overdue', $counts['overdue'], 'bg-danger'], 'due' => ['Due in 30 days', $counts['due'], 'bg-warn']];
+    if (! $mine) {
+        $tabs['gmu'] = ['With GMU', $counts['gmu'], 'bg-review'];
+    }
+    $tabs['sent'] = ['Sent', $counts['sent'], 'bg-primary'];
+    $searching = request('search') || request('award_id') || request('status') || request('type') || $view;
+    $title = $mine ? 'My reports' : 'Reports';
 @endphp
 
-<x-ui.page-head
-    title="Reports"
-    :lede="$reports->total() . ' ' . Str::plural('report', $reports->total()) . ' on record' . ($overdue ? ' · ' . $overdue . ' overdue on this page' : '')">
-    <x-slot:actions>
-        @can('create', App\Models\Report::class)
-            <a href="{{ route('reports.create') }}" class="btn btn-primary"><i class="fas fa-plus"></i> Record a report</a>
-        @endcan
-    </x-slot:actions>
-</x-ui.page-head>
+@section('title', $title)
+@section('context', 'Donor funding · ' . $title)
+@section('band', DonorLook::band($user))
 
-<div class="stack">
+@section('content')
+<x-page-header :title="$title" :description="$mine ? 'Reports owed to donors for the awards you lead' : 'Technical and financial reports owed to donors · created from each award’s reporting schedule'">
+    @can('create', App\Models\Report::class)
+        @unless($mine)
+            <x-slot:actions>
+                <x-button variant="primary" :href="route('reports.create')" icon="plus">Record a report</x-button>
+            </x-slot:actions>
+        @endunless
+    @endcan
+</x-page-header>
 
-    <div class="row-between">
-        <div class="chips">
-            <a href="{{ route('reports.index') }}" class="chip {{ ! $current ? 'is-active' : '' }}">All</a>
-            @foreach(['pending' => 'Pending', 'submitted' => 'Submitted', 'under_review' => 'Under review', 'approved' => 'Approved', 'rejected' => 'Returned'] as $value => $label)
-                <a href="{{ route('reports.index', ['status' => $value]) }}" class="chip {{ $current === $value ? 'is-active' : '' }}">{{ $label }}</a>
-            @endforeach
-        </div>
+<section class="overflow-hidden rounded-xl border border-border bg-card">
+    <form method="GET" action="{{ route('reports.index') }}" class="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2.5">
+        <x-filter-tabs :items="collect($tabs)->mapWithKeys(fn ($tab, $key) => [$here($key ?: null) => $tab])->all()" :active="$here($view ?: null)" label="Show" />
+        @if($view)<input type="hidden" name="view" value="{{ $view }}">@endif
+        @if(request('award_id'))<input type="hidden" name="award_id" value="{{ request('award_id') }}">@endif
+        <div class="flex-1"></div>
+        <label class="relative flex items-center">
+            <span class="sr-only">Search</span>
+            <x-icon name="search" class="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+            <input type="search" name="search" value="{{ request('search') }}" placeholder="Report, award or donor" class="input input-sm w-60 max-w-full bg-card pl-8">
+        </label>
+    </form>
 
-        <form method="GET" class="row" style="gap:8px;">
-            @if($current)<input type="hidden" name="status" value="{{ $current }}">@endif
-            <select name="type" class="select" style="width:150px;" onchange="this.form.submit()">
-                <option value="">All types</option>
-                @foreach(['technical' => 'Technical', 'financial' => 'Financial', 'combined' => 'Combined'] as $value => $label)
-                    <option value="{{ $value }}" @selected(request('type') === $value)>{{ $label }}</option>
-                @endforeach
-            </select>
-        </form>
-    </div>
-
-    <x-ui.card :flush="true">
-        <div class="table-wrap">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Report</th><th>Award</th><th>Period</th><th>Due</th>
-                        <th>Status</th><th>Sent to donor</th>
-                    </tr>
-                </thead>
+    @if($reports->isEmpty())
+        <x-empty icon="clipboard-list" :title="$searching ? 'No reports match' : 'No reports due'">
+            @if($searching)
+                Nothing matches these filters. <a href="{{ route('reports.index') }}" class="text-primary hover:underline">Show all reports</a>
+            @elseif($mine)
+                Reports appear here once GMU records an award you lead. Each one is created from the award’s reporting schedule, with its due date and period.
+            @else
+                Reports appear here when an award is recorded. Each one is created from the award’s reporting schedule, with its due date and period.
+            @endif
+        </x-empty>
+    @else
+        <div class="overflow-x-auto">
+            <table class="data-table min-w-[960px]">
+                <thead><tr>
+                    <th class="w-[32%]">Report</th>
+                    <th class="w-[10%]">Type</th>
+                    <th class="w-[15%]">Period</th>
+                    <th class="w-[11%]">Due</th>
+                    <th class="w-[17%]">Status</th>
+                    <th class="w-[15%]">Sent to donor</th>
+                </tr></thead>
                 <tbody>
-                    @forelse($reports as $report)
-                        @php
-                            $days = Days::until($report->due_date);
-                            $late = $report->status === 'pending' && $days < 0;
-                        @endphp
+                    @foreach($reports as $report)
+                        @php [, $sLabel, $sTone] = DonorLook::reportStatus($report); @endphp
                         <tr>
                             <td>
-                                <a href="{{ route('reports.show', $report) }}" class="strong">{{ Str::limit($report->title, 40) }}</a>
-                                <div class="tiny muted-3">{{ ucfirst($report->report_type) }}@if($report->submittedBy) · {{ $report->submittedBy->name }}@endif</div>
+                                <div class="flex min-w-0 flex-col">
+                                    <a href="{{ route('reports.show', $report) }}" class="font-medium text-foreground hover:text-primary">{{ $report->title }}</a>
+                                    <span class="text-[12.5px] text-muted-foreground"><span class="font-mono">{{ $report->award?->reference() }}</span> · {{ $report->award?->donor?->acronym ?: ($report->award?->donor?->name ?? 'No donor') }}</span>
+                                </div>
                             </td>
-                            <td>
-                                <div class="small">{{ Str::limit($report->award?->title, 32) }}</div>
-                                <div class="tiny muted-3 mono">{{ $report->award?->contract_number }}</div>
-                            </td>
-                            <td class="small muted">
-                                {{ $report->period_start?->format('M Y') }} – {{ $report->period_end?->format('M Y') }}
-                            </td>
-                            <td class="small">
-                                {{ $report->due_date?->format('d M Y') }}
-                                @if($late)
-                                    <div class="tiny text-danger">{{ abs($days) }}d overdue</div>
-                                @elseif($report->status === 'pending' && $days <= 14)
-                                    <div class="tiny text-warn">in {{ $days }}d</div>
-                                @endif
-                            </td>
-                            <td>
-                                <x-ui.pill :tone="match(true) {
-                                    $report->status === 'approved' => 'ok',
-                                    $report->status === 'rejected' => 'danger',
-                                    $late => 'danger',
-                                    $report->status === 'under_review' => 'warn',
-                                    default => null,
-                                }">{{ Str::headline($report->status) }}</x-ui.pill>
-                            </td>
-                            <td class="small">
-                                @if($report->sent_to_donor_on)
-                                    <span class="text-ok">{{ $report->sent_to_donor_on->format('d M Y') }}</span>
-                                @elseif($report->status === 'approved')
-                                    <span class="text-warn">approved, not sent</span>
-                                @else
-                                    <span class="muted-3">—</span>
-                                @endif
-                            </td>
+                            <td>{{ DonorLook::reportType($report->report_type) }}</td>
+                            <td class="whitespace-nowrap text-gray-700">{{ DonorLook::months($report->period_start, $report->period_end) }}</td>
+                            <td class="whitespace-nowrap">{{ DonorLook::date($report->due_date) }}</td>
+                            <td><x-badge :tone="$sTone" dot>{{ $sLabel }}</x-badge></td>
+                            <td class="whitespace-nowrap {{ $report->sent_to_donor_on ? '' : 'text-muted-foreground' }}">{{ $report->sent_to_donor_on ? DonorLook::date($report->sent_to_donor_on) : 'Not sent' }}</td>
                         </tr>
-                    @empty
-                        <tr><td colspan="6">
-                            <x-ui.empty icon="fa-file-invoice" title="No reports">
-                                Reporting deadlines are generated when an award is set up, from the frequency agreed
-                                with the donor.
-                            </x-ui.empty>
-                        </td></tr>
-                    @endforelse
+                    @endforeach
                 </tbody>
             </table>
         </div>
-    </x-ui.card>
-
-    <div class="pagination-wrap">{{ $reports->links() }}</div>
-</div>
+        @if($reports->hasPages())
+            <div class="border-t border-border px-4 py-3">{{ $reports->links() }}</div>
+        @endif
+    @endif
+</section>
 @endsection

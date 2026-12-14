@@ -1,124 +1,112 @@
-@extends('layouts.gmu')
+@extends('layouts.app')
 
-@section('title', 'Funding calls')
-@section('crumb', 'Grant opportunities')
+{{--
+    Funding calls, from the owner's external grant pages design ("Funding calls" and
+    "Funding calls: empty"): outside opportunities GMU records, filtered by where
+    they stand, with the donor, deadline, budget and interest so far.
+--}}
 
-@section('content')
 @php
-    $openCount   = $calls->where('status', 'open')->count();
-    $closedCount = $calls->where('status', '!=', 'open')->count();
-    $filter      = request('filter') ?: request('status');
+    use App\Support\DonorLook;
+    $here = fn ($filter) => route('calls.index', array_filter(['filter' => $filter, 'search' => request('search'), 'donor_id' => request('donor_id')]));
+    $filter = request('filter');
+    $tabs = [
+        ''             => ['All', $counts['all'], null],
+        'open'         => ['Open', $counts['open'], 'bg-primary'],
+        'closing_soon' => ['Closing soon', $counts['closing_soon'], 'bg-warn'],
+        'past'         => ['Past', $counts['past'], 'bg-subtle'],
+    ];
+    $searching = request('search') || request('donor_id') || $filter;
 @endphp
 
-<x-ui.page-head
-    title="Funding calls"
-    :lede="$calls->total() . ' ' . Str::plural('call', $calls->total()) . ' on record · ' . $openCount . ' open on this page'">
-    <x-slot:actions>
-        @can('create', App\Models\FundingCall::class)
-            <a href="{{ route('calls.create') }}" class="btn btn-primary"><i class="fas fa-plus"></i> Post a call</a>
-        @endcan
-    </x-slot:actions>
-</x-ui.page-head>
+@section('title', 'Funding calls')
+@section('context', 'Donor funding · Funding calls')
+@section('band', DonorLook::band(auth()->user()))
 
-<div class="stack">
+@section('content')
+<x-page-header title="Funding calls"
+    :description="'Outside funding opportunities recorded by GMU' . ($counts['open'] ? ' · ' . $counts['open'] . ' open now' : '')">
+    @can('create', App\Models\FundingCall::class)
+        <x-slot:actions>
+            <x-button variant="primary" :href="route('calls.create')" icon="plus">Post a funding call</x-button>
+        </x-slot:actions>
+    @endcan
+</x-page-header>
 
-    <div class="row-between">
-        <div class="chips">
-            <a href="{{ route('calls.index') }}" class="chip {{ ! $filter ? 'is-active' : '' }}">All</a>
-            <a href="{{ route('calls.index', ['status' => 'open']) }}" class="chip {{ $filter === 'open' ? 'is-active' : '' }}">Open</a>
-            <a href="{{ route('calls.index', ['filter' => 'closing_soon']) }}" class="chip {{ $filter === 'closing_soon' ? 'is-active' : '' }}">Closing soon</a>
-            <a href="{{ route('calls.index', ['status' => 'closed']) }}" class="chip {{ $filter === 'closed' ? 'is-active' : '' }}">Closed</a>
-            <a href="{{ route('calls.index', ['status' => 'draft']) }}" class="chip {{ $filter === 'draft' ? 'is-active' : '' }}">Draft</a>
-        </div>
+<section class="overflow-hidden rounded-xl border border-border bg-card">
+    <form method="GET" action="{{ route('calls.index') }}" class="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2.5">
+        <x-filter-tabs :items="collect($tabs)->mapWithKeys(fn ($tab, $key) => [$here($key ?: null) => $tab])->all()" :active="$here($filter ?: null)" label="Show" />
+        @if($filter)<input type="hidden" name="filter" value="{{ $filter }}">@endif
+        <div class="flex-1"></div>
+        <label class="relative flex items-center">
+            <span class="sr-only">Search</span>
+            <x-icon name="search" class="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+            <input type="search" name="search" value="{{ request('search') }}" placeholder="Title, donor or reference" class="input input-sm w-60 max-w-full bg-card pl-8">
+        </label>
+        @if($donors->isNotEmpty())
+            <label class="flex items-center">
+                <span class="sr-only">Donor</span>
+                <select name="donor_id" class="select select-sm bg-card" x-data x-on:change="$el.form.submit()">
+                    <option value="">All donors</option>
+                    @foreach($donors as $donor)
+                        <option value="{{ $donor->id }}" @selected((string) request('donor_id') === (string) $donor->id)>{{ $donor->acronym ?: $donor->name }}</option>
+                    @endforeach
+                </select>
+            </label>
+        @endif
+    </form>
 
-        <form method="GET" class="row" style="gap:8px;">
-            @if($filter)<input type="hidden" name="{{ request('filter') ? 'filter' : 'status' }}" value="{{ $filter }}">@endif
-            <select name="donor_id" class="select" style="width:190px;" onchange="this.form.submit()">
-                <option value="">All donors</option>
-                @foreach($donors as $donor)
-                    <option value="{{ $donor->id }}" @selected(request('donor_id') == $donor->id)>{{ $donor->acronym ?? $donor->name }}</option>
-                @endforeach
-            </select>
-            <input type="search" name="search" class="input" style="width:200px;" placeholder="Search title or theme"
-                   value="{{ request('search') }}">
-            <button class="btn"><i class="fas fa-search"></i></button>
-        </form>
-    </div>
-
-    <div class="grid grid-cards">
-        @forelse($calls as $call)
-            @php
-                $days   = $call->days_until_deadline;
-                $urgent = $call->status === 'open' && $days <= 7;
-                $soon   = $call->status === 'open' && $days > 7 && $days <= 14;
-            @endphp
-
-            <div class="card {{ $urgent ? 'accent-danger' : '' }}">
-                <div class="card-body" style="display:flex; flex-direction:column; gap:16px;">
-                    <div class="row-between" style="align-items:flex-start;">
-                        <div>
-                            <div class="eyebrow">
-                                {{ $call->donor?->acronym ?? $call->donor?->name }}@if($call->theme) · {{ $call->theme }}@endif
-                            </div>
-                            <a href="{{ route('calls.show', $call) }}"
-                               style="display:block; margin-top:7px; font-size:15px; font-weight:600; letter-spacing:-.2px; line-height:1.35; color:var(--ink);">
-                                {{ $call->title }}
-                            </a>
-                        </div>
-
-                        @if($call->status === 'open')
-                            <x-ui.pill :tone="$urgent ? 'danger' : ($soon ? 'warn' : null)">
-                                {{ $days < 0 ? 'Closed' : 'Closes in ' . $days . 'd' }}
-                            </x-ui.pill>
-                        @else
-                            <x-ui.pill>{{ ucfirst($call->status) }}</x-ui.pill>
-                        @endif
-                    </div>
-
-                    @if($call->description)
-                        <p class="small" style="color:var(--muted); line-height:1.6;">{{ Str::limit($call->description, 150) }}</p>
-                    @endif
-
-                    <div class="row-between" style="padding-top:14px; border-top:1px solid var(--line-soft);">
-                        <div class="kv">
-                            <span class="k">Estimated budget</span>
-                            <span class="v">{{ $call->estimated_budget ? $call->currency . ' ' . number_format($call->estimated_budget, 0) : 'Not stated' }}</span>
-                        </div>
-                        <div class="kv">
-                            <span class="k">Deadline</span>
-                            <span class="v">{{ $call->deadline?->format('d M Y') }}</span>
-                        </div>
-                        <div class="kv">
-                            <span class="k">Interest</span>
-                            <span class="v">
-                                @if($call->interests_count > 0)
-                                    {{ $call->interests_count }} logged
+    @if($calls->isEmpty())
+        <x-empty icon="file-text" :title="$searching ? 'No calls match' : 'No funding calls yet'">
+            @if($searching)
+                Nothing matches these filters. <a href="{{ route('calls.index') }}" class="text-primary hover:underline">Show all calls</a>
+            @else
+                When GMU records an outside funding opportunity it appears here, with its deadline and budget. You can then say you are interested.
+            @endif
+        </x-empty>
+    @else
+        <div class="overflow-x-auto">
+            <table class="data-table min-w-[900px]">
+                <thead><tr>
+                    <th class="w-[38%]">Call</th>
+                    <th class="w-[9%]">Theme</th>
+                    <th class="w-[12%]">Deadline</th>
+                    <th class="w-[14%] text-right">Estimated budget</th>
+                    <th class="w-[15%]">Interest</th>
+                    <th class="w-[12%]">Status</th>
+                </tr></thead>
+                <tbody>
+                    @foreach($calls as $call)
+                        @php [$stLabel, $stTone] = DonorLook::callStatus($call); @endphp
+                        <tr>
+                            <td>
+                                <div class="flex min-w-0 flex-col">
+                                    <a href="{{ route('calls.show', $call) }}" class="font-medium text-foreground hover:text-primary">{{ $call->title }}</a>
+                                    <span class="text-[12.5px] text-muted-foreground">{{ $call->donor?->name ?? 'No donor' }} · {{ $call->reference() }}</span>
+                                </div>
+                            </td>
+                            <td>
+                                @if($call->theme)
+                                    <span class="inline-flex h-5 items-center whitespace-nowrap rounded-md px-[7px] text-xs font-semibold {{ DonorLook::theme($call->theme) }}" title="{{ $call->theme }}">{{ DonorLook::themeShort($call->theme) }}</span>
                                 @else
-                                    None logged
+                                    <span class="text-muted-foreground">—</span>
                                 @endif
-                            </span>
-                        </div>
-                        <div class="kv">
-                            <span class="k">Proposals</span>
-                            <span class="v">{{ $call->proposals_count }}</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        @empty
-            <div class="card" style="grid-column:1/-1;">
-                <x-ui.empty icon="fa-bullhorn" title="No calls match">
-                    Nothing here yet. Calls posted by the GMU appear as cards, newest deadline first.
-                    <x-slot:action>
-                        @can('create', App\Models\FundingCall::class)
-                            <a href="{{ route('calls.create') }}" class="btn btn-primary">Post the first call</a>
-                        @endcan
-                    </x-slot:action>
-                </x-ui.empty>
-            </div>
-        @endforelse
-    </div>
-
-    <div class="pagination-wrap">{{ $calls->links() }}</div>
-</div>
+                            </td>
+                            <td class="whitespace-nowrap">{{ DonorLook::date($call->deadline) }}</td>
+                            <td class="num">{{ $call->estimated_budget !== null ? DonorLook::money($call->estimated_budget, $call->currency) : '—' }}</td>
+                            <td class="whitespace-nowrap text-gray-700">
+                                {{ $call->interests_count }} interested ·
+                                {{ $call->proposals_count ? $call->proposals_count . ' ' . Str::plural('proposal', $call->proposals_count) : 'none yet' }}
+                            </td>
+                            <td><x-badge :tone="$stTone" dot>{{ $stLabel }}</x-badge></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+        @if($calls->hasPages())
+            <div class="border-t border-border px-4 py-3">{{ $calls->links() }}</div>
+        @endif
+    @endif
+</section>
 @endsection

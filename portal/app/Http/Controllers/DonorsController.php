@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Donor;
+use App\Support\DonorLook;
 use Illuminate\Http\Request;
 
 class DonorsController extends Controller
@@ -12,7 +13,13 @@ class DonorsController extends Controller
     {
         $this->authorize('viewAny', Donor::class);
 
-        $query = Donor::withCount('fundingCalls', 'awards', 'policies');
+        $counts = Donor::selectRaw('type, count(*) as n')->groupBy('type')->pluck('n', 'type')->all();
+
+        $query = Donor::withCount([
+            'fundingCalls', 'awards', 'policies',
+            'awards as active_awards_count' => fn($q) => $q->where('status', 'active'),
+            'fundingCalls as open_calls_count' => fn($q) => $q->where('status', 'open'),
+        ]);
 
         if ($request->search) {
             $query->where(function ($q) use ($request) {
@@ -26,9 +33,13 @@ class DonorsController extends Controller
             $query->where('type', $request->type);
         }
 
+        if (isset(DonorLook::DONOR_GROUPS[$request->group])) {
+            $query->whereIn('type', DonorLook::DONOR_GROUPS[$request->group][1]);
+        }
+
         $donors = $query->orderBy('name')->paginate(20)->withQueryString();
 
-        return view('donors.index', compact('donors'));
+        return view('donors.index', compact('donors', 'counts'));
     }
 
     public function create()
@@ -66,9 +77,14 @@ class DonorsController extends Controller
     {
         $this->authorize('view', $donor);
 
+        $donor->loadCount([
+            'awards as active_awards_count' => fn($q) => $q->where('status', 'active'),
+            'fundingCalls as open_calls_count' => fn($q) => $q->where('status', 'open'),
+        ]);
+
         $donor->load([
             'fundingCalls' => fn($q) => $q->orderBy('deadline', 'desc')->limit(10),
-            'awards'       => fn($q) => $q->with('proposal.leadPi')->orderBy('created_at', 'desc')->limit(10),
+            'awards'       => fn($q) => $q->with('proposal.leadPi')->withHealth()->orderBy('created_at', 'desc')->limit(10),
             'policies'     => fn($q) => $q->orderBy('created_at', 'desc')->limit(10),
         ]);
 

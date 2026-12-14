@@ -33,6 +33,12 @@ class Report extends Model
         'reminder_sent_7'  => 'boolean',
     ];
 
+    /** The report's reference on its pages: "RP-2026-044". */
+    public function reference(): string
+    {
+        return 'RP-' . ($this->created_at?->year ?? now()->year) . '-' . str_pad((string) $this->getKey(), 3, '0', STR_PAD_LEFT);
+    }
+
     public function award() { return $this->belongsTo(Award::class); }
     public function submittedBy() { return $this->belongsTo(User::class, 'submitted_by'); }
     public function verifiedBy() { return $this->belongsTo(User::class, 'verified_by'); }

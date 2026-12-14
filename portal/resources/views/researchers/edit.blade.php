@@ -1,134 +1,122 @@
-@extends('layouts.gmu')
+@extends('layouts.app')
 
-@section('title', 'Edit profile')
-@section('crumb', 'Researcher profile')
+{{--
+    The researcher profile form, from the owner's external grant pages design ("Edit
+    researcher profile"): about, expertise and qualifications, publications, and contact.
+    Qualifications and publications are lists you can add to and remove from.
+--}}
 
-@section('content')
 @php
-    $quals = old('qual_degree') ? array_keys(old('qual_degree')) : range(0, max(2, count($profile->qualifications ?? []) - 1));
-    $pubs  = old('pub_title') ? array_keys(old('pub_title')) : range(0, max(2, count($profile->publications ?? []) - 1));
-    $existingQuals = collect($profile->qualifications ?? [])->values();
-    $existingPubs  = collect($profile->publications ?? [])->values();
+    $own = auth()->id() === $user->id;
+    $rows = function (string $prefix, array $fields, ?array $saved) {
+        if (old($prefix . $fields[0])) {
+            return collect(old($prefix . $fields[0]))->keys()->map(fn ($i) => collect($fields)->mapWithKeys(fn ($f) => [$f => old($prefix . $f . '.' . $i, '')])->all())->values()->all();
+        }
+        $list = collect($saved ?? [])->map(fn ($r) => collect($fields)->mapWithKeys(fn ($f) => [$f => (string) ($r[$f] ?? '')])->all())->values()->all();
+        return $list ?: [array_fill_keys($fields, '')];
+    };
+    $quals = $rows('qual_', ['degree', 'field', 'institution', 'year'], $profile->qualifications);
+    $pubs = $rows('pub_', ['title', 'journal', 'year', 'doi'], $profile->publications);
 @endphp
 
-<x-ui.page-head
-    title="Edit profile"
-    :lede="$user->name . ' · what the matching engine reads when a call comes in'">
-    <x-slot:actions>
-        <a href="{{ route('researchers.show', $user) }}" class="btn">View profile</a>
-    </x-slot:actions>
-</x-ui.page-head>
+@section('title', 'Edit researcher profile')
+@section('context', ($own ? 'Account · Researcher profile · Edit' : 'Resources · Researcher profiles · ' . $user->name . ' · Edit'))
+@section('band', $own ? 'bg-blue-700' : \App\Support\DonorLook::band(auth()->user()))
 
-<form method="POST" action="{{ route('researchers.update', $user) }}">
+@section('content')
+<x-page-header title="Edit researcher profile" :description="$own ? 'GMU sees this profile when it builds proposal teams' : $user->name . ' · GMU sees this profile when it builds proposal teams'" />
+
+<form method="POST" action="{{ route('researchers.update', $user) }}" class="flex flex-col gap-4">
     @csrf @method('PUT')
 
-    <div class="grid grid-wide">
-        <div class="stack">
-            <x-ui.card title="About">
-                <div class="form-grid">
-                    <x-ui.field label="Title" name="title">
-                        <input name="title" class="input" value="{{ old('title', $profile->title) }}" maxlength="20" placeholder="Dr.">
-                    </x-ui.field>
-
-                    <x-ui.field label="Position" name="position">
-                        <input name="position" class="input" value="{{ old('position', $profile->position) }}"
-                               placeholder="Principal Research Scientist">
-                    </x-ui.field>
-
-                    <x-ui.field label="Department" name="department">
-                        <input name="department" class="input" value="{{ old('department', $profile->department) }}">
-                    </x-ui.field>
-
-                    <x-ui.field label="Research centre" name="research_center">
-                        <input name="research_center" class="input" value="{{ old('research_center', $profile->research_center) }}">
-                    </x-ui.field>
-
-                    <x-ui.field label="Biography" name="bio" wide>
-                        <textarea name="bio" rows="4" class="textarea" maxlength="3000">{{ old('bio', $profile->bio) }}</textarea>
-                    </x-ui.field>
-
-                    <x-ui.field label="Expertise areas" name="expertise_areas" wide
-                                help="Comma separated. These are matched against call themes, so use the words a donor would use.">
-                        <input name="expertise_areas" class="input"
-                               value="{{ old('expertise_areas', collect($profile->expertise_areas ?? [])->implode(', ')) }}"
-                               placeholder="Malaria, Vector control, Epidemiology">
-                    </x-ui.field>
-                </div>
-            </x-ui.card>
-
-            <x-ui.card title="Qualifications">
-                @foreach($quals as $i)
-                    @php $q = $existingQuals[$i] ?? []; @endphp
-                    <div class="form-grid" style="margin-bottom:14px;">
-                        <x-ui.field label="Degree">
-                            <input name="qual_degree[{{ $i }}]" class="input" value="{{ old("qual_degree.$i", $q['degree'] ?? '') }}" placeholder="PhD">
-                        </x-ui.field>
-                        <x-ui.field label="Field">
-                            <input name="qual_field[{{ $i }}]" class="input" value="{{ old("qual_field.$i", $q['field'] ?? '') }}" placeholder="Epidemiology">
-                        </x-ui.field>
-                        <x-ui.field label="Institution">
-                            <input name="qual_institution[{{ $i }}]" class="input" value="{{ old("qual_institution.$i", $q['institution'] ?? '') }}">
-                        </x-ui.field>
-                        <x-ui.field label="Year">
-                            <input name="qual_year[{{ $i }}]" type="number" min="1950" max="2100" class="input"
-                                   value="{{ old("qual_year.$i", $q['year'] ?? '') }}">
-                        </x-ui.field>
-                    </div>
-                @endforeach
-                <p class="help">Leave a row blank to drop it. Qualifications in a call's theme add to the match score.</p>
-            </x-ui.card>
-
-            <x-ui.card title="Publications">
-                @foreach($pubs as $i)
-                    @php $p = $existingPubs[$i] ?? []; @endphp
-                    <div class="form-grid" style="margin-bottom:14px;">
-                        <x-ui.field label="Title" wide>
-                            <input name="pub_title[{{ $i }}]" class="input" value="{{ old("pub_title.$i", $p['title'] ?? '') }}">
-                        </x-ui.field>
-                        <x-ui.field label="Journal">
-                            <input name="pub_journal[{{ $i }}]" class="input" value="{{ old("pub_journal.$i", $p['journal'] ?? '') }}">
-                        </x-ui.field>
-                        <x-ui.field label="Year">
-                            <input name="pub_year[{{ $i }}]" type="number" min="1950" max="2100" class="input"
-                                   value="{{ old("pub_year.$i", $p['year'] ?? '') }}">
-                        </x-ui.field>
-                        <x-ui.field label="DOI">
-                            <input name="pub_doi[{{ $i }}]" class="input mono" value="{{ old("pub_doi.$i", $p['doi'] ?? '') }}">
-                        </x-ui.field>
-                    </div>
-                @endforeach
-            </x-ui.card>
+    <x-card title="About">
+        <div class="grid gap-4 sm:grid-cols-2">
+            <x-field label="Title" name="title">
+                <select id="title" name="title" class="select">
+                    <option value="">None</option>
+                    @foreach(['Dr', 'Prof', 'Mr', 'Ms', 'Mrs'] as $t)
+                        <option value="{{ $t }}" @selected(rtrim((string) old('title', $profile->title), '.') === $t)>{{ $t }}</option>
+                    @endforeach
+                </select>
+            </x-field>
+            <x-field label="Position" name="position">
+                <input id="position" name="position" class="input" value="{{ old('position', $profile->position ?? $user->designation) }}" maxlength="255" list="designations">
+                <datalist id="designations">@foreach(config('gmu.designations') as $d)<option value="{{ $d }}">@endforeach</datalist>
+            </x-field>
+            <x-field label="Department" name="department">
+                <input id="department" name="department" class="input" value="{{ old('department', $profile->department ?? $user->department) }}" maxlength="255">
+            </x-field>
+            <x-field label="Centre" name="research_center">
+                <select id="research_center" name="research_center" class="select">
+                    <option value="">Choose a centre</option>
+                    @foreach(config('gmu.centres') as $centre)
+                        <option value="{{ $centre }}" @selected(old('research_center', $profile->research_center ?? $user->research_center) === $centre)>{{ $centre }}</option>
+                    @endforeach
+                </select>
+            </x-field>
+            <x-field label="Biography" name="bio" class="sm:col-span-2" help="A few lines: your role, what you work on and with whom">
+                <textarea id="bio" name="bio" rows="4" class="textarea" maxlength="3000">{{ old('bio', $profile->bio) }}</textarea>
+            </x-field>
         </div>
+    </x-card>
 
-        <div class="stack">
-            <x-ui.card title="Contact and links">
-                <div class="stack-sm">
-                    <x-ui.field label="Phone" name="phone" help="Used for SMS deadline alerts">
-                        <input name="phone" class="input" value="{{ old('phone', $profile->phone) }}" maxlength="30">
-                    </x-ui.field>
-
-                    <x-ui.field label="ORCID iD" name="orcid_id" help="Format 0000-0002-1825-0097">
-                        <input name="orcid_id" class="input mono" value="{{ old('orcid_id', $profile->orcid_id) }}"
-                               pattern="\d{4}-\d{4}-\d{4}-\d{3}[\dX]">
-                    </x-ui.field>
-
-                    <x-ui.field label="LinkedIn" name="linkedin_url">
-                        <input type="url" name="linkedin_url" class="input" value="{{ old('linkedin_url', $profile->linkedin_url) }}">
-                    </x-ui.field>
-
-                    <x-ui.field label="ResearchGate" name="researchgate_url">
-                        <input type="url" name="researchgate_url" class="input" value="{{ old('researchgate_url', $profile->researchgate_url) }}">
-                    </x-ui.field>
-                </div>
-            </x-ui.card>
-
-            <x-ui.card>
-                <div class="form-actions">
-                    <button class="btn btn-primary">Save profile</button>
-                    <a href="{{ route('researchers.show', $user) }}" class="btn">Cancel</a>
-                </div>
-            </x-ui.card>
+    <x-card title="Expertise and qualifications">
+        <div class="flex flex-col gap-4">
+            <x-field label="Expertise" name="expertise_areas" help="Separate with commas">
+                <input id="expertise_areas" name="expertise_areas" class="input" value="{{ old('expertise_areas', implode(', ', $profile->expertise_areas ?? [])) }}" placeholder="HIV care, implementation science">
+            </x-field>
+            <div x-data="{ rows: @js($quals) }" class="flex flex-col gap-2">
+                <span class="label">Qualifications</span>
+                <template x-for="(row, i) in rows" :key="i">
+                    <div class="grid gap-2 sm:grid-cols-[1fr_1.4fr_1.4fr_90px_32px]">
+                        <input class="input" :name="'qual_degree[' + i + ']'" x-model="row.degree" placeholder="PhD" aria-label="Degree">
+                        <input class="input" :name="'qual_field[' + i + ']'" x-model="row.field" placeholder="Public health" aria-label="Field">
+                        <input class="input" :name="'qual_institution[' + i + ']'" x-model="row.institution" placeholder="Institution" aria-label="Institution">
+                        <input class="input font-mono text-[13px]" type="number" min="1950" max="2100" :name="'qual_year[' + i + ']'" x-model="row.year" placeholder="Year" aria-label="Year">
+                        <x-button variant="ghost" size="icon" icon="x" x-on:click="rows.splice(i, 1)" aria-label="Remove this qualification" />
+                    </div>
+                </template>
+                <x-button variant="ghost" icon="plus" class="self-start" x-on:click="rows.push({ degree: '', field: '', institution: '', year: '' })">Add a qualification</x-button>
+            </div>
         </div>
+    </x-card>
+
+    <x-card title="Publications">
+        <div x-data="{ rows: @js($pubs) }" class="flex flex-col gap-2">
+            <div class="hidden gap-2 text-[12.5px] text-muted-foreground sm:grid sm:grid-cols-[2.2fr_1.4fr_90px_1.2fr_32px]"><span>Title</span><span>Journal</span><span>Year</span><span>DOI</span><span></span></div>
+            <template x-for="(row, i) in rows" :key="i">
+                <div class="grid gap-2 sm:grid-cols-[2.2fr_1.4fr_90px_1.2fr_32px]">
+                    <input class="input" :name="'pub_title[' + i + ']'" x-model="row.title" aria-label="Title">
+                    <input class="input" :name="'pub_journal[' + i + ']'" x-model="row.journal" aria-label="Journal">
+                    <input class="input font-mono text-[13px]" type="number" min="1950" max="2100" :name="'pub_year[' + i + ']'" x-model="row.year" aria-label="Year">
+                    <input class="input font-mono text-[13px]" :name="'pub_doi[' + i + ']'" x-model="row.doi" placeholder="10.0000/…" aria-label="DOI">
+                    <x-button variant="ghost" size="icon" icon="x" x-on:click="rows.splice(i, 1)" aria-label="Remove this publication" />
+                </div>
+            </template>
+            <x-button variant="ghost" icon="plus" class="self-start" x-on:click="rows.push({ title: '', journal: '', year: '', doi: '' })">Add a publication</x-button>
+        </div>
+    </x-card>
+
+    <x-card title="Contact and links">
+        <div class="grid gap-4 sm:grid-cols-2">
+            <x-field label="Phone" name="phone">
+                <input id="phone" name="phone" class="input" value="{{ old('phone', $profile->phone ?? $user->phone) }}" maxlength="30">
+            </x-field>
+            <x-field label="ORCID iD" name="orcid_id" help="In the form 0000-0000-0000-0000">
+                <input id="orcid_id" name="orcid_id" class="input font-mono text-[13px]" value="{{ old('orcid_id', $profile->orcid_id) }}" placeholder="0000-0000-0000-0000" @error('orcid_id') aria-invalid="true" @enderror>
+            </x-field>
+            <x-field label="LinkedIn" name="linkedin_url">
+                <input id="linkedin_url" type="url" name="linkedin_url" class="input" value="{{ old('linkedin_url', $profile->linkedin_url) }}" placeholder="https://">
+            </x-field>
+            <x-field label="ResearchGate" name="researchgate_url">
+                <input id="researchgate_url" type="url" name="researchgate_url" class="input" value="{{ old('researchgate_url', $profile->researchgate_url) }}" placeholder="https://">
+            </x-field>
+        </div>
+    </x-card>
+
+    <div class="flex flex-wrap justify-end gap-2 pt-1">
+        <x-button :href="route('researchers.show', $user)">Cancel</x-button>
+        <x-button type="submit" variant="primary">Save profile</x-button>
     </div>
 </form>
 @endsection
