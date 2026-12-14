@@ -107,7 +107,53 @@ class SeedApplication extends Model
 
     public function isEditableByApplicant(): bool
     {
-        return in_array($this->status, SeedGrant::APPLICANT_EDITABLE, true);
+        return in_array($this->status, SeedGrant::APPLICANT_EDITABLE, true) && ! $this->submissionClosed();
+    }
+
+    /**
+     * The concept note or full proposal can no longer be submitted: its deadline has
+     * passed (the end of that day in Dar es Salaam), or the call stopped taking concept
+     * notes. The draft is kept but locked. A concept note GMU returned for correction
+     * stays open, as Workflow::submitConcept allows. Revision responses are not covered.
+     */
+    public function submissionClosed(): bool
+    {
+        return match ($this->status) {
+            SeedGrant::DRAFT       => $this->screened_at === null && ! $this->call->acceptingConceptNotes(),
+            SeedGrant::SHORTLISTED => ! $this->call->acceptingProposals(),
+            default                => false,
+        };
+    }
+
+    /** The deadline that closed it, once that day is over; null when GMU closed the call before its date. */
+    public function closedDeadline(): ?\Carbon\CarbonInterface
+    {
+        $deadline = $this->status === SeedGrant::SHORTLISTED ? $this->call->proposal_deadline : $this->call->concept_deadline;
+
+        return $deadline && ! $deadline->copy()->endOfDay()->isFuture() ? $deadline : null;
+    }
+
+    /** What closed it, in a line: "The concept note deadline has passed". */
+    public function closedHeadline(): string
+    {
+        if ($this->status === SeedGrant::SHORTLISTED) {
+            return 'The full proposal deadline has passed';
+        }
+
+        return $this->closedDeadline() ? 'The concept note deadline has passed' : 'This call is no longer taking concept notes';
+    }
+
+    /** The full explanation for the applicant: when it closed, that their text is kept, and whom to ask. */
+    public function closedExplanation(): string
+    {
+        $what = $this->status === SeedGrant::SHORTLISTED ? 'full proposal' : 'concept note';
+        $deadline = $this->closedDeadline();
+        $when = $deadline
+            ? 'Submissions closed at the end of ' . $deadline->format('j M Y') . '. '
+            : 'GMU closed the call. ';
+
+        return $when . "Your {$what} is kept as you last saved it, but it can no longer be changed or submitted. "
+            . 'If you think this is a mistake, contact GMU at ' . config('gmu.contact_email') . '.';
     }
 
     /** The study length in months: the one in the grant agreement once issued, otherwise the call's current one. */

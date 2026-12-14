@@ -16,10 +16,11 @@ use Carbon\CarbonInterface;
  */
 class ApplicantView
 {
-    /** The applicant has something to do on it. */
+    /** The applicant has something to do on it (not once its submission deadline has passed). */
     public static function needsYou(SeedApplication $a): bool
     {
-        return $a->isRevising() || in_array($a->status, [S::DRAFT, S::SHORTLISTED, S::AGREEMENT_ISSUED], true);
+        return ! $a->submissionClosed()
+            && ($a->isRevising() || in_array($a->status, [S::DRAFT, S::SHORTLISTED, S::AGREEMENT_ISSUED], true));
     }
 
     /**
@@ -32,6 +33,7 @@ class ApplicantView
         $round = $a->latestRound();
 
         return match (true) {
+            $a->submissionClosed() => null,
             $a->isRevising() => ['Revision due', $round?->response_due_at, 'Respond to the reviewers on ' . $a->reference, 'a revision for the ' . $call->title, 'revise'],
             $a->status === S::DRAFT => ['Concept note due', $call->concept_deadline, 'Submit ' . $a->reference . ' before the end of that day', 'a concept note for the ' . $call->title, 'draft'],
             $a->status === S::SHORTLISTED => ['Full proposal due', $call->proposal_deadline, 'With the mentor letter and your CV', 'a full proposal for the ' . $call->title, 'proposal'],
@@ -59,7 +61,7 @@ class ApplicantView
     {
         return match (true) {
             self::needsYou($a) => 'needs',
-            in_array($a->status, S::CLOSED_STATUSES, true) => 'closed',
+            in_array($a->status, S::CLOSED_STATUSES, true), $a->submissionClosed() => 'closed',
             $a->status === S::AWARDED => 'awarded',
             in_array($a->status, [S::RECOMMENDED, S::WITH_DRCP, S::WITH_DG, S::APPROVED, S::AGREEMENT_ACCEPTED], true) => 'approval',
             default => 'review',
@@ -72,6 +74,7 @@ class ApplicantView
         $round = $a->latestRound();
 
         return match (true) {
+            $a->submissionClosed() => [$a->status === S::SHORTLISTED ? 'Proposal deadline passed' : 'Concept notes closed', $a->closedDeadline(), 'text-danger-ink'],
             $a->isRevising() => ['Response due', $round?->response_due_at, 'text-warn-ink'],
             $a->status === S::DRAFT => ['Concept notes close', $a->call->concept_deadline, 'text-warn-ink'],
             $a->status === S::SHORTLISTED => ['Full proposal due', $a->call->proposal_deadline, 'text-warn-ink'],

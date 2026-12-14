@@ -60,7 +60,7 @@ class ApplicationController extends Controller
         $application->load(['call', 'budgetItems', 'documents', 'rounds.reviews.assignment', 'approvals']);
 
         // A closed application points to a call still open for concept notes, the nearest deadline first.
-        $otherCall = in_array($application->status, SeedGrant::CLOSED_STATUSES, true)
+        $otherCall = in_array($application->status, SeedGrant::CLOSED_STATUSES, true) || $application->submissionClosed()
             ? SeedCall::where('status', 'open')->where('id', '!=', $application->seed_call_id)->get()
                 ->filter->acceptingConceptNotes()->sortBy('concept_deadline')->first()
             : null;
@@ -89,6 +89,9 @@ class ApplicationController extends Controller
 
     public function edit(Request $request, SeedApplication $application)
     {
+        if ($closed = $this->closedForSubmission($request, $application)) {
+            return $closed;
+        }
         $this->authorize('update', $application);
         $application->load(['call', 'budgetItems', 'documents', 'rounds.reviews.assignment', 'pi']);
 
@@ -106,6 +109,9 @@ class ApplicationController extends Controller
 
     public function update(Request $request, SeedApplication $application)
     {
+        if ($closed = $this->closedForSubmission($request, $application)) {
+            return $closed;
+        }
         $this->authorize('update', $application);
         $this->save($request, $application);
 
@@ -114,6 +120,9 @@ class ApplicationController extends Controller
 
     public function submit(Request $request, SeedApplication $application)
     {
+        if ($closed = $this->closedForSubmission($request, $application)) {
+            return $closed;
+        }
         $this->authorize('update', $application);
         $this->save($request, $application);
         $application->refresh();
@@ -134,6 +143,20 @@ class ApplicationController extends Controller
         }
 
         return redirect()->route('seed.applications.show', $application)->with('success', $message);
+    }
+
+    /**
+     * Past the concept note or full proposal deadline the draft is locked: the applicant
+     * lands on their application page with the reason, not on a bare "forbidden".
+     */
+    private function closedForSubmission(Request $request, SeedApplication $application)
+    {
+        if ($request->user()->id !== $application->pi_id || ! $application->submissionClosed()) {
+            return null;
+        }
+
+        return redirect()->route('seed.applications.show', $application)
+            ->with('error', $application->closedHeadline() . ', so it can no longer be changed or submitted.');
     }
 
     private function save(Request $request, SeedApplication $application): void
@@ -218,6 +241,9 @@ class ApplicationController extends Controller
 
     public function storeDocument(Request $request, SeedApplication $application)
     {
+        if ($closed = $this->closedForSubmission($request, $application)) {
+            return $closed;
+        }
         $this->authorize('update', $application);
         abort_unless($application->stage() === 'proposal', 404);
 
@@ -248,6 +274,9 @@ class ApplicationController extends Controller
 
     public function destroyDocument(Request $request, SeedApplication $application, SeedDocument $document)
     {
+        if ($closed = $this->closedForSubmission($request, $application)) {
+            return $closed;
+        }
         $this->authorize('update', $application);
 
         GrantFiles::delete($document->file_path);

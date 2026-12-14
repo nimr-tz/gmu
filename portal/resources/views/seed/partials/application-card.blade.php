@@ -85,7 +85,7 @@
             </div>
         @else
             <div class="-mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>Step {{ $current + 1 }} of 8 · {{ S::TRACK[$current][0] }}{{ $round ? ', round ' . $round->number : '' }} · {{ $bucket === 'closed' ? 'this application has closed' : 'nothing is due from you' }}</span>
+                <span>Step {{ $current + 1 }} of 8 · {{ S::TRACK[$current][0] }}{{ $round ? ', round ' . $round->number : '' }} · {{ $a->submissionClosed() ? 'the deadline has passed, so it can no longer be submitted' : ($bucket === 'closed' ? 'this application has closed' : 'nothing is due from you') }}</span>
                 <a href="{{ route('seed.applications.show', $a) }}" class="inline-flex items-center gap-1 text-[13px] font-medium">Open application <x-icon name="arrow-right" class="size-3.5" /></a>
             </div>
         @endif

@@ -14,7 +14,9 @@
     $tone = ['award' => 'green', 'ok' => 'blue', 'warn' => 'amber', 'danger' => 'rose', 'navy' => 'violet'][$application->statusTone()] ?? 'neutral';
 
     // The next date: what is due, from whom, by when. $mine: the applicant has to meet it.
+    $shut = $application->submissionClosed();
     [$dateTitle, $date, $dateNote, $mine] = match (true) {
+        $shut => [$s === S::SHORTLISTED ? 'Full proposal deadline' : 'Concept notes closed', $application->closedDeadline(), 'Submissions have closed', true],
         $application->isRevising() && (bool) $round?->response_due_at => ['Your response is due', $round->response_due_at, 'Revise and respond to the reviewers', true],
         $s === S::DRAFT && $open($call->concept_deadline)             => ['Concept notes close', $call->concept_deadline, 'Submit before the end of that day', true],
         $s === S::SHORTLISTED && $open($call->proposal_deadline)       => ['Full proposal due', $call->proposal_deadline, 'With the mentor letter and your CV', true],
@@ -25,14 +27,17 @@
     // A date means the end of that day. Late only once that day has passed.
     $daysLeft = $date ? (int) now()->startOfDay()->diffInDays($date->copy()->startOfDay(), false) : null;
     $late = $date && $daysLeft < 0;
-    $dateBadge = ! $date ? null : ($late ? 'Late' : ($daysLeft === 0 ? 'Today' : 'In ' . $daysLeft . ' ' . str('day')->plural($daysLeft)));
+    $dateBadge = ! $date ? null : ($shut ? 'Closed' : ($late ? 'Late' : ($daysLeft === 0 ? 'Today' : 'In ' . $daysLeft . ' ' . str('day')->plural($daysLeft))));
     $dateTone = match (true) {
+        $shut            => 'rose',      // the applicant can no longer submit
         $late && $mine   => 'rose',      // the applicant missed it
         $late            => 'neutral',   // the reviewers are late; not the applicant's to fix
         $mine && $daysLeft < 3 => 'amber', // the applicant's, and close
         default          => 'sky',
     };
-    if ($late) {
+    if ($shut) {
+        $dateNote = 'It can no longer be submitted. Contact GMU if you think this is a mistake.';
+    } elseif ($late) {
         $dateNote = $mine ? 'This date has passed. Send it now, or contact GMU.' : 'The reviewers are late; GMU is following up.';
     }
 @endphp

@@ -178,8 +178,8 @@ class DashboardController extends Controller
 
                 return ['part' => 'seed', 'title' => $a->title, 'meta' => $a->reference . ' · ' . $a->call?->title,
                     'url' => route('seed.applications.show', $a), 'application' => $a, 'proposal' => null,
-                    'next' => $task ? $words[$task[4]] . ($task[1] ? ' by ' . DonorLook::date($task[1]) : '') : null,
-                    'nextUrl' => $task ? route($task[4] === 'agreement' ? 'seed.applications.agreement' : 'seed.applications.edit', $a) : null];
+                    'next' => $task ? $words[$task[4]] . ($task[1] ? ' by ' . DonorLook::date($task[1]) : '') : ($a->submissionClosed() ? 'Deadline passed: see why' : null),
+                    'nextUrl' => $task ? route($task[4] === 'agreement' ? 'seed.applications.agreement' : 'seed.applications.edit', $a) : ($a->submissionClosed() ? route('seed.applications.show', $a) : null)];
             });
         $donor = Proposal::with('fundingCall.donor:id,name,acronym', 'approvals')
             ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved'),

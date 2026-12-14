@@ -465,6 +465,8 @@ class SeedGrantWorkflowTest extends TestCase
 
         // A returned note may come back even after the deadline has passed.
         $this->call->update(['concept_deadline' => now()->subDay()]);
+        $this->assertFalse($application->fresh()->submissionClosed());
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk();
         $this->actingAs($this->pi)->post(route('seed.applications.submit', $application), $this->conceptForm())->assertSessionHasNoErrors();
         $this->assertSame(S::SUBMITTED, $application->fresh()->status);
         $this->assertSame(1, $this->gmu->notifications()->where('title', 'like', 'Corrected concept note%')->count());
@@ -483,6 +485,66 @@ class SeedGrantWorkflowTest extends TestCase
         // 00:30 the next morning in Dar es Salaam (still 30 Nov in UTC): closed.
         $this->travelTo($eat('2026-12-01 00:30'));
         $this->assertFalse($this->call->fresh()->acceptingConceptNotes());
+    }
+
+    public function test_a_draft_locks_once_the_concept_note_deadline_has_passed(): void
+    {
+        $this->call->update(['concept_deadline' => '2026-11-30']);
+        $this->travelTo(Carbon::parse('2026-11-30 22:00', 'Africa/Dar_es_Salaam'));
+        $this->actingAs($this->pi)->post(route('seed.apply'))->assertRedirect();
+        $application = SeedApplication::firstOrFail();
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk();
+        $this->actingAs($this->pi)->put(route('seed.applications.update', $application), ['title' => 'Saved in time'])->assertRedirect(route('seed.applications.edit', $application));
+
+        // The next morning in Dar es Salaam: the form is shut, and every way in says why.
+        $this->travelTo(Carbon::parse('2026-12-01 00:30', 'Africa/Dar_es_Salaam'));
+        $application->refresh();
+        $this->assertTrue($application->submissionClosed());
+
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))
+            ->assertRedirect(route('seed.applications.show', $application))
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'The concept note deadline has passed'));
+        $this->actingAs($this->pi)->put(route('seed.applications.update', $application), ['title' => 'Too late'])
+            ->assertRedirect(route('seed.applications.show', $application));
+        $this->actingAs($this->pi)->post(route('seed.applications.submit', $application), $this->conceptForm())
+            ->assertRedirect(route('seed.applications.show', $application));
+
+        $application->refresh();
+        $this->assertSame('Saved in time', $application->title);
+        $this->assertSame(S::DRAFT, $application->status);
+        $this->assertFalse($this->pi->can('update', $application));
+
+        // Their page says so, with nothing to press, and the dashboard no longer asks them to write.
+        $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()
+            ->assertSee('The concept note deadline has passed')->assertSee('Concept notes closed')->assertSee('end of 30 Nov 2026')
+            ->assertDontSee('Continue writing');
+        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()
+            ->assertDontSee('Continue writing')->assertDontSee('Send it now');
+        $this->actingAs($this->pi)->get(route('seed.mine'))->assertRedirect(route('seed.applications.show', $application));
+    }
+
+    public function test_a_shortlisted_application_locks_once_the_full_proposal_deadline_has_passed(): void
+    {
+        $application = $this->applyAndSubmitConcept();
+        $application->forceFill(['status' => S::SHORTLISTED])->save();
+        $this->call->update(['proposal_deadline' => now()->subDay()]);
+        $application->refresh();
+
+        $this->assertTrue($application->submissionClosed());
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))
+            ->assertRedirect(route('seed.applications.show', $application))
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'The full proposal deadline has passed'));
+        $this->actingAs($this->pi)->post(route('seed.applications.submit', $application), $this->proposalForm())
+            ->assertRedirect(route('seed.applications.show', $application));
+        $this->assertSame(S::SHORTLISTED, $application->fresh()->status);
+
+        $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()
+            ->assertSee('The full proposal deadline has passed')->assertDontSee('Write full proposal');
+
+        // Before the deadline it is open as usual.
+        $this->call->update(['proposal_deadline' => now()->addWeek()]);
+        $this->assertFalse($application->fresh()->submissionClosed());
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk();
     }
 
     public function test_a_review_is_overdue_only_after_its_due_date_has_ended(): void

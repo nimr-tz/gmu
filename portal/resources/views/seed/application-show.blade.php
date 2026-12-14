@@ -42,6 +42,14 @@
         default => $round?->decision_note,
     };
 
+    // Past the concept note or full proposal deadline: locked, said plainly (the status stays as it is).
+    $lateClosed = $application->submissionClosed();
+    if ($lateClosed) {
+        [$card, $headline, $lead] = ['closed', $application->closedHeadline(), 'It can no longer be changed or submitted.'];
+        $closedText = $application->closedExplanation();
+        $closed = true;
+    }
+
     // The status pill on the band: white, with the status colour.
     $pill = ['award' => ['text-award-ink', 'bg-award'], 'ok' => ['text-blue-700', 'bg-primary'], 'warn' => ['text-warn-ink', 'bg-warn'], 'danger' => ['text-danger-ink', 'bg-danger'], 'navy' => ['text-review-ink', 'bg-review']][$application->statusTone()] ?? ['text-gray-700', 'bg-gray-400'];
     // The "info" card's head, by the status colour.
@@ -76,6 +84,7 @@
     $next = match (true) {
         $application->isRevising() && (bool) $round?->response_due_at => ['Your response due', $round->response_due_at],
         $card === 'review' && (bool) $round?->due_at => ['Reviews due', $round->due_at],
+        $lateClosed && (bool) $application->closedDeadline() => [$s === S::SHORTLISTED ? 'Full proposal deadline' : 'Concept note deadline', $application->closedDeadline()],
         $s === S::SHORTLISTED && (bool) $call->proposal_deadline => ['Full proposal due', $call->proposal_deadline],
         default => null,
     };

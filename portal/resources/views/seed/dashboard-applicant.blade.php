@@ -175,8 +175,8 @@
         ];
         $byBucket = $applications->groupBy(fn ($a) => V::bucket($a))->map->count();
 
-        // Money: approved first, else requested; closed applications left out.
-        $live = $applications->reject(fn ($a) => in_array($a->status, S::CLOSED_STATUSES, true));
+        // Money: approved first, else requested; closed applications (and those past their deadline) left out.
+        $live = $applications->reject(fn ($a) => in_array($a->status, S::CLOSED_STATUSES, true) || $a->submissionClosed());
         $approved = $live->whereIn('status', S::APPROVED_STATUSES);
         $open = $live->whereNotIn('status', S::APPROVED_STATUSES);
         $money = $live->map(fn ($a) => ['a' => $a, 'amount' => $a->approved_amount ?: $a->requestedAmount()])->filter(fn ($r) => $r['amount'] > 0)->sortByDesc('amount')->values();
@@ -188,7 +188,7 @@
             $round = $a->latestRound();
             if ($a->isRevising() && $round?->response_due_at) {
                 $dates->push([$round->response_due_at, 'Your revision is due', $a->call, '', 'mine']);
-            } elseif ($a->status === S::SHORTLISTED && $a->call->proposal_deadline) {
+            } elseif ($a->status === S::SHORTLISTED && $a->call->proposal_deadline && ! $a->submissionClosed()) {
                 $dates->push([$a->call->proposal_deadline, 'Your full proposal is due', $a->call, '', 'mine']);
             } elseif (in_array($a->status, [S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW], true) && $round?->due_at) {
                 $dates->push([$round->due_at, 'Reviews due', $a->call, '', 'theirs']);
