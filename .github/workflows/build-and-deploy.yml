@@ -126,7 +126,8 @@ jobs:
           if [[ -n "$SMTP_USERNAME" && -n "$SMTP_PASSWORD" && -n "$SMTP_TO" ]]; then
             echo 'configured=true' >> "$GITHUB_OUTPUT"
           else
-            echo '::warning::Configure SMTP_USERNAME, SMTP_PASSWORD and GMU_SMTP_TO to enable Gmail notifications.'
+            echo '::error::Configure SMTP_USERNAME, SMTP_PASSWORD and GMU_SMTP_TO to enable Gmail notifications.'
+            exit 1
           fi
       - name: Send release results via Gmail
         if: steps.smtp.outputs.configured == 'true'
@@ -139,7 +140,7 @@ jobs:
           password: ${{ secrets.SMTP_PASSWORD }}
           from: ${{ secrets.SMTP_USERNAME }}
           to: ${{ secrets.GMU_SMTP_TO }}
-          subject: GMU release ${{ github.run_number }} - image ${{ needs.publish.result }}, GitOps ${{ needs.promote.result }}
+          subject: GMU release ${{ github.run_number }} - validation ${{ needs.validate.result }}, image ${{ needs.publish.result }}, GitOps ${{ needs.promote.result }}
           body: |
             Validation: ${{ needs.validate.result }}
             Image publish: ${{ needs.publish.result }}
