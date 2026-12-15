@@ -11,7 +11,8 @@ use Illuminate\Support\Str;
 class RolesAndAdminSeeder extends Seeder
 {
     /**
-     * Seed the GMU roles and the first Coordinator account.
+     * Seed the GMU roles and the first account: the System administrator, who
+     * adds people and gives out every role, the Coordinator's included.
      *
      * Audit finding H4: this used to hardcode the administrator password, so
      * every copy of the source carried a working credential for every install.
@@ -21,6 +22,7 @@ class RolesAndAdminSeeder extends Seeder
     public function run(): void
     {
         $roles = [
+            ['name' => Role::ADMIN,          'display_name' => 'System administrator',      'description' => 'Adds people and gives out every role; no part in calls, reviews or decisions'],
             ['name' => 'coordinator',        'display_name' => 'GMU Coordinator',           'description' => 'Full system access; oversees all grant activities'],
             ['name' => 'planning_officer',   'display_name' => 'Planning Officer',           'description' => 'Posts and manages funding calls and opportunities'],
             ['name' => 'finance_officer',    'display_name' => 'Finance Officer',            'description' => 'Reviews budgets and tracks financial expenditures'],
@@ -36,7 +38,7 @@ class RolesAndAdminSeeder extends Seeder
             Role::firstOrCreate(['name' => $role['name']], $role);
         }
 
-        $email = env('GMU_ADMIN_EMAIL', 'admin@nimr.or.tz');
+        $email = config('gmu.admin_email');
 
         if (User::withTrashed()->where('email', $email)->exists()) {
             $this->command?->info("Administrator {$email} already exists — password left untouched.");
@@ -55,14 +57,14 @@ class RolesAndAdminSeeder extends Seeder
             'name'                 => 'GMU Administrator',
             'email'                => $email,
             'password'             => Hash::make($password),
-            'role_id'              => Role::where('name', 'coordinator')->value('id'),
+            'role_id'              => Role::where('name', Role::ADMIN)->value('id'),
             'department'           => 'Grants Management Unit',
             'is_active'            => true,
             'must_change_password' => true,
         ]);
 
         $this->command?->newLine();
-        $this->command?->info("GMU Coordinator account created: {$email}");
+        $this->command?->info("System administrator account created: {$email}");
 
         if ($generated) {
             $this->command?->warn("Generated password: {$password}");

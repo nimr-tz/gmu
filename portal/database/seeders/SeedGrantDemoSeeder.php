@@ -48,7 +48,9 @@ class SeedGrantDemoSeeder extends Seeder
             return;
         }
 
-        $this->gmu  = User::whereHas('role', fn ($q) => $q->where('name', 'coordinator'))->firstOrFail();
+        // The setup's first account is the System administrator, not GMU: the demo brings its own Coordinator if none exists.
+        $this->gmu  = User::whereHas('role', fn ($q) => $q->where('name', 'coordinator'))->first()
+            ?? $this->person('GMU Coordinator', 'coordinator', 'coordinator', 'Grants Management Unit', 10);
         $this->drcp = User::whereHas('role', fn ($q) => $q->where('name', 'drcp'))->first();
         $this->dg   = User::whereHas('role', fn ($q) => $q->where('name', 'dg'))->first();
         $this->reviewers = [

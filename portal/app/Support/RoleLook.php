@@ -50,7 +50,8 @@ class RoleLook
     public static function abilities(?string $role): array
     {
         return match ($role) {
-            'coordinator'        => ['Runs every call: screening, reviewers, decisions and agreements', 'GMU sign-off on recommended proposals', 'Adds people and sets their roles', 'Reads the audit register'],
+            'admin'              => ['Adds people and gives out every role, the Coordinator\'s included', 'Reads the audit register', 'Takes no part in calls, reviews or decisions'],
+            'coordinator'        => ['Runs every call: screening, reviewers, decisions and agreements', 'GMU sign-off on recommended proposals', 'Adds people and sets their roles, except System administrator', 'Reads the audit register'],
             'planning_officer'   => ['Runs every call: screening, reviewers, decisions and agreements', 'GMU sign-off on recommended proposals'],
             'drcp'               => ['Clears recommended proposals for the Director General'],
             'dg'                 => ['Final approval of recommended proposals, with or without conditions'],

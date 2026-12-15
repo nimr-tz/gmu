@@ -64,9 +64,7 @@ class AppServiceProvider extends ServiceProvider
             $user->hasAnyRole(['coordinator', 'planning_officer'])
         );
 
-        Gate::define('admin-panel', fn ($user) =>
-            $user->hasRole('coordinator')
-        );
+        Gate::define('admin-panel', fn ($user) => $user->managesPeople());
 
         Gate::define('review-proposals', fn ($user) =>
             $user->hasAnyRole(['coordinator', 'research_scientist', 'legal_officer', 'finance_officer'])

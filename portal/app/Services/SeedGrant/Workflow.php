@@ -273,6 +273,9 @@ class Workflow
         if ($user->hasAnyRole(['drcp', 'dg'])) {
             return 'the DRCP and the Director General approve the results, so they do not review.';
         }
+        if ($user->isSystemAdmin()) {
+            return 'a System administrator account takes no part in calls.';
+        }
         if (SeedApplication::where('seed_call_id', $application->seed_call_id)->where('pi_id', $user->id)->exists()) {
             return 'they have their own application in this call.';
         }
@@ -284,7 +287,7 @@ class Workflow
     public function excludedReviewerIds(SeedApplication $application)
     {
         return SeedApplication::where('seed_call_id', $application->seed_call_id)->pluck('pi_id')
-            ->merge(User::whereHas('role', fn ($q) => $q->whereIn('name', ['drcp', 'dg']))->pluck('id'))
+            ->merge(User::whereHas('role', fn ($q) => $q->whereIn('name', ['drcp', 'dg', \App\Models\Role::ADMIN]))->pluck('id'))
             ->unique()->values();
     }
 
@@ -587,6 +590,9 @@ class Workflow
     {
         $years = ($call ?? SeedCall::current())?->form()->serviceYears();
         $problems = [];
+        if ($pi->isSystemAdmin()) {
+            return ['A System administrator account cannot apply. Ask for the Staff role to apply.'];
+        }
         if (! $pi->employment_type) {
             $problems[] = 'Your employment type is not recorded.';
         }
@@ -749,7 +755,7 @@ class Workflow
     {
         $years = $call->form()->serviceYears();
         $staff = User::where('is_active', true)
-            ->whereDoesntHave('role', fn ($q) => $q->whereIn('name', ['coordinator', 'planning_officer', 'drcp', 'dg']))
+            ->whereDoesntHave('role', fn ($q) => $q->whereIn('name', ['coordinator', 'planning_officer', 'drcp', 'dg', \App\Models\Role::ADMIN]))
             ->get()
             ->filter(fn (User $user) => $years === null || ! $user->first_appointment_date || $user->withinServiceLimit($years))
             ->values();

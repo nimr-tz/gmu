@@ -130,14 +130,22 @@ has never been restored is not yet a backup.
 
 ## 4. Accounts
 
-Self-registration is disabled. Accounts are created by the Coordinator at
-`/admin/users`. The seeder's default administrator password was rotated on
-22 August 2026; new passwords were handed over out of band and should be
-changed at first login.
+Self-registration is disabled. The seeder creates one account, the **System
+administrator** (`GMU_ADMIN_EMAIL`, default `admin@nimr.or.tz`). It is in
+charge of accounts: at `/admin/users` it adds people and gives out every role,
+the Coordinator's included, and it takes no part in calls, reviews or
+decisions. After deployment, sign in as the System administrator and make the
+GMU Coordinator. The Coordinator can then add people and give GMU's roles too,
+but never the System administrator's. The portal refuses to remove or switch
+off the last active System administrator; to hand over, make the new one
+first. Installs made before 15 Dec 2026 created that account as a Coordinator;
+a migration moves it to System administrator.
 
-The seeder reads `GMU_ADMIN_PASSWORD`, or generates one and prints it once.
-Any account whose password was set by the Coordinator is held at the profile
-page until the user chooses their own (audit finding H4, closed).
+The seeder's default administrator password was rotated on 22 August 2026;
+new passwords were handed over out of band and should be changed at first
+login. The seeder reads `GMU_ADMIN_PASSWORD`, or generates one and prints it
+once. Any account whose password was set by an administrator is held at the
+profile page until the user chooses their own (audit finding H4, closed).
 
 ---
 

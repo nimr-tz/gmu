@@ -26,6 +26,10 @@ final class DonorNav
     /** @return array<string, array<int, array{0:string,1:string,2:string,3:string,4:?int}>> */
     public static function groups(User $user): array
     {
+        if ($user->isSystemAdmin()) {
+            return []; // no part in grants
+        }
+
         $role = $user->role?->name;
         $gmu = in_array($role, ['coordinator', 'planning_officer'], true);
         $staff = in_array($role, User::RESEARCH_ROLES, true);

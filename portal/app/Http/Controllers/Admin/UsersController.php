@@ -12,6 +12,29 @@ use Illuminate\Support\Str;
 
 class UsersController extends Controller
 {
+    /**
+     * The roles this person may give: every role for the System administrator, every
+     * role but that one for the Coordinator.
+     */
+    private function assignableRoles(User $by)
+    {
+        return Role::orderBy('display_name')->get()
+            ->reject(fn (Role $role) => $role->name === Role::ADMIN && ! $by->isSystemAdmin())
+            ->values();
+    }
+
+    /** The role_id rule: a role that exists and that this person may give. */
+    private function roleRule(User $by): array
+    {
+        return ['nullable', \Illuminate\Validation\Rule::in($this->assignableRoles($by)->pluck('id')->all())];
+    }
+
+    /** True when $user is the only active System administrator left. */
+    private function isLastAdmin(User $user): bool
+    {
+        return $user->isSystemAdmin() && $user->is_active
+            && User::where('is_active', true)->whereHas('role', fn ($q) => $q->where('name', Role::ADMIN))->count() === 1;
+    }
 
     public function index(Request $request)
     {
@@ -60,7 +83,7 @@ class UsersController extends Controller
     {
         $this->authorize('create', User::class);
 
-        $roles = Role::orderBy('display_name')->get();
+        $roles = $this->assignableRoles(auth()->user());
         $sso   = app(NreimsOAuth::class)->enabled();
 
         return view('admin.users.create', compact('roles', 'sso'));
@@ -79,7 +102,7 @@ class UsersController extends Controller
             'name'            => 'required|string|max:255',
             'email'           => 'required|email|unique:users,email',
             'password'        => [$sso ? 'nullable' : 'required', 'string', \Illuminate\Validation\Rules\Password::defaults(), 'confirmed'],
-            'role_id'         => 'nullable|exists:roles,id',
+            'role_id'         => $this->roleRule($request->user()),
             'phone'           => 'nullable|string|max:20',
             'department'      => 'nullable|string|max:255',
             'research_center' => 'nullable|string|max:255',
@@ -121,7 +144,7 @@ class UsersController extends Controller
     {
         $this->authorize('update', $user);
 
-        $roles = Role::orderBy('display_name')->get();
+        $roles = $this->assignableRoles(auth()->user());
         return view('admin.users.edit', compact('user', 'roles'));
     }
 
@@ -132,7 +155,7 @@ class UsersController extends Controller
         $data = $request->validate([
             'name'            => 'required|string|max:255',
             'email'           => 'required|email|unique:users,email,' . $user->id,
-            'role_id'         => 'nullable|exists:roles,id',
+            'role_id'         => $this->roleRule($request->user()),
             'phone'           => 'nullable|string|max:20',
             'department'      => 'nullable|string|max:255',
             'research_center' => 'nullable|string|max:255',
@@ -149,6 +172,11 @@ class UsersController extends Controller
 
         $data['is_active'] = $request->boolean('is_active');
 
+        // Someone must always be able to give out roles.
+        if ($this->isLastAdmin($user) && (! $data['is_active'] || (int) ($data['role_id'] ?? 0) !== $user->role_id)) {
+            return back()->withInput()->with('error', $user->name . ' is the only active System administrator. Make someone else System administrator first, then change this account.');
+        }
+
         $user->update($data);
 
         return redirect()->route('admin.users.show', $user)
@@ -161,6 +189,9 @@ class UsersController extends Controller
 
         if ($user->id === auth()->id()) {
             return back()->with('error', 'You cannot delete your own account.');
+        }
+        if ($this->isLastAdmin($user)) {
+            return back()->with('error', $user->name . ' is the only active System administrator. Make someone else System administrator first.');
         }
 
         $user->update(['is_active' => false]);

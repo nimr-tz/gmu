@@ -131,6 +131,12 @@ class User extends Authenticatable
     }
 
     public function isCoordinator(): bool { return $this->hasRole('coordinator'); }
+
+    /** The System administrator: in charge of accounts and roles, with no part in grant work. */
+    public function isSystemAdmin(): bool { return $this->hasRole(Role::ADMIN); }
+
+    /** Opens People and roles and the audit register: the System administrator, and the Coordinator for GMU's own people. */
+    public function managesPeople(): bool { return $this->hasAnyRole([Role::ADMIN, 'coordinator']); }
     public function isPI(): bool { return $this->hasRole('pi'); }
     public function isFinanceOfficer(): bool { return $this->hasRole('finance_officer'); }
     public function isLegalOfficer(): bool { return $this->hasRole('legal_officer'); }

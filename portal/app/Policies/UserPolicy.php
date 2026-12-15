@@ -17,30 +17,34 @@ class UserPolicy
 {
     use ChecksGmuRoles;
 
-    /** The admin user list. */
+    /**
+     * People and roles. The System administrator is in charge of every account; the
+     * Coordinator manages GMU's own people but never a System administrator's account
+     * nor that role (role assignment is checked in UsersController).
+     */
     public function viewAny(User $user): bool
     {
-        return $this->isCoordinator($user);
+        return $user->managesPeople();
     }
 
     public function view(User $user, User $subject): bool
     {
-        return $this->isCoordinator($user) || $user->id === $subject->id;
+        return $user->managesPeople() || $user->id === $subject->id;
     }
 
     public function create(User $user): bool
     {
-        return $this->isCoordinator($user);
+        return $user->managesPeople();
     }
 
     public function update(User $user, User $subject): bool
     {
-        return $this->isCoordinator($user);
+        return $user->isSystemAdmin() || ($this->isCoordinator($user) && ! $subject->isSystemAdmin());
     }
 
     public function delete(User $user, User $subject): bool
     {
-        return $this->isCoordinator($user) && $user->id !== $subject->id;
+        return $this->update($user, $subject) && $user->id !== $subject->id;
     }
 
     /** The researcher directory. */

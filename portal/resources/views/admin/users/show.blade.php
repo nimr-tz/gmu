@@ -29,7 +29,9 @@
         </div>
         <div class="flex flex-wrap gap-2">
             @if(config('gmu.external_grants'))<a href="{{ route('researchers.show', $user) }}" class="inline-flex h-9 items-center rounded-lg border border-gray-700 px-3.5 text-[13px] font-medium text-white hover:bg-gray-800">Researcher profile</a>@endif
+            @can('update', $user)
             <a href="{{ route('admin.users.edit', $user) }}" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3.5 text-[13px] font-semibold text-foreground hover:bg-gray-100"><x-icon name="pencil" class="size-3.5" />Edit account</a>
+            @endcan
         </div>
     </div>
 </div>

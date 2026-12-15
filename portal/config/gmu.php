@@ -26,6 +26,9 @@ return [
     |
     */
 
+    // The System administrator account the setup creates (RolesAndAdminSeeder).
+    'admin_email' => env('GMU_ADMIN_EMAIL', 'admin@nimr.or.tz'),
+
     // Where people write to GMU, shown on the "Something went wrong" page.
     'contact_email' => env('GMU_CONTACT_EMAIL', 'grantsunit@nimr.or.tz'),
 

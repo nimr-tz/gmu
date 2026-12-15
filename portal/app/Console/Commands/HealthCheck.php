@@ -149,11 +149,19 @@ class HealthCheck extends Command
             return;
         }
 
+        $admins = User::whereHas('role', fn($q) => $q->where('name', \App\Models\Role::ADMIN))
+            ->where('is_active', true)->count();
+
+        if ($admins === 0) {
+            $this->problems[] = 'No active System administrator account — nobody is in charge of accounts and roles.';
+        }
+        $this->check('Active system administrators', (string) $admins, $admins > 0);
+
         $coordinators = User::whereHas('role', fn($q) => $q->where('name', 'coordinator'))
             ->where('is_active', true)->count();
 
         if ($coordinators === 0) {
-            $this->problems[] = 'No active Coordinator account — nobody can administer the system.';
+            $this->warnings[] = 'No active Coordinator yet — the System administrator should give someone that role.';
         }
         $this->check('Active coordinators', (string) $coordinators, $coordinators > 0);
 

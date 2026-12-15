@@ -95,7 +95,7 @@
                                     Local password<div class="text-xs text-muted-foreground">Last in {{ $user->last_login_at->diffForHumans() }}</div>
                                 @endif
                             </td>
-                            <td class="border-b border-gray-100 py-3 pl-3 pr-[18px] text-right"><a href="{{ route('admin.users.edit', $user) }}" aria-label="Edit {{ $user->name }}" class="inline-flex h-[30px] items-center rounded-[7px] border border-input bg-card px-[11px] text-[12.5px] font-medium hover:bg-gray-100">Edit</a></td>
+                            <td class="border-b border-gray-100 py-3 pl-3 pr-[18px] text-right">@can('update', $user)<a href="{{ route('admin.users.edit', $user) }}" aria-label="Edit {{ $user->name }}" class="inline-flex h-[30px] items-center rounded-[7px] border border-input bg-card px-[11px] text-[12.5px] font-medium hover:bg-gray-100">Edit</a>@endcan</td>
                         </tr>
                     @empty
                         <tr><td colspan="6" class="px-5 py-11 text-center"><p class="text-[14.5px] font-semibold">No accounts match</p><p class="mt-1 text-[13px] text-muted-foreground">Try another filter or search.</p></td></tr>

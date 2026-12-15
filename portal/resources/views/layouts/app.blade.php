@@ -35,7 +35,8 @@
     // their own marked groups (App\Support\DonorNav), then resources and insight.
     $seedGroups = \App\Support\SeedNav::groups($user);
     $staffHome = $external && in_array($user->role?->name, \App\Models\User::RESEARCH_ROLES, true);
-    $panel = ['Home' => [$external ? 'bg-gray-400' : null, [[$staffHome ? 'My grants' : 'Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]]]];
+    // The System administrator has no grant pages: People and roles is their home.
+    $panel = $user->isSystemAdmin() ? [] : ['Home' => [$external ? 'bg-gray-400' : null, [[$staffHome ? 'My grants' : 'Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]]]];
     foreach ($seedGroups as $heading => $items) {
         if ($external && $heading === 'Account') {
             continue; // the account menu at the foot holds notifications and the profile
@@ -51,7 +52,7 @@
             $panel[$heading] = [\App\Support\DonorNav::MARKS[$heading], array_map(fn ($i) => [...$i, false], $items)];
         }
     }
-    if ($user->isCoordinator()) {
+    if ($user->managesPeople()) {
         $panel['Administration'] = [$external ? 'bg-gray-400' : null, [
             ['People and roles', route('admin.users.index'), 'users', 'admin.users.*', null, false],
             ['Audit register', route('admin.activity-log.index'), 'history', 'admin.activity-log.*', null, false],

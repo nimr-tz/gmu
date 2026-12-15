@@ -36,6 +36,11 @@ class DashboardController extends Controller
     {
         $user = auth()->user();
 
+        // The System administrator has no grant pages: People and roles is their home.
+        if ($user->isSystemAdmin()) {
+            return redirect()->route('admin.users.index');
+        }
+
         if (! config('gmu.external_grants')) {
             return app(SeedGrant\DashboardController::class)->render($user);
         }

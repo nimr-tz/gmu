@@ -180,6 +180,7 @@ class AmendmentsAndRetentionTest extends TestCase
 
     public function test_the_health_check_reports_a_misconfigured_mailer(): void
     {
+        $this->user(\App\Models\Role::ADMIN);
         $this->user('coordinator');
         config(['mail.default' => 'log']);
 
@@ -195,10 +196,11 @@ class AmendmentsAndRetentionTest extends TestCase
 
     public function test_the_health_check_fails_when_nobody_can_administer_the_system(): void
     {
-        // No coordinator at all is not a warning — it means the system cannot
-        // be administered.
+        // No System administrator at all is not a warning — it means nobody can
+        // give out roles.
+        $this->user('coordinator');
         $this->artisan('gmu:health')
-            ->expectsOutputToContain('No active Coordinator account')
+            ->expectsOutputToContain('No active System administrator account')
             ->assertFailed();
     }
 }

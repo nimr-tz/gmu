@@ -17,6 +17,14 @@ final class SeedNav
 {
     public static function groups(User $user): array
     {
+        // The System administrator takes no part in grants: only their account.
+        if ($user->isSystemAdmin()) {
+            return ['Account' => [
+                ['Notifications', route('notifications.index'), 'bell', 'notifications.*', $user->unreadNotificationsCount() ?: null, false],
+                ['Profile', route('profile.edit'), 'user', 'profile.*', null, false],
+            ]];
+        }
+
         // Counts run across every call: GMU, the approvers and applicants may have work in several.
         if ($user->can('manage-seed-grants')) {
             $needs = SeedApplication::whereIn('status', [SeedGrant::SUBMITTED, SeedGrant::SCREENED, SeedGrant::PROPOSAL_SUBMITTED, SeedGrant::APPROVED, SeedGrant::AGREEMENT_ACCEPTED])->count();

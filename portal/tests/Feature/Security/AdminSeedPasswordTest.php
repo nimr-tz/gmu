@@ -40,7 +40,7 @@ class AdminSeedPasswordTest extends TestCase
 
         $this->seed(RolesAndAdminSeeder::class);
 
-        $admin = User::whereHas('role', fn ($q) => $q->where('name', 'coordinator'))->firstOrFail();
+        $admin = User::whereHas('role', fn ($q) => $q->where('name', 'admin'))->firstOrFail();
         $this->assertFalse(Hash::check('', $admin->password));
         $this->assertTrue($admin->must_change_password);
     }
@@ -51,7 +51,7 @@ class AdminSeedPasswordTest extends TestCase
 
         $this->seed(RolesAndAdminSeeder::class);
 
-        $admin = User::whereHas('role', fn ($q) => $q->where('name', 'coordinator'))->firstOrFail();
+        $admin = User::whereHas('role', fn ($q) => $q->where('name', 'admin'))->firstOrFail();
         $this->assertTrue(Hash::check('a-long-local-test-value', $admin->password));
     }
 }

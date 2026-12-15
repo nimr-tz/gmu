@@ -105,7 +105,7 @@ Route::middleware(['auth'])->group(function () {
         Route::put('reviews/{assignment}',         [SeedGrant\ReviewsController::class, 'save'])->name('reviews.save');
     });
 
-    Route::middleware(['role:coordinator'])->prefix('admin')->name('admin.')->group(function () {
+    Route::middleware(['role:admin,coordinator'])->prefix('admin')->name('admin.')->group(function () {
         Route::resource('users', UsersController::class);
         Route::get('activity-log',       [ActivityLogController::class, 'index'])->name('activity-log.index');
         Route::get('activity-log/{log}', [ActivityLogController::class, 'show'])->name('activity-log.show');
