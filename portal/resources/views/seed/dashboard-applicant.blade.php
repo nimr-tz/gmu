@@ -222,12 +222,20 @@
         {{-- Three figures --}}
         <div class="grid gap-4 lg:grid-cols-3">
             @if($task)
-                @php $late = $task[1] && V::daysTo($task[1]) < 0; @endphp
+                @php
+                    $late = $task[1] && V::daysTo($task[1]) < 0;
+                    // The moment it is due: a concept note's call says (a late window included); other dates mean the end of that day.
+                    $dueAt = $task[4] === 'draft' ? $firstNeed->call->conceptClosesAt() : $task[1]?->copy()->endOfDay();
+                @endphp
                 <a href="{{ route($task[4] === 'agreement' ? 'seed.applications.agreement' : 'seed.applications.edit', $firstNeed) }}"
                    class="flex flex-col gap-3 rounded-[14px] p-5 shadow-lift {{ $late ? 'bg-danger text-white' : 'bg-warn text-amber-950' }}">
                     <div class="flex items-center justify-between gap-3">
                         <span class="text-[13.5px] font-semibold">Needs you</span>
-                        @if($task[1])<span class="inline-flex h-[22px] items-center rounded-md px-2 text-xs font-semibold {{ $late ? 'bg-white/20' : 'bg-amber-950/10' }}">{{ V::when($task[1]) }}</span>@endif
+                        @if(! $late && $dueAt?->isFuture())
+                            <x-countdown :to="$dueAt" class="inline-flex h-[22px] items-center rounded-md bg-amber-950/10 px-2 text-xs font-semibold" />
+                        @elseif($task[1])
+                            <span class="inline-flex h-[22px] items-center rounded-md px-2 text-xs font-semibold {{ $late ? 'bg-white/20' : 'bg-amber-950/10' }}">{{ V::when($task[1]) }}</span>
+                        @endif
                     </div>
                     <span class="text-[28px] font-semibold tracking-[-0.02em]">{{ $task[0] }}{{ $task[1] ? ' ' . $task[1]->format('j M') : '' }}</span>
                     <span class="text-[13px] {{ $late ? 'text-white/90' : 'text-amber-900' }}">{{ $late ? 'This date has passed. Send it now, or contact GMU.' : $task[2] }}</span>

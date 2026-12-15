@@ -68,7 +68,7 @@
                 <dt class="flex justify-between gap-2 text-[12.5px] text-white/80"><span>Concept notes close</span>@if($left !== null && ! $open)<span class="font-semibold text-white">{{ $inDays($left) }}</span>@endif</dt>
                 <dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em] tabular-nums">{{ $call->concept_deadline?->format('j M Y') ?? 'To be announced' }}</dd>
                 @if($open && $call->conceptClosesAt())
-                    <dd class="mt-1 text-[12.5px] text-white/80"><x-countdown :to="$call->conceptClosesAt()" class="font-medium text-white" /> left</dd>
+                    <dd class="mt-1 text-[12.5px] text-white/80"><x-countdown :to="$call->conceptClosesAt()" class="font-medium text-white" /></dd>
                 @endif
             </div>
             <div class="rounded-[14px] border border-border bg-card px-[18px] py-4 shadow-lift"><dt class="text-[12.5px] text-muted-foreground">Concept note length</dt><dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em]">≤ {{ SeedGrant::CONCEPT_MAX_PAGES }} pages</dd></div>

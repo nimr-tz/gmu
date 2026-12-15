@@ -477,12 +477,17 @@ class SeedGrantWorkflowTest extends TestCase
         $this->call->update(['concept_deadline' => '2026-11-30']);
         $this->travelTo(Carbon::parse('2026-11-28 21:00', 'Africa/Dar_es_Salaam'));
 
-        // Two days, three hours to the end of 30 Nov in Dar es Salaam (less the last second).
+        // Two days, three hours to the end of 30 Nov in Dar es Salaam (less the last second), as a timer.
         foreach ([route('seed.calls.show', $this->call), route('seed.calls.index')] as $page) {
-            $this->actingAs($this->pi)->get($page)->assertOk()->assertSee('2d 02h 59m 59s');
-            $this->actingAs($this->gmu)->get($page)->assertOk()->assertSee('2d 02h 59m 59s');
+            $this->actingAs($this->pi)->get($page)->assertOk()->assertSee('02:02:59:59');
+            $this->actingAs($this->gmu)->get($page)->assertOk()->assertSee('02:02:59:59');
         }
-        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()->assertSee('2d 02h 59m 59s');
+        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()->assertSee('02:02:59:59');
+
+        // With a draft, "Needs you" counts down too; inside the last day the days drop off.
+        $this->actingAs($this->pi)->post(route('seed.apply'))->assertRedirect();
+        $this->travelTo(Carbon::parse('2026-11-30 13:00', 'Africa/Dar_es_Salaam'));
+        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()->assertSee('Needs you')->assertSee('10:59:59');
 
         // Once it has closed, no countdown is shown.
         $this->travelTo(Carbon::parse('2026-12-01 08:00', 'Africa/Dar_es_Salaam'));
