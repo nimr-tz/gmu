@@ -19,12 +19,26 @@ class GmuNext
     {
         $step = match ($a->status) {
             S::SUBMITTED          => ['Screen', ''],
-            S::SCREENED, S::PROPOSAL_SUBMITTED => [$a->activeAssignments()->count() < Workflow::MIN_REVIEWERS ? 'Assign reviewers' : 'Send to reviewers', ''],
+            S::SCREENED           => ['Pick reviewers', ''],
+            S::PROPOSAL_SUBMITTED => [$a->activeAssignments()->count() < Workflow::MIN_REVIEWERS ? 'Assign reviewers' : 'Send to reviewers', ''],
             S::APPROVED           => ['Issue agreement', 'ok'],
             S::AGREEMENT_ACCEPTED => ['Upload signed copy', 'ok'],
             S::RECOMMENDED        => ['Sign off in ranking', 'ok', true],
             default               => null,
         };
+
+        // Concept notes: Reviewer A and B, each on their own 72 hours (no round due date).
+        if ($a->status === S::CONCEPT_REVIEW && ($round = $a->openRound('concept'))) {
+            $slots = $a->stageAssignments('concept')->filter->isActive();
+            $waiting = $slots->reject(fn ($as) => $as->submittedIn($round));
+
+            return match (true) {
+                $slots->count() < count(Workflow::SLOTS) => ['Pick a reviewer', 'danger', false],
+                $waiting->isEmpty()                      => ['Decide', 'warn', false],
+                $waiting->contains->isLate()             => ['Review time is up', 'danger', false],
+                default                                  => null,
+            };
+        }
 
         if ($round = $a->openRound()) {
             if ($workflow->roundComplete($round)) {

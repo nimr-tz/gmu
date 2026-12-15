@@ -149,8 +149,8 @@
                         @if($latest->note)<blockquote class="rounded-lg bg-muted px-3 py-2 text-gray-700">{{ $latest->note }}</blockquote>@endif
                         @if($application->status === S::SCREENED)
                             <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn-line bg-warn-soft px-3 py-2.5">
-                                <span class="text-warn-ink">Next: GMU assigns at least {{ W::MIN_REVIEWERS }} reviewers.</span>
-                                <x-button variant="primary" iconRight="chevron-right" :href="route('seed.submissions.show', [$application, 'step' => 2])">Assign reviewers</x-button>
+                                <span class="text-warn-ink">Next: GMU sends it to Reviewer A and Reviewer B.</span>
+                                <x-button variant="primary" iconRight="chevron-right" :href="route('seed.submissions.show', [$application, 'step' => 2])">Pick reviewers</x-button>
                             </div>
                         @elseif($application->status === S::DRAFT)
                             <p class="rounded-lg border border-warn-line bg-warn-soft px-3 py-2.5 text-warn-ink">With {{ $pi->name }} to correct and send again.</p>

@@ -1,18 +1,28 @@
 @extends('layouts.app')
 
 {{--
-    My reviews, from the owner's "Reviews" design: an emerald band; to do, next due
-    and done; the reviews to do, soonest due first; earlier reviews by call; and how
-    full proposals are scored, for each call this reviewer works in.
+    My reviews, from the owner's "Reviews" design: an emerald band; to do, the soonest
+    time left (a concept note's 72 hours, as a timer) or next due date (a full proposal),
+    and done; the reviews to do, soonest first; earlier reviews by call, with what became
+    of each; and how full proposals are scored, for each call this reviewer works in.
 --}}
 
 @php
     use App\Support\SeedGrant as S;
     $rec = ['accept' => 'bg-blue-50 text-blue-700', 'revise' => 'bg-warn-soft text-warn-ink', 'reject' => 'bg-danger-soft text-danger-ink'];
-    $dueOf = fn ($a) => $a->application->openRound($a->stage)?->due_at;
+    // A concept note runs on the reviewer's own 72 hours; a full proposal on its round's due date (end of that day).
+    $dueOf = fn ($a) => $a->due_at ?? $a->application->openRound($a->stage)?->due_at?->copy()->endOfDay();
     $todo = $todo->sortBy(fn ($a) => $dueOf($a)?->timestamp ?? PHP_INT_MAX)->values();
-    $nextDue = $todo->map($dueOf)->filter()->sort()->first();
+    $soonest = $todo->filter(fn ($a) => $a->due_at && ! $a->isLate())->sortBy('due_at')->first();
+    $lateCount = $todo->filter(fn ($a) => $a->due_at && $a->isLate())->count();
+    $nextDue = $todo->reject(fn ($a) => $a->due_at)->map(fn ($a) => $a->application->openRound($a->stage)?->due_at)->filter()->sort()->first();
     $nextDays = $nextDue ? (int) now()->startOfDay()->diffInDays($nextDue->copy()->startOfDay(), false) : null;
+    // What became of a round the reviewer took part in, in the words of STATUS_LABELS.
+    $outcome = fn ($round, $stage) => $round?->decision ? [
+        'concept'  => ['advance' => S::SHORTLISTED, 'revise' => S::CONCEPT_REVISION, 'decline' => S::CONCEPT_DECLINED],
+        'proposal' => ['advance' => S::RECOMMENDED, 'revise' => S::PROPOSAL_REVISION, 'decline' => S::NOT_RECOMMENDED],
+    ][$stage][$round->decision] ?? null : null;
+    $badgeTone = ['award' => 'award', 'ok' => 'ok', 'warn' => 'warn', 'danger' => 'danger', 'navy' => 'review', 'info' => 'neutral'];
 @endphp
 
 @section('title', 'My reviews')
@@ -35,14 +45,27 @@
             <span class="text-[30px] font-semibold leading-tight tracking-[-0.02em] tabular-nums">{{ $todo->count() }}</span>
             <span class="text-[13px] {{ $todo->isNotEmpty() ? 'text-amber-900' : 'text-muted-foreground' }}">{{ $todo->isEmpty() ? 'Nothing is waiting on you' : str('Review')->plural($todo->count()) . ' waiting on you' }}</span>
         </div>
+        @if($soonest || $lateCount)
+            <div class="flex flex-col gap-2.5 rounded-[14px] border p-5 shadow-lift {{ $soonest ? 'border-border bg-card' : 'border-danger bg-danger text-white' }}">
+                <span class="text-[13.5px] font-medium">{{ $soonest ? 'Soonest time left' : 'Time is up' }}</span>
+                @if($soonest)
+                    <x-countdown :to="$soonest->due_at" hours done="!text-danger" class="text-[30px] font-semibold leading-tight tracking-[-0.02em] text-emerald-700" />
+                    <span class="text-[13px] text-muted-foreground">{{ $soonest->application->title }} · ends {{ $soonest->due_at->format('j M Y H:i') }} EAT{{ $lateCount ? ' · ' . $lateCount . ' past time' : '' }}</span>
+                @else
+                    <span class="font-mono text-[30px] font-semibold leading-tight tracking-[-0.02em] tabular-nums">00:00:00</span>
+                    <span class="text-[13px] text-danger-soft">{{ $lateCount === 1 ? 'A review is' : $lateCount . ' reviews are' }} past the 72 hours. You can still submit, or say you can’t review it.</span>
+                @endif
+            </div>
+        @else
         <div class="flex flex-col gap-2.5 rounded-[14px] border border-border bg-card p-5 shadow-lift">
             <div class="flex items-center justify-between gap-2">
                 <span class="text-[13.5px] font-medium">Next due</span>
                 @if($nextDue)<span class="inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $nextDays < 0 ? 'bg-danger-soft text-danger-ink' : 'bg-sky-100 text-sky-700' }}">{{ $nextDays < 0 ? 'Late' : ($nextDays === 0 ? 'Today' : 'In ' . $nextDays . ' ' . str('day')->plural($nextDays)) }}</span>@endif
             </div>
             <span class="text-[30px] font-semibold leading-tight tracking-[-0.02em] tabular-nums {{ $nextDue && $nextDays < 0 ? 'text-danger-ink' : 'text-sky-700' }}">{{ $nextDue ? $nextDue->format('j M Y') : '—' }}</span>
-            <span class="text-[13px] text-muted-foreground">{{ $nextDue ? 'The end of that day, East Africa Time' : 'No review has a due date yet' }}</span>
+            <span class="text-[13px] text-muted-foreground">{{ $nextDue ? 'The end of that day, East Africa Time' : 'Nothing is waiting on you' }}</span>
         </div>
+        @endif
         <div class="flex flex-col gap-2.5 rounded-[14px] border border-border bg-card p-5 shadow-lift">
             <span class="text-[13.5px] font-medium">Done</span>
             <span class="text-[30px] font-semibold leading-tight tracking-[-0.02em] tabular-nums text-emerald-800">{{ $done->count() }}</span>
@@ -62,12 +85,12 @@
         <div class="flex min-w-0 flex-[1_1_600px] flex-col gap-5">
             {{-- To do --}}
             <section class="overflow-hidden rounded-[14px] border border-border">
-                <header class="border-b border-border bg-muted px-[18px] py-3"><h2 class="text-sm font-semibold">To do</h2><p class="text-[13px] text-muted-foreground">Soonest due first</p></header>
+                <header class="border-b border-border bg-muted px-[18px] py-3"><h2 class="text-sm font-semibold">To do</h2><p class="text-[13px] text-muted-foreground">Soonest first</p></header>
                 @if($todo->isEmpty())
                     <div class="flex flex-col items-center gap-1.5 bg-card px-5 py-10 text-center">
                         <span class="grid size-10 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><x-icon name="check-circle" class="size-5" /></span>
                         <p class="text-[14.5px] font-semibold">Nothing to review right now</p>
-                        <p class="text-[13px] text-muted-foreground">When GMU assigns you a concept note or proposal, it appears here with its due date.</p>
+                        <p class="text-[13px] text-muted-foreground">When GMU sends you a concept note or proposal, it appears here with the time you have to review it.</p>
                     </div>
                 @else
                     <ul class="bg-card">
@@ -75,33 +98,45 @@
                             @php
                                 $app = $a->application;
                                 $round = $app->openRound($a->stage);
+                                $clock = $a->due_at;   // a concept note's 72 hours
                                 $due = $round?->due_at;
-                                // Late (rose) only once the due day has ended; amber in the last three days before.
-                                $late = $due && $due->copy()->endOfDay()->isPast();
-                                $soon = ! $late && $due && now()->diffInDays($due->copy()->endOfDay(), false) < 3;
+                                // Late (rose) once the time or the due day has ended; amber in the last three days before a due date.
+                                $late = $clock ? $a->isLate() : ($due && $due->copy()->endOfDay()->isPast());
+                                $soon = ! $clock && ! $late && $due && now()->diffInDays($due->copy()->endOfDay(), false) < 3;
                                 $draft = $round?->reviews->firstWhere('seed_reviewer_assignment_id', $a->id);
                                 $pending = $a->coi_status === 'pending';
-                                [$flag, $flagTone] = match (true) {
-                                    $pending => ['Declare interests first', 'bg-danger-soft text-danger-ink'],
-                                    (bool) $draft => ['Draft saved', 'bg-warn-soft text-warn-ink'],
-                                    $round && $round->number > 1 => ['Applicant responded', 'bg-violet-50 text-violet-700'],
-                                    default => [null, ''],
-                                };
+                                $flags = array_filter([
+                                    $pending ? ['Declare interests first', 'bg-danger-soft text-danger-ink'] : null,
+                                    $round && $round->number > 1 ? ['Revised · round ' . $round->number, 'bg-violet-50 text-violet-700'] : null,
+                                    $draft ? ['Draft saved', 'bg-emerald-50 text-emerald-700'] : null,
+                                    $clock && ! $draft && ! $a->opened_at ? ['Not opened yet', 'bg-gray-100 text-gray-700'] : null,
+                                ]);
                             @endphp
                             <li class="flex flex-wrap items-center gap-4 border-b border-gray-100 px-[18px] py-4 last:border-b-0">
+                                @if($clock)
+                                    {{-- The reviewer's own time: red with white numbers once it has run out. --}}
+                                    <span x-data="{ late: @js($late) }" x-on:countdown-done="late = true"
+                                          class="w-[104px] shrink-0 rounded-[10px] px-2 py-2 text-center leading-none" :class="late ? 'bg-danger text-white' : 'bg-emerald-50 text-emerald-700'">
+                                        <x-countdown :to="$clock" hours class="block text-[17px] font-semibold" />
+                                        <span class="mt-1 block text-[10.5px] font-medium uppercase tracking-[0.06em]" x-text="late ? 'Time is up' : 'Left'">{{ $late ? 'Time is up' : 'Left' }}</span>
+                                    </span>
+                                @else
                                 <span class="w-14 shrink-0 rounded-[10px] py-2 text-center leading-none {{ $late ? 'bg-danger-soft text-danger-ink' : ($soon ? 'bg-warn-soft text-warn-ink' : 'bg-gray-100') }}">
                                     <span class="block text-xl font-semibold tabular-nums">{{ $due?->format('j') ?? '—' }}</span>
                                     <span class="mt-1 block text-[10.5px] font-medium uppercase tracking-[0.06em] {{ $late || $soon ? '' : 'text-muted-foreground' }}">{{ $due?->format('M') }}</span>
                                 </span>
+                                @endif
                                 <div class="flex min-w-0 flex-[1_1_300px] flex-col gap-[5px]">
                                     <div class="flex flex-wrap items-center gap-2">
                                         @include('seed.partials.call-tag', ['call' => $app->call, 'short' => true])
                                         <span class="font-mono text-xs text-muted-foreground">{{ $app->reference }}</span>
                                         <span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md bg-gray-100 px-2 text-xs font-medium text-gray-700">{{ $a->stage === 'concept' ? 'Concept note' : 'Full proposal' }}{{ $round ? ' · round ' . $round->number : '' }}</span>
-                                        @if($flag)<span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $flagTone }}">{{ $flag }}</span>@endif
+                                        @if($clock)<span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md bg-gray-100 px-2 text-xs font-medium text-gray-700">You are Reviewer {{ $a->label }}</span>@endif
+                                        @foreach($flags as [$flag, $flagTone])<span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $flagTone }}">{{ $flag }}</span>@endforeach
                                     </div>
                                     <p class="text-[14.5px] font-semibold leading-snug {{ $pending ? 'text-muted-foreground' : 'text-foreground' }}">{{ $pending ? 'Title hidden until you declare' : $app->title }}</p>
-                                    @if($due)<p class="text-[13px] {{ $late ? 'text-danger-ink' : ($soon ? 'text-warn-ink' : 'text-muted-foreground') }}">Due {{ $due->format('j M Y') }} ({{ $due->copy()->endOfDay()->diffForHumans() }})</p>@endif
+                                    @if($clock)<p class="text-[13px] {{ $late ? 'text-danger-ink' : 'text-muted-foreground' }}">{{ $late ? 'Your time ended' : 'Your time ends' }} {{ $clock->format('j M Y H:i') }} EAT</p>
+                                    @elseif($due)<p class="text-[13px] {{ $late ? 'text-danger-ink' : ($soon ? 'text-warn-ink' : 'text-muted-foreground') }}">Due {{ $due->format('j M Y') }} ({{ $due->copy()->endOfDay()->diffForHumans() }})</p>@endif
                                 </div>
                                 <a href="{{ route('seed.reviews.show', $a) }}" class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[7px] px-3.5 text-[13px] font-medium {{ $pending ? 'border border-input bg-card text-foreground hover:bg-muted' : 'bg-foreground text-white hover:bg-gray-800' }}">{{ $pending ? 'Declare' : ($draft ? 'Continue review' : 'Start review') }}</a>
                             </li>
@@ -124,7 +159,10 @@
                             </div>
                             <ul>
                                 @foreach($items as $a)
-                                    @php $last = $a->application->rounds->where('stage', $a->stage)->flatMap->reviews->where('seed_reviewer_assignment_id', $a->id)->whereNotNull('submitted_at')->sortByDesc('submitted_at')->first(); @endphp
+                                    @php
+                                        $last = $a->application->rounds->where('stage', $a->stage)->flatMap->reviews->where('seed_reviewer_assignment_id', $a->id)->whereNotNull('submitted_at')->sortByDesc('submitted_at')->first();
+                                        $became = $last ? $outcome($a->application->rounds->firstWhere('id', $last->seed_review_round_id), $a->stage) : null;
+                                    @endphp
                                     <li @if($loop->index >= 5) x-show="all" x-cloak @endif>
                                         <a href="{{ route('seed.reviews.show', $a) }}" class="flex flex-wrap items-center gap-3 border-b border-gray-100 px-[18px] py-3 hover:bg-muted">
                                             <span class="min-w-0 flex-1 leading-snug">
@@ -132,7 +170,10 @@
                                                 <span class="block text-[13px] text-muted-foreground"><span class="font-mono text-xs">{{ $a->application->reference }}</span> · {{ $a->stage === 'proposal' ? 'Full proposal' : 'Concept note' }}</span>
                                             </span>
                                             @if($last)
-                                                <span class="inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $rec[$last->recommendation] ?? 'bg-gray-100 text-gray-700' }}">{{ \App\Models\Seed\SeedReview::RECOMMENDATIONS[$last->recommendation] }}</span>
+                                                <span class="inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $rec[$last->recommendation] ?? 'bg-gray-100 text-gray-700' }}">You said {{ \App\Models\Seed\SeedReview::RECOMMENDATIONS[$last->recommendation] }}</span>
+                                                @if($became)
+                                                    <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"><x-icon name="arrow-right" class="size-3" /><x-badge :tone="$badgeTone[S::STATUS_TONES[$became] ?? 'info'] ?? 'neutral'" dot>{{ S::STATUS_LABELS[$became] }}</x-badge></span>
+                                                @endif
                                                 <span class="w-[84px] text-right text-[13px] text-muted-foreground">{{ $last->submitted_at->format('j M Y') }}</span>
                                             @endif
                                         </a>

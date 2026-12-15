@@ -24,7 +24,7 @@ class NotificationLook
             'seed_reminder', 'seed_reviews_late', 'seed_conflict', 'seed_returned', 'seed_reopened' => ['clock', 'bg-warn-soft text-warn-ink'],
             'seed_call', 'new_call'                => ['megaphone', 'bg-blue-50 text-ok-ink'],
             'seed_approved', 'seed_approval'       => ['check-circle', 'bg-indigo-50 text-indigo-700'],
-            'seed_decision', 'seed_screened', 'seed_review', 'seed_reviews_in' => ['clipboard-check', 'bg-review-soft text-review-ink'],
+            'seed_decision', 'seed_screened', 'seed_review', 'seed_reviews_in', 'seed_review_withdrawn' => ['clipboard-check', 'bg-review-soft text-review-ink'],
             'seed_submitted', 'seed_resubmitted'   => ['send', 'bg-gray-100 text-gray-700'],
             default                                => ['bell', 'bg-gray-100 text-gray-700'],
         };
@@ -49,7 +49,7 @@ class NotificationLook
             $subject instanceof SeedCall                       => 'call',
             ! $subject instanceof SeedApplication              => 'other',
             $user->id === $subject->pi_id                      => 'applicant',
-            $type === 'seed_review',
+            $type === 'seed_review', $type === 'seed_review_withdrawn',
             $type === 'seed_reminder' && self::assignment($user, $subject) !== null => 'reviewer',
             $user->can('manage-seed-grants')                   => 'gmu',
             $user->can('approve-seed-grants')                  => 'approver',

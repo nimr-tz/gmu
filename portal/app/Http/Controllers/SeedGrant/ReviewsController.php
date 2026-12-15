@@ -44,6 +44,11 @@ class ReviewsController extends Controller
 
         $application = $assignment->application;
         $round = $application->openRound($assignment->stage) ?? $application->latestRound($assignment->stage);
+
+        // GMU is told when a concept-note reviewer has not opened it within a day.
+        if ($assignment->stage === 'concept' && $assignment->opened_at === null && $round?->isOpen()) {
+            $assignment->forceFill(['opened_at' => now()])->saveQuietly();
+        }
         $review = $round ? SeedReview::where('seed_review_round_id', $round->id)->where('seed_reviewer_assignment_id', $assignment->id)->first() : null;
         $previousRound = $round && $round->number > 1
             ? $application->stageRounds($assignment->stage)->firstWhere('number', $round->number - 1)
@@ -56,6 +61,8 @@ class ReviewsController extends Controller
             'review'        => $review,
             'previousRound' => $previousRound,
             'previousReview'=> $previousRound?->reviews->firstWhere('seed_reviewer_assignment_id', $assignment->id),
+            // Which sections changed since the reviewer last read it (rounds sent before notes were kept: unknown).
+            'changed'       => $round && $previousRound ? $this->workflow->changedSince($round) : null,
         ]);
     }
 
@@ -73,6 +80,17 @@ class ReviewsController extends Controller
         return $data['conflict'] === '1'
             ? redirect()->route('seed.reviews.index')->with('success', 'Thank you. GMU will reassign this review.')
             : redirect()->route('seed.reviews.show', $assignment)->with('success', 'Declaration recorded. You can now review.');
+    }
+
+    /** "I can't review this": GMU is told at once and picks someone else. */
+    public function decline(Request $request, SeedReviewerAssignment $assignment)
+    {
+        $this->authorizeReviewer($request, $assignment);
+        $data = $request->validate(['decline_note' => ['nullable', 'string', 'max:1000']]);
+
+        $this->workflow->declineReview($assignment, $data['decline_note'] ?? null);
+
+        return redirect()->route('seed.reviews.index')->with('success', 'Thank you for saying so. GMU has been told and will ask someone else.');
     }
 
     public function save(Request $request, SeedReviewerAssignment $assignment)

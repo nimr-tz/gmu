@@ -31,8 +31,21 @@ class Workflow
     /** Reviewers each round needs before GMU can send it out. */
     public const MIN_REVIEWERS = 2;
 
+    /** Full proposals: review and response windows in days. */
     public const REVIEW_DAYS = 14;
     public const RESPONSE_DAYS = 14;
+
+    /**
+     * Concept notes (owner, 15 Dec 2026): two reviewers, A and B, sent together;
+     * each has 72 hours from the moment GMU sends it, with no due dates. GMU is
+     * told if a reviewer has not opened it after 24 hours; the reviewer is
+     * reminded with 24 hours left; when time runs out both are told and nothing
+     * happens on its own.
+     */
+    public const SLOTS = ['A', 'B'];
+    public const REVIEW_HOURS = 72;
+    public const UNOPENED_HOURS = 24;
+    public const REMIND_HOURS_LEFT = 24;
 
     public function __construct(private Notifier $notifier) {}
 
@@ -152,17 +165,28 @@ class Workflow
             $round->update(['response' => trim($response), 'responded_at' => now()]);
 
             $next = $application->rounds()->create([
-                'stage'  => $stage,
-                'number' => $round->number + 1,
-                'due_at' => now()->addDays(self::REVIEW_DAYS)->toDateString(),
+                'stage'    => $stage,
+                'number'   => $round->number + 1,
+                'due_at'   => $stage === 'concept' ? null : now()->addDays(self::REVIEW_DAYS)->toDateString(),
+                'snapshot' => $this->snapshot($application, $stage),
             ]);
 
             $application->status = $stage === 'concept' ? SeedGrant::CONCEPT_REVIEW : SeedGrant::PROPOSAL_REVIEW;
             $application->save();
             $application->unsetRelation('rounds');
 
-            $this->tell($this->reviewers($application, $stage), 'seed_review', 'Revised ' . $stage . ' to review: ' . $application->reference,
-                'The applicant has responded to round ' . $round->number . '. Please review round ' . $next->number . ' by ' . $next->due_at->format('j M Y') . '.', $application);
+            if ($stage === 'concept') {
+                // The same two reviewers, each with a fresh 72 hours.
+                $due = now()->addHours(self::REVIEW_HOURS);
+                $application->assignments()->where('stage', 'concept')->active()
+                    ->update(['sent_at' => now(), 'due_at' => $due, 'opened_at' => null]);
+                $application->unsetRelation('assignments');
+                $this->tell($this->reviewers($application, $stage), 'seed_review', 'Revised concept note to review: ' . $application->reference,
+                    'The applicant has revised the concept note you reviewed. Please review it again within ' . self::REVIEW_HOURS . ' hours, by ' . $due->format('j M Y H:i') . ' EAT.', $application);
+            } else {
+                $this->tell($this->reviewers($application, $stage), 'seed_review', 'Revised ' . $stage . ' to review: ' . $application->reference,
+                    'The applicant has responded to round ' . $round->number . '. Please review round ' . $next->number . ' by ' . $next->due_at->format('j M Y') . '.', $application);
+            }
             $this->tell($this->gmu(), 'seed_resubmitted', 'Revision received: ' . $application->reference,
                 'Round ' . $next->number . ' is open with the same reviewers.', $application);
 
@@ -349,6 +373,9 @@ class Workflow
     public function assignReviewer(SeedApplication $application, User $reviewer, User $by): SeedReviewerAssignment
     {
         $stage = $application->stage();
+        if ($stage === 'concept') {
+            $this->fail('reviewer_id', 'Concept notes go to Reviewer A and Reviewer B together: pick them both, then send.');
+        }
         $this->assertStatus($application, $stage === 'concept'
             ? [SeedGrant::SCREENED, SeedGrant::CONCEPT_REVIEW, SeedGrant::CONCEPT_REVISION]
             : [SeedGrant::PROPOSAL_SUBMITTED, SeedGrant::PROPOSAL_REVIEW, SeedGrant::PROPOSAL_REVISION]);
@@ -422,11 +449,273 @@ class Workflow
         $assignment->update(['removed_at' => now()]);
     }
 
+    /**
+     * The note as it goes to the reviewers in a round: title, sections, tick-box
+     * answers and budget lines. Kept on the round, as the application keeps only its latest text.
+     */
+    public function snapshot(SeedApplication $application, string $stage): array
+    {
+        $application->unsetRelation('budgetItems');
+        $form = $application->call->form();
+
+        return [
+            'title'    => (string) $application->title,
+            'sections' => collect($form->sections($stage))->keys()->mapWithKeys(fn ($key) => [$key => $application->sectionText($stage, $key)])->all(),
+            'choices'  => $stage === 'concept' ? collect($form->choices())->keys()->mapWithKeys(fn ($key) => [$key => $application->choice($key)])->all() : [],
+            'budget'   => $application->budgetLines($stage)->map(fn ($line) => [$line->item, $line->total()])->values()->all(),
+        ];
+    }
+
+    /**
+     * What changed in the note since the round before this one: section keys,
+     * plus 'title' and 'budget'. Null when either round was sent before notes were
+     * kept, so nothing can be said either way.
+     *
+     * @return string[]|null
+     */
+    public function changedSince(SeedReviewRound $round): ?array
+    {
+        $before = $round->number > 1
+            ? $round->application->stageRounds($round->stage)->firstWhere('number', $round->number - 1)?->snapshot
+            : null;
+        $now = $round->snapshot;
+        if (! $before || ! $now) {
+            return null;
+        }
+
+        $changed = [];
+        if (($before['title'] ?? '') !== ($now['title'] ?? '')) {
+            $changed[] = 'title';
+        }
+        foreach ($now['sections'] ?? [] as $key => $text) {
+            $choiceMoved = ($before['choices'][$key] ?? null) !== ($now['choices'][$key] ?? null);
+            if (trim((string) ($before['sections'][$key] ?? '')) !== trim((string) $text) || $choiceMoved) {
+                $changed[] = $key;
+            }
+        }
+        if (($before['budget'] ?? []) !== ($now['budget'] ?? [])) {
+            $changed[] = 'budget';
+        }
+
+        return $changed;
+    }
+
+    // ── Concept review: Reviewer A and B, 72 hours each ─────────────────────
+
+    /**
+     * The two slots of a concept note's review, each holding its reviewer on
+     * the panel now (or null while it is empty).
+     *
+     * @return array<string, ?SeedReviewerAssignment>
+     */
+    public function conceptSlots(SeedApplication $application): array
+    {
+        $active = $application->assignments()->where('stage', 'concept')->active()->with('reviewer')->get();
+
+        return collect(self::SLOTS)->mapWithKeys(fn ($label) => [$label => $active->firstWhere('label', $label)])->all();
+    }
+
+    /**
+     * GMU sends the concept note to its reviewers: both slots at once, or the
+     * one left empty when a reviewer was withdrawn or could not review it.
+     * Sending is assigning: each reviewer is told once and their 72 hours start.
+     *
+     * @param  array<string, int|string|null>  $picks  slot => user id
+     */
+    public function sendToReviewers(SeedApplication $application, array $picks, User $by): void
+    {
+        $this->assertStatus($application, [SeedGrant::SCREENED, SeedGrant::CONCEPT_REVIEW]);
+
+        $slots = $this->conceptSlots($application);
+        $empty = array_keys(array_filter($slots, fn ($a) => $a === null));
+        if (! $empty) {
+            $this->fail('reviewers', 'Reviewer A and Reviewer B are both assigned.');
+        }
+
+        $chosen = [];
+        $errors = [];
+        foreach ($empty as $label) {
+            $user = filled($picks[$label] ?? null) ? User::find($picks[$label]) : null;
+            if (! $user) {
+                $errors['reviewers.' . $label] = 'Pick Reviewer ' . $label . '.';
+                continue;
+            }
+            if ($why = $this->cannotReview($user, $application)) {
+                $errors['reviewers.' . $label] = $user->name . ' cannot review this: ' . $why;
+                continue;
+            }
+            $chosen[$label] = $user;
+        }
+        $onPanel = collect($slots)->filter()->pluck('reviewer_id');
+        $ids = collect($chosen)->pluck('id');
+        if (! $errors && ($ids->duplicates()->isNotEmpty() || $ids->intersect($onPanel)->isNotEmpty())) {
+            $errors['reviewers'] = 'Reviewer A and Reviewer B must be two different people.';
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        DB::transaction(function () use ($application, $chosen, $by) {
+            if (! $application->openRound('concept')) {
+                $application->rounds()->create(['stage' => 'concept', 'number' => ($application->latestRound('concept')?->number ?? 0) + 1,
+                    'snapshot' => $this->snapshot($application, 'concept')]);
+            }
+
+            $due = now()->addHours(self::REVIEW_HOURS);
+            foreach ($chosen as $label => $user) {
+                $fields = [
+                    'label' => $label, 'coi_status' => 'none', 'coi_note' => null, 'coi_declared_at' => null,
+                    'assigned_by' => $by->id, 'sent_at' => now(), 'due_at' => $due, 'opened_at' => null,
+                    'removed_at' => null, 'declined_at' => null, 'decline_note' => null,
+                    'name_warning' => $this->nameMatch($user, $application),
+                ];
+                $existing = $application->assignments()->where('stage', 'concept')->where('reviewer_id', $user->id)->first();
+                $existing ? $existing->update($fields) : $application->assignments()->create($fields + ['stage' => 'concept', 'reviewer_id' => $user->id]);
+
+                $this->tell($user, 'seed_review', 'Review request: ' . $application->reference,
+                    'GMU has asked you to review a seed grant concept note as Reviewer ' . $label . '. Please submit your review within '
+                        . self::REVIEW_HOURS . ' hours, by ' . $due->format('j M Y H:i') . ' EAT. If you cannot review it, say so on the review page so GMU can ask someone else.', $application);
+            }
+
+            $application->status = SeedGrant::CONCEPT_REVIEW;
+            $application->save();
+            $application->unsetRelation('assignments');
+            $application->unsetRelation('rounds');
+        });
+    }
+
+    /** Why this person may not review this concept note, or null if they may. */
+    public function cannotReview(User $user, SeedApplication $application): ?string
+    {
+        return match (true) {
+            $user->id === $application->pi_id => 'nobody reviews their own application.',
+            ! $user->is_active => 'the account is deactivated.',
+            ! $user->is_reviewer => 'they do not have the Reviewer role. Give it on People and roles.',
+            default => $this->reviewerExclusion($user, $application),
+        };
+    }
+
+    /**
+     * A warning when one of the reviewer's names matches the mentor or a
+     * co-investigator typed in the note (owner, 15 Dec 2026). The names are
+     * typed, so it can only warn: GMU cross-checks before sending.
+     */
+    public function nameMatch(User $user, SeedApplication $application): ?string
+    {
+        $titles = ['dr', 'prof', 'professor', 'mr', 'mrs', 'ms', 'miss', 'eng', 'rev', 'sr', 'dkt', 'phd', 'msc'];
+        $words = fn (?string $name) => collect(preg_split('/[^\p{L}\']+/u', mb_strtolower((string) $name)))
+            ->filter(fn ($w) => mb_strlen($w) >= 3 && ! in_array($w, $titles, true))->unique()->values();
+
+        $people = [];
+        if (filled($application->mentor_name)) {
+            $people[] = ['the mentor', $application->mentor_name];
+        }
+        foreach (preg_split('/[;\n]+/', (string) $application->conceptField('co_investigators')) as $line) {
+            if (filled($name = trim(Str::before($line, ',')))) {
+                $people[] = ['a co-investigator', $name];
+            }
+        }
+
+        $mine = $words($user->name);
+        foreach ($people as [$who, $name]) {
+            $same = $mine->intersect($words($name))->values();
+            if ($same->isNotEmpty()) {
+                return '“' . Str::title($same->first()) . '” matches ' . $who . ' named in this note: ' . $name . '. Cross-check before sending.';
+            }
+        }
+
+        return null;
+    }
+
+    /** GMU withdraws a concept-note reviewer who has not submitted; they are told, and the slot is free for someone else. */
+    public function withdrawReviewer(SeedReviewerAssignment $assignment, User $by): void
+    {
+        $application = $assignment->application;
+        $round = $application->openRound('concept');
+        if ($assignment->stage !== 'concept' || $assignment->removed_at || ! $round || $application->status !== SeedGrant::CONCEPT_REVIEW) {
+            $this->fail('reviewers', 'Only a reviewer of a concept note under review can be withdrawn.');
+        }
+        if ($assignment->submittedIn($round->load('reviews'))) {
+            $this->fail('reviewers', 'Reviewer ' . $assignment->label . ' has already submitted. A submitted review stays.');
+        }
+
+        $assignment->update(['removed_at' => now()]);
+        $this->tell($assignment->reviewer, 'seed_review_withdrawn', 'Review withdrawn: ' . $application->reference,
+            'GMU has withdrawn its request for you to review this concept note. There is nothing more for you to do on it.', $application);
+    }
+
+    /** The reviewer says they cannot review it; GMU is told at once so it can pick someone else. */
+    public function declineReview(SeedReviewerAssignment $assignment, ?string $note): void
+    {
+        $application = $assignment->application;
+        $round = $application->openRound($assignment->stage);
+        if ($assignment->stage !== 'concept' || $assignment->removed_at || ! $round) {
+            $this->fail('review', 'This review is no longer open.');
+        }
+        if ($assignment->submittedIn($round->load('reviews'))) {
+            $this->fail('review', 'You have already submitted this review.');
+        }
+
+        $assignment->update(['removed_at' => now(), 'declined_at' => now(), 'decline_note' => filled($note) ? trim($note) : null]);
+        $this->tell($this->gmu(), 'seed_conflict', 'Reviewer ' . $assignment->label . ' cannot review ' . $application->reference,
+            $assignment->reviewer->name . ' cannot review this concept note' . (filled($note) ? ': “' . trim($note) . '”' : '.') . ' Pick someone else as Reviewer ' . $assignment->label . '.', $application);
+    }
+
+    /**
+     * Both concept-note reviews of this round, by slot, once Reviewer A and
+     * Reviewer B have each submitted; null until then.
+     *
+     * @return array<string, SeedReview>|null
+     */
+    public function conceptReviewsIn(SeedApplication $application, SeedReviewRound $round): ?array
+    {
+        $round->loadMissing('reviews');
+        $in = [];
+        foreach ($this->conceptSlots($application) as $label => $assignment) {
+            if (! $assignment || ! ($review = $assignment->submittedIn($round))) {
+                return null;
+            }
+            $in[$label] = $review;
+        }
+
+        return $in;
+    }
+
+    /**
+     * After a concept-note review is submitted: when both are in, two Revise
+     * recommendations send it back to the applicant on their own; anything else
+     * goes to GMU to decide (owner, 15 Dec 2026: no automatic acceptance).
+     */
+    private function conceptReviewSubmitted(SeedApplication $application, SeedReviewRound $round): void
+    {
+        $in = $this->conceptReviewsIn($application, $round->fresh());
+        if (! $in) {
+            return;
+        }
+
+        if (collect($in)->every(fn ($review) => $review->recommendation === 'revise')) {
+            $round->update(['decision' => 'revise', 'decision_note' => null, 'response_due_at' => null, 'decided_by' => null, 'decided_at' => now()]);
+            $application->status = SeedGrant::CONCEPT_REVISION;
+            $application->save();
+
+            $this->tell($application->pi, 'seed_decision', 'Reviewers asked you to revise ' . $application->reference,
+                'Both reviewers asked for changes to your concept note. Read their comments, revise the note and send it back. It then goes to the same two reviewers.', $application);
+            $this->tell($this->gmu(), 'seed_reviews_in', 'Sent back for revision: ' . $application->reference,
+                'Both reviewers recommended revision, so the concept note went back to the applicant on its own. There is nothing for you to do until they send it back.', $application);
+
+            return;
+        }
+
+        $said = collect($in)->map(fn ($review, $label) => 'Reviewer ' . $label . ' recommends ' . mb_strtolower(SeedReview::RECOMMENDATIONS[$review->recommendation]))->implode(' and ');
+        $this->tell($this->gmu(), 'seed_reviews_in', 'Both reviews in: ' . $application->reference,
+            $said . '. The concept note is ready for your decision.', $application);
+    }
+
     /** GMU sends the application to its reviewers: round 1 of the current stage. */
     public function startReview(SeedApplication $application, ?string $dueAt = null): SeedReviewRound
     {
         $stage = $application->stage();
-        $this->assertStatus($application, [SeedGrant::SCREENED, SeedGrant::PROPOSAL_SUBMITTED]);
+        $this->assertStatus($application, [SeedGrant::PROPOSAL_SUBMITTED]);
 
         if ($application->activeAssignments($stage)->count() < self::MIN_REVIEWERS) {
             $this->fail('reviewers', 'Assign at least ' . self::MIN_REVIEWERS . ' reviewers first.');
@@ -438,7 +727,7 @@ class Workflow
         }
 
         return DB::transaction(function () use ($application, $stage, $due) {
-            $round = $application->rounds()->create(['stage' => $stage, 'number' => 1, 'due_at' => $due->toDateString()]);
+            $round = $application->rounds()->create(['stage' => $stage, 'number' => 1, 'due_at' => $due->toDateString(), 'snapshot' => $this->snapshot($application, $stage)]);
 
             $application->status = $stage === 'concept' ? SeedGrant::CONCEPT_REVIEW : SeedGrant::PROPOSAL_REVIEW;
             $application->save();
@@ -464,22 +753,26 @@ class Workflow
         if (! array_key_exists($decision, SeedReviewRound::DECISIONS)) {
             $this->fail('decision', 'Choose revise, advance or decline.');
         }
+        $stage = $round->stage;
+        if ($stage === 'concept' && ! $this->conceptReviewsIn($application, $round)) {
+            $this->fail('decision', 'Wait until Reviewer A and Reviewer B have both submitted.');
+        }
         if ($round->reviews()->whereNotNull('submitted_at')->doesntExist()) {
             $this->fail('decision', 'Wait for at least one submitted review.');
         }
 
-        $stage = $round->stage;
         if ($stage === 'proposal' && $decision === 'advance' && ! $application->meetsThreshold()) {
             $form = $application->call->form();
             $mins = collect($form->minimums())->map(fn ($min, $key) => SeedGrant::trimNumber($min) . ' for ' . mb_strtolower($form->criteria()[$key][0]))->implode(', ');
             $this->fail('decision', 'Below the funding threshold: a proposal needs at least ' . SeedGrant::trimNumber($form->passMark()) . ' overall'
                 . ($mins !== '' ? ' and ' . $mins : '') . '.');
         }
-        if ($decision === 'revise' && blank($note)) {
+        if ($decision === 'revise' && $stage === 'proposal' && blank($note)) {
             $this->fail('decision_note', 'Tell the applicant what to revise.');
         }
 
-        $responseBy = $decision === 'revise'
+        // Concept notes have no response date (owner, 15 Dec 2026); the reviewers' comments say what to revise.
+        $responseBy = $decision === 'revise' && $stage === 'proposal'
             ? ($responseDue ? Carbon::parse($responseDue) : now()->addDays(self::RESPONSE_DAYS))
             : null;
 
@@ -502,7 +795,10 @@ class Workflow
         $application->save();
 
         [$title, $message] = match ($application->status) {
-            SeedGrant::CONCEPT_REVISION, SeedGrant::PROPOSAL_REVISION => [
+            SeedGrant::CONCEPT_REVISION => [
+                'Revise your concept note: ' . $application->reference,
+                'GMU has asked you to revise your concept note. Read the reviewers’ comments' . ($note ? ' and GMU’s note' : '') . ', revise it and send it back. It then goes to the same two reviewers.'],
+            SeedGrant::PROPOSAL_REVISION => [
                 'Reviewers asked you to revise ' . $application->reference,
                 'Read the reviewers’ comments and respond by ' . $responseBy->format('j M Y') . '.'],
             SeedGrant::SHORTLISTED => [
@@ -595,7 +891,9 @@ class Workflow
         $review->round()->associate($round);
         $review->save();
 
-        if ($submit && $this->roundComplete($round)) {
+        if ($submit && $assignment->stage === 'concept') {
+            $this->conceptReviewSubmitted($application, $round);
+        } elseif ($submit && $this->roundComplete($round)) {
             $this->tell($this->gmu(), 'seed_reviews_in', 'Reviews complete: ' . $application->reference,
                 'All reviewers have submitted round ' . $round->number . '. It is ready for your decision.', $application);
         }
@@ -605,6 +903,11 @@ class Workflow
 
     public function roundComplete(SeedReviewRound $round): bool
     {
+        // A concept note needs both Reviewer A and Reviewer B, not just whoever is on the panel now.
+        if ($round->stage === 'concept') {
+            return $this->conceptReviewsIn($round->application, $round) !== null;
+        }
+
         $reviewers = $round->application->assignments()->where('stage', $round->stage)->active()->pluck('id');
         $submitted = $round->reviews()->whereNotNull('submitted_at')->pluck('seed_reviewer_assignment_id');
 

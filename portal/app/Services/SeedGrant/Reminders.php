@@ -44,6 +44,64 @@ class Reminders
         return $this->sent;
     }
 
+    /**
+     * Concept-note reviewers' 72-hour clocks (owner, 15 Dec 2026), checked every
+     * quarter hour: GMU when a reviewer has not opened it after 24 hours, the
+     * reviewer with 24 hours left, and both when time runs out. Nothing else
+     * happens on its own. Each notice goes once per clock: a revised note
+     * restarts the clock, and its notices with it.
+     *
+     * @return array<string,int>
+     */
+    public function clocks(bool $dryRun = false): array
+    {
+        $this->dryRun = $dryRun;
+        $this->sent = ['review-unopened' => 0, 'review-left' => 0, 'review-over' => 0, 'review-over-gmu' => 0];
+
+        $assignments = \App\Models\Seed\SeedReviewerAssignment::where('stage', 'concept')->active()->whereNotNull('due_at')
+            ->whereHas('application', fn ($q) => $q->where('status', SeedGrant::CONCEPT_REVIEW))
+            ->with(['reviewer', 'application.rounds.reviews'])
+            ->get();
+
+        foreach ($assignments as $assignment) {
+            $application = $assignment->application;
+            $round = $application->openRound('concept');
+            if (! $round || $assignment->submittedIn($round) || ! $assignment->reviewer) {
+                continue;
+            }
+
+            $clock = $assignment->id . ':' . $assignment->sent_at?->timestamp;
+            $who = 'Reviewer ' . $assignment->label . ' (' . $assignment->reviewer->name . ')';
+            $by = $assignment->due_at->format('j M Y H:i') . ' EAT';
+
+            if ($assignment->isLate()) {
+                $this->once($assignment->reviewer, 'review-over:' . $clock, $application, 'Your review time is up: ' . $application->reference,
+                    'Your ' . Workflow::REVIEW_HOURS . ' hours to review this concept note ended at ' . $by . '. Please submit your review now, or say on the review page that you cannot review it.');
+                foreach ($this->workflow->gmu() as $officer) {
+                    $this->once($officer, 'review-over-gmu:' . $clock, $application, 'Review time is up: ' . $application->reference,
+                        $who . ' has not submitted, and their ' . Workflow::REVIEW_HOURS . ' hours ended at ' . $by . '. Wait for them, or withdraw them and pick someone else.',
+                        'seed_reviews_late');
+                }
+                continue;
+            }
+
+            if ($assignment->due_at->lte(now()->addHours(Workflow::REMIND_HOURS_LEFT))) {
+                $this->once($assignment->reviewer, 'review-left:' . $clock, $application, 'A day left to review ' . $application->reference,
+                    'Your review of this concept note is due by ' . $by . '. A saved draft does not reach GMU until you submit it.');
+            }
+
+            if ($assignment->opened_at === null && $assignment->sent_at?->lte(now()->subHours(Workflow::UNOPENED_HOURS))) {
+                foreach ($this->workflow->gmu() as $officer) {
+                    $this->once($officer, 'review-unopened:' . $clock, $application, 'Not opened yet: ' . $application->reference,
+                        $who . ' has not opened this concept note ' . Workflow::UNOPENED_HOURS . ' hours after it was sent. Their time ends at ' . $by . '. You can withdraw them and pick someone else.',
+                        'seed_reviews_late');
+                }
+            }
+        }
+
+        return $this->sent;
+    }
+
     /** Reviewers who have not submitted in an open round, and GMU once the round is late. */
     private function reviews(): void
     {

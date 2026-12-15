@@ -160,6 +160,15 @@ class SubmissionsController extends Controller implements HasMiddleware
                 'sections'   => SeedScreening::sectionOptions($application->call->form()),
             ];
         }
+        if ($shown === 2) {
+            $slots = $this->workflow->conceptSlots($application);
+            $round = $application->openRound('concept');
+            $data += [
+                'slots'     => $slots,
+                'reviewsIn' => $round ? $this->workflow->conceptReviewsIn($application, $round) : null,
+                'pool'      => $this->reviewerPool($application, $slots),
+            ];
+        }
         if ($application->status === SeedGrant::SUBMITTED) {
             $waiting = $this->waitingToScreen($application->call);
             $at = $waiting->search(fn ($a) => $a->id === $application->id);
@@ -172,6 +181,36 @@ class SubmissionsController extends Controller implements HasMiddleware
         }
 
         return view('seed.submissions-show', $data);
+    }
+
+    /**
+     * Who GMU can pick for a concept note: people with the Reviewer role, less
+     * the applicant, anyone else ruled out for this call and those already on
+     * the panel, each with what helps choose (centre, section, open reviews)
+     * and the name-match warning against the mentor and co-investigators.
+     */
+    private function reviewerPool(SeedApplication $application, array $slots)
+    {
+        $out = $this->workflow->excludedReviewerIds($application)
+            ->push($application->pi_id)
+            ->merge(collect($slots)->filter()->pluck('reviewer_id'));
+
+        $people = User::where('is_active', true)->where('is_reviewer', true)->whereNotIn('id', $out)->orderBy('name')
+            ->get(['id', 'name', 'designation', 'research_center', 'department']);
+
+        $open = SeedReviewerAssignment::active()->whereIn('reviewer_id', $people->pluck('id'))
+            ->whereHas('application', fn ($q) => $q->whereIn('status', [SeedGrant::CONCEPT_REVIEW, SeedGrant::PROPOSAL_REVIEW]))
+            ->with('application.rounds.reviews')->get()
+            ->reject(fn ($a) => $a->submittedIn($a->application->openRound($a->stage)) !== null)
+            ->countBy('reviewer_id');
+
+        return $people->map(fn (User $u) => [
+            'id'      => $u->id,
+            'name'    => $u->name,
+            'about'   => collect([$u->designation, $u->research_center, $u->department])->filter()->implode(' · '),
+            'open'    => $open[$u->id] ?? 0,
+            'warning' => $this->workflow->nameMatch($u, $application),
+        ])->values();
     }
 
     /** The old screening address: screening is now a step of the application's page. */
@@ -232,9 +271,29 @@ class SubmissionsController extends Controller implements HasMiddleware
 
     public function unassign(Request $request, SeedApplication $application, SeedReviewerAssignment $assignment)
     {
+        abort_unless($assignment->seed_application_id === $application->id, 404);
+
+        if ($assignment->stage === 'concept') {
+            $this->workflow->withdrawReviewer($assignment, $request->user());
+
+            return back()->with('success', $assignment->reviewer->name . ' is withdrawn and has been told. Pick someone else as Reviewer ' . $assignment->label . '.');
+        }
+
         $this->workflow->removeReviewer($assignment);
 
         return back()->with('success', 'Reviewer removed.');
+    }
+
+    /** Concept notes: GMU sends to Reviewer A and B together (or to the one slot left empty). */
+    public function sendToReviewers(Request $request, SeedApplication $application)
+    {
+        $data = $request->validate(['reviewers' => ['required', 'array'], 'reviewers.*' => ['nullable', 'integer']],
+            ['reviewers.required' => 'Pick Reviewer A and Reviewer B.']);
+
+        $this->workflow->sendToReviewers($application, $data['reviewers'], $request->user());
+
+        return redirect()->route('seed.submissions.show', $application)
+            ->with('success', 'Sent. Each reviewer has been told and has ' . Workflow::REVIEW_HOURS . ' hours from now.');
     }
 
     public function startReview(Request $request, SeedApplication $application)

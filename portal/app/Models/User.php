@@ -34,7 +34,7 @@ class User extends Authenticatable
      */
     protected $fillable = [
         'name', 'email', 'password', 'role_id', 'phone', 'department', 'research_center',
-        'is_active', 'must_change_password',
+        'is_active', 'is_reviewer', 'must_change_password',
         'designation', 'employment_type', 'first_appointment_date',
     ];
 
@@ -51,6 +51,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'is_reviewer' => 'boolean',
             'must_change_password' => 'boolean',
             'first_appointment_date' => 'date',
             'profile_completed_at' => 'datetime',
@@ -61,7 +62,7 @@ class User extends Authenticatable
     /** Account changes — role, activation, credentials — are audit-relevant (finding M16). */
     protected function auditableFields(): array
     {
-        return ['name', 'email', 'role_id', 'phone', 'department', 'research_center', 'is_active',
+        return ['name', 'email', 'role_id', 'phone', 'department', 'research_center', 'is_active', 'is_reviewer',
             'designation', 'employment_type', 'first_appointment_date', 'nreims_id'];
     }
 

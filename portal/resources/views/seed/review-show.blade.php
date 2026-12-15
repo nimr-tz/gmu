@@ -13,7 +13,6 @@
     $stage    = $assignment->stage;
     $editable = $assignment->canReview() && $round && $round->isOpen() && ! $review?->isSubmitted();
     $stageName = $stage === 'concept' ? 'Concept note' : 'Full proposal';
-    $recTone = ['accept' => 'border-primary bg-blue-50 text-blue-700', 'revise' => 'border-warn bg-warn-soft text-warn-ink', 'reject' => 'border-danger bg-danger-soft text-danger-ink'];
 @endphp
 
 @section('title', 'Review ' . $application->reference)
@@ -70,27 +69,55 @@
 @else
     {{-- Step 2: the scoring page --}}
     @php $form = $application->call->form(); $maxTotal = $form->maxTotal() ?: 100; $criteriaCount = count($form->criteria()); @endphp
-    <div class="-mx-4 -mt-5 flex flex-col gap-2.5 bg-emerald-700 px-7 pb-8 pt-[18px] text-white lg:-mx-6 lg:-mt-6">
-        <a href="{{ route('seed.reviews.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-emerald-100 hover:text-white"><x-icon name="arrow-left" class="size-3.5" />My reviews</a>
-        <h1 class="max-w-[900px] text-balance text-[28px] font-semibold leading-tight tracking-[-0.025em] text-white">{{ $application->title }}</h1>
-        <div class="flex flex-wrap items-center gap-2 text-[13px] text-emerald-100">
-            <span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md bg-white px-2 text-xs font-semibold text-foreground">{{ $stageName }}{{ $round ? ' · round ' . $round->number : '' }}</span>
-            @if($assignment->coi_status === 'none')<span class="inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md bg-white/15 px-2 text-xs font-medium text-white"><x-icon name="check" class="size-3" />No conflict declared</span>@endif
-            <span class="font-mono text-[12.5px]">{{ $application->reference }}</span>
-            <span>·</span>
-            <span>
-                @if($review?->isSubmitted()) Submitted {{ $review->submitted_at->format('j M Y') }}
-                @elseif($round?->isOpen()) Due {{ $round->due_at?->format('j M Y') }}{{ $review ? ' · draft saved' : '' }}
-                @else This round is closed @endif
-            </span>
+    @php
+        // A concept note runs on the reviewer's own 72 hours (owner, 15 Dec 2026).
+        $clockOn = $stage === 'concept' && $assignment->due_at && $round?->isOpen() && ! $review?->isSubmitted() && $assignment->canReview();
+        $late = $clockOn && $assignment->isLate();
+        $roundName = $stage === 'concept' && $round && $round->number > 1 ? 'Revised concept note' : $stageName;
+    @endphp
+    <div class="-mx-4 -mt-5 bg-emerald-700 px-7 pb-8 pt-[18px] text-white lg:-mx-6 lg:-mt-6">
+        <div class="flex flex-wrap items-end justify-between gap-5">
+            <div class="flex min-w-0 flex-[1_1_480px] flex-col gap-2.5">
+                <a href="{{ route('seed.reviews.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-emerald-100 hover:text-white"><x-icon name="arrow-left" class="size-3.5" />My reviews</a>
+                <h1 class="max-w-[900px] text-balance text-[28px] font-semibold leading-tight tracking-[-0.025em] text-white">{{ $application->title }}</h1>
+                <div class="flex flex-wrap items-center gap-2 text-[13px] text-emerald-100">
+                    <span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md bg-white px-2 text-xs font-semibold text-foreground">{{ $roundName }}{{ $round ? ' · round ' . $round->number : '' }}</span>
+                    @if($stage === 'concept')
+                        <span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md bg-white/15 px-2 text-xs font-medium text-white">You are Reviewer {{ $assignment->label }}</span>
+                        <span class="inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md bg-white/15 px-2 text-xs font-medium text-white"><x-icon name="eye" class="size-3" />Blind: no applicant, mentor or team</span>
+                    @endif
+                    @if($assignment->coi_status === 'none' && $stage === 'proposal')<span class="inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md bg-white/15 px-2 text-xs font-medium text-white"><x-icon name="check" class="size-3" />No conflict declared</span>@endif
+                    <span class="font-mono text-[12.5px]">{{ $application->reference }}</span>
+                    @if($review?->isSubmitted()) <span>·</span><span>Submitted {{ $review->submitted_at->format('j M Y H:i') }}</span>
+                    @elseif($stage === 'proposal' && $round?->isOpen()) <span>·</span><span>Due {{ $round->due_at?->format('j M Y') }}{{ $review ? ' · draft saved' : '' }}</span>
+                    @elseif($review) <span>·</span><span>Draft saved {{ $review->updated_at->format('j M H:i') }}</span>
+                    @elseif(! $round?->isOpen()) <span>·</span><span>This round is closed</span>
+                    @endif
+                </div>
+            </div>
+
+            {{-- The reviewer's time: white on emerald, then a red card with white numbers once it runs out. --}}
+            @if($clockOn)
+                <div x-data="{ late: @js($late) }" x-on:countdown-done="late = true"
+                     class="flex min-w-[240px] flex-col items-end gap-1 rounded-2xl px-5 py-3.5 text-right ring-1 ring-inset" :class="late ? 'bg-danger ring-danger' : 'bg-white/10 ring-white/20'">
+                    <span class="text-[12.5px] font-medium uppercase tracking-[0.06em]" :class="late ? 'text-white' : 'text-emerald-100'" x-text="late ? 'Time is up' : 'Your time left'">{{ $late ? 'Time is up' : 'Your time left' }}</span>
+                    <x-countdown :to="$assignment->due_at" hours class="text-[44px] font-semibold leading-none tracking-[-0.02em] text-white" />
+                    <span class="text-[12.5px]" :class="late ? 'text-white' : 'text-emerald-100'">
+                        <span x-text="late ? 'Ended' : 'Ends'">{{ $late ? 'Ended' : 'Ends' }}</span> {{ $assignment->due_at->format('j M Y H:i') }} EAT
+                    </span>
+                </div>
+            @endif
         </div>
     </div>
 
     <div class="flex flex-col gap-5 pt-6">
+        @if($late)
+            <x-alert tone="danger" title="Your {{ \App\Services\SeedGrant\Workflow::REVIEW_HOURS }} hours have ended">GMU has been told. You can still submit your review until GMU asks someone else. If you can’t review it, say so at the foot of the form so GMU can move on.</x-alert>
+        @endif
         @if($previousRound)
             <section class="overflow-hidden rounded-[14px] border border-warn-line bg-warn-soft/50">
                 <header class="flex items-center gap-2.5 border-b border-warn-line bg-warn-soft px-[18px] py-3"><x-icon name="history" class="size-4 text-warn-ink" /><h2 class="text-sm font-semibold text-amber-900">Since round {{ $previousRound->number }}</h2></header>
-                <div class="grid gap-[18px] px-[18px] py-4 md:grid-cols-3">
+                <div class="grid gap-[18px] px-[18px] py-4 md:grid-cols-2 xl:grid-cols-4">
                     @if($previousReview)
                         <div><p class="text-[13px] text-muted-foreground">You recommended <strong class="text-foreground">{{ SeedReview::RECOMMENDATIONS[$previousReview->recommendation] ?? '—' }}</strong> and wrote:</p><p class="mt-1 whitespace-pre-line text-[13.5px] leading-relaxed text-gray-800">{{ $previousReview->comments }}</p></div>
                     @endif
@@ -99,6 +126,20 @@
                     @endif
                     @if($previousRound->response)
                         <div><p class="text-[13px] font-semibold">The applicant’s response</p><p class="mt-1 whitespace-pre-line text-[13.5px] leading-relaxed text-gray-800">{{ $previousRound->response }}</p></div>
+                    @endif
+                    @if($changed !== null)
+                        @php $names = collect($form->sections($stage))->map(fn ($s) => $s[0])->put('title', 'Project title')->put('budget', $stage === 'concept' ? 'Estimated budget' : 'Detailed budget'); @endphp
+                        <div><p class="text-[13px] text-muted-foreground">What changed since round {{ $previousRound->number }}:</p>
+                            @if($changed)
+                                <ul class="mt-1.5 flex flex-col gap-1">
+                                    @foreach($changed as $key)
+                                        <li><a href="#{{ $key === 'budget' || $key === 'title' ? 'note-' . $key : $stage . '-' . $key }}" class="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-gray-800 hover:underline"><span class="size-1.5 rounded-full bg-sky-500"></span>{{ $names[$key] ?? $key }}</a></li>
+                                    @endforeach
+                                </ul>
+                            @else
+                                <p class="mt-1 text-[13.5px] text-gray-800">No section was changed. Read the applicant’s response.</p>
+                            @endif
+                        </div>
                     @endif
                 </div>
             </section>
@@ -115,7 +156,7 @@
                         <div class="border-t border-border bg-gray-50 p-[18px]">@include('seed.partials.content', ['stage' => 'concept'])</div>
                     </details>
                 @endif
-                @include('seed.partials.content', ['stage' => $stage])
+                @include('seed.partials.content', ['stage' => $stage, 'blind' => $stage === 'concept', 'changed' => $changed])
             </div>
 
             {{-- Scoring --}}
@@ -179,22 +220,65 @@
 
                     <section class="overflow-hidden rounded-[14px] border border-border">
                         <div class="flex flex-col gap-4 bg-card p-4">
+                            {{-- The recommendation: what each one means before it is chosen, and a comments box that asks for what that choice needs. --}}
+                            @php
+                                $sheet = [
+                                    'accept' => ['check', 'bg-primary', 'border-primary bg-blue-50', 'It can go forward as it is.',
+                                        $stage === 'concept' ? 'Your comments become points for the full proposal, if it is shortlisted.' : 'Your comments go to the applicant with the decision.',
+                                        'What is strong, and what to strengthen', 'For example: the problem is clear and the setting is well chosen. In the full proposal, say how the sites will be sampled.'],
+                                    'revise' => ['rotate-ccw', 'bg-amber-500', 'border-warn bg-warn-soft', 'It can’t go forward until it is fixed.',
+                                        $stage === 'concept' ? 'The applicant revises it from your comments, and you review the revision.' : 'The applicant revises it from your comments.',
+                                        'What must change, section by section', 'For example: B3 measures something other than the aim in B2. Align them. D: break down the data collectors’ costs.'],
+                                    'reject' => ['x-circle', 'bg-danger', 'border-danger bg-danger-soft', 'It should not go forward.',
+                                        'Say why, plainly. GMU decides with the other review.',
+                                        'Why it should not go forward', 'For example: the study does not address an implementation problem, so it is outside this call.'],
+                                ];
+                                // One button per section: the code on the button, the full name put into the comments.
+                                $sectionChips = collect($form->sections($stage))->values()->map(fn ($s, $i) => preg_match('/^(\d+)\.\s*(.+)$/', $s[0], $m)
+                                    ? ['B' . $m[1], 'B' . $m[1] . ' ' . $m[2]]
+                                    : (str_starts_with($s[0], 'C.') ? ['C', 'C ' . trim(substr($s[0], 2))] : [(string) ($i + 1), $s[0]]));
+                                if ($stage === 'concept') { $sectionChips->push(['D', 'D Estimated budget']); }
+                            @endphp
                             <fieldset>
                                 <legend class="mb-2 text-[13.5px] font-semibold">Your recommendation</legend>
-                                <div class="grid grid-cols-3 gap-2">
+                                <div class="flex flex-col gap-2">
                                     @foreach(SeedReview::RECOMMENDATIONS as $value => $label)
-                                        <label class="flex h-[42px] cursor-pointer items-center justify-center rounded-[9px] border-[1.5px] text-sm font-semibold transition-colors has-[:disabled]:cursor-not-allowed"
-                                               :class="rec === '{{ $value }}' ? '{{ $recTone[$value] ?? '' }}' : (tried && ! rec ? 'border-danger bg-card text-gray-700' : 'border-input bg-card text-gray-700 hover:bg-gray-50')">
-                                            <input type="radio" class="sr-only" name="recommendation" value="{{ $value }}" x-model="rec" @checked(old('recommendation', $review?->recommendation) === $value) @disabled(! $editable)>{{ $label }}
+                                        @php [$icon, $tile, $on, $means, $then] = $sheet[$value]; @endphp
+                                        <label class="flex cursor-pointer items-start gap-3 rounded-xl border-[1.5px] px-3.5 py-3 transition-colors has-[:disabled]:cursor-not-allowed"
+                                               :class="rec === '{{ $value }}' ? '{{ $on }}' : (tried && ! rec ? 'border-danger bg-card' : 'border-input bg-card hover:bg-gray-50')">
+                                            <input type="radio" class="sr-only" name="recommendation" value="{{ $value }}" x-model="rec" @checked(old('recommendation', $review?->recommendation) === $value) @disabled(! $editable)>
+                                            <span class="grid size-8 shrink-0 place-items-center rounded-lg text-white transition-colors" :class="rec === '{{ $value }}' ? '{{ $tile }}' : 'bg-gray-300'" aria-hidden="true"><x-icon :name="$icon" class="size-4" /></span>
+                                            <span class="flex min-w-0 flex-col gap-0.5">
+                                                <span class="text-[14px] font-semibold">{{ $label }}</span>
+                                                <span class="text-[13px] text-gray-700">{{ $means }}</span>
+                                                <span class="text-xs text-muted-foreground" x-show="rec === '{{ $value }}'" x-cloak>{{ $then }}</span>
+                                            </span>
                                         </label>
                                     @endforeach
                                 </div>
                             </fieldset>
-                            <label class="flex flex-col gap-1.5">
-                                <span class="text-[13.5px] font-semibold">Comments for the applicant</span>
-                                <textarea name="comments" class="textarea" rows="6" x-model="comments" :aria-invalid="tried && ! comments.trim() ? 'true' : 'false'" @readonly(! $editable)></textarea>
-                                <span class="text-xs text-muted-foreground">Shared with the applicant without your name.</span>
-                            </label>
+                            <div class="flex flex-col gap-1.5">
+                                <label for="review-comments" class="text-[13.5px] font-semibold">
+                                    Comments for the applicant
+                                    <span class="block text-[12.5px] font-normal text-muted-foreground" x-text="{{ json_encode(collect($sheet)->map(fn ($r) => $r[5])) }}[rec] ?? 'Choose your recommendation first.'"></span>
+                                </label>
+                                @if($editable)
+                                    {{-- Name a section in one click, so the applicant knows exactly where to look. --}}
+                                    <div class="flex flex-wrap gap-1">
+                                        <span class="mr-1 self-center text-xs text-muted-foreground">Point to</span>
+                                        @foreach($sectionChips as [$code, $name])
+                                            <button type="button" title="{{ $name }}" aria-label="Add “{{ $name }}” to your comments" class="h-6 min-w-7 rounded-md bg-gray-100 px-1.5 font-mono text-[11.5px] font-medium text-gray-700 hover:bg-emerald-50 hover:text-emerald-800"
+                                                    x-on:click="const t = $refs.comments; comments += (comments && ! comments.endsWith('\n') ? '\n' : '') + @js($name) + ': '; t.value = comments; t.focus(); t.setSelectionRange(t.value.length, t.value.length)">{{ $code }}</button>
+                                        @endforeach
+                                    </div>
+                                @endif
+                                <textarea id="review-comments" name="comments" class="textarea" rows="7" x-model="comments" x-ref="comments" :aria-invalid="tried && ! comments.trim() ? 'true' : 'false'"
+                                          :placeholder="{{ json_encode(collect($sheet)->map(fn ($r) => $r[6])) }}[rec] ?? ''" @readonly(! $editable)></textarea>
+                                <span class="flex justify-between gap-3 text-xs text-muted-foreground">
+                                    <span>The applicant reads them as {{ $stage === 'concept' ? 'Reviewer ' . $assignment->label : 'a reviewer' }}, never with your name.</span>
+                                    <span class="tabular-nums" x-text="(comments.trim() ? comments.trim().split(/\s+/).length : 0) + ' words'"></span>
+                                </span>
+                            </div>
                             <label class="flex flex-col gap-1.5">
                                 <span class="text-[13.5px] font-semibold">Confidential note to GMU <span class="font-normal text-muted-foreground">(optional)</span></span>
                                 <textarea name="confidential_note" class="textarea" rows="2" @readonly(! $editable)>{{ old('confidential_note', $review?->confidential_note) }}</textarea>
@@ -219,6 +303,11 @@
                             <div class="flex flex-col gap-3 px-6 py-[22px]">
                                 <h2 id="confirm-title" class="text-[19px] font-semibold tracking-[-0.015em]">Submit your review?</h2>
                                 <p class="text-sm leading-normal text-gray-700">You cannot change it afterwards.</p>
+                                <div class="flex flex-col gap-1 rounded-[10px] border border-border px-3.5 py-3">
+                                    <span class="text-xs text-muted-foreground">What the applicant will read</span>
+                                    <b class="text-[13.5px] font-semibold">{{ $stage === 'concept' ? 'Reviewer ' . $assignment->label : 'A reviewer' }} recommends <span x-text="({{ json_encode(SeedReview::RECOMMENDATIONS) }}[rec] ?? '').toLowerCase()"></span></b>
+                                    <p class="line-clamp-4 whitespace-pre-line text-[13px] text-gray-700" x-text="comments"></p>
+                                </div>
                                 <dl class="mt-1 grid grid-cols-2 gap-2.5">
                                     <div class="rounded-[10px] bg-muted px-3.5 py-3"><dt class="text-xs text-muted-foreground">Recommendation</dt><dd class="mt-0.5 text-[15px] font-semibold" x-text="{{ json_encode(SeedReview::RECOMMENDATIONS) }}[rec] ?? '—'"></dd></div>
                                     <div class="rounded-[10px] bg-muted px-3.5 py-3"><dt class="text-xs text-muted-foreground">{{ $stage === 'proposal' ? 'Your total' : 'Stage' }}</dt><dd class="mt-0.5 text-[15px] font-semibold">@if($stage === 'proposal')<span x-text="total"></span> / {{ S::trimNumber($maxTotal) }}@else{{ $stageName }}@endif</dd></div>
@@ -231,6 +320,26 @@
                         </div>
                     </div>
                 </form>
+
+                {{-- Concept notes: a way to say they cannot review it; GMU is told at once. --}}
+                @if($editable && $stage === 'concept')
+                    <div class="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3" x-data="{ open: @js($errors->has('review')) }">
+                        <button type="button" class="flex items-center justify-between gap-2 text-left text-[13px] font-medium text-muted-foreground hover:text-foreground" x-on:click="open = ! open" :aria-expanded="open">
+                            <span>I can’t review this</span><x-icon name="chevron-down" class="size-4 transition-transform" ::class="open && 'rotate-180'" />
+                        </button>
+                        <form method="POST" action="{{ route('seed.reviews.decline', $assignment) }}" class="flex flex-col gap-2 border-t border-gray-100 pt-2.5" x-show="open" x-cloak>
+                            @csrf
+                            @error('review')<span class="error-text">{{ $message }}</span>@enderror
+                            <label class="flex flex-col gap-1"><span class="text-[13px]">Tell GMU why <span class="text-muted-foreground">(optional)</span></span>
+                                <textarea name="decline_note" rows="2" class="textarea text-[13px]" placeholder="For example: I know who wrote it, or it is outside my field"></textarea></label>
+                            <span class="text-xs text-muted-foreground">GMU is told at once and asks someone else. A saved draft is not sent.</span>
+                            <div class="flex justify-end gap-2">
+                                <x-button variant="ghost" x-on:click="open = false">Cancel</x-button>
+                                <x-button type="submit" variant="primary">Tell GMU I can’t review it</x-button>
+                            </div>
+                        </form>
+                    </div>
+                @endif
             </aside>
         </div>
     </div>

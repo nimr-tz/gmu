@@ -81,7 +81,7 @@
                                     <span class="min-w-0 leading-tight"><a href="{{ route('admin.users.show', $user) }}" class="font-medium hover:text-ok-ink">{{ $user->name }}</a><span class="block truncate text-xs text-muted-foreground">{{ $user->email }}</span></span>
                                 </div>
                             </td>
-                            <td class="border-b border-gray-100 p-3"><span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ R::chip($user->role?->name) }}">{{ R::label($user->role?->name, $user->role?->display_name) }}</span></td>
+                            <td class="border-b border-gray-100 p-3"><span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ R::chip($user->role?->name) }}">{{ R::label($user->role?->name, $user->role?->display_name) }}</span>@if($user->is_reviewer)<span class="ml-1 inline-flex h-[22px] items-center whitespace-nowrap rounded-md bg-emerald-50 px-2 text-xs font-medium text-emerald-700">Reviewer</span>@endif</td>
                             <td class="border-b border-gray-100 p-3 text-[13px] text-gray-600">{{ $user->department ?: '—' }}</td>
                             <td class="border-b border-gray-100 p-3"><span class="inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $user->is_active ? 'bg-blue-50 text-ok-ink' : 'bg-gray-100 text-gray-700' }}"><span class="size-1.5 rounded-full {{ $user->is_active ? 'bg-primary' : 'bg-gray-400' }}"></span>{{ $user->is_active ? 'Active' : 'Deactivated' }}</span></td>
                             <td class="whitespace-nowrap border-b border-gray-100 p-3 text-[13px]">

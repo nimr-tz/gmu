@@ -59,6 +59,10 @@ class SeedGrantDemoSeeder extends Seeder
             $this->person('Dr Anna Mkumbo', 'a.mkumbo', 'research_scientist', 'Mwanza Centre', 14),
             $this->person('Dr Musa Mwita', 'm.mwita', 'research_scientist', 'Amani Centre', 10),
         ];
+        // GMU picks concept-note reviewers only from people with the Reviewer role.
+        foreach ($this->reviewers as $reviewer) {
+            $reviewer->forceFill(['is_reviewer' => true])->save();
+        }
 
         [$seed, $briefs, $lab] = $this->calls();
 
@@ -370,7 +374,24 @@ class SeedGrantDemoSeeder extends Seeder
     {
         // Two of the four reviewers, in turn, so each has a realistic share.
         $pairs = [[0, 1], [0, 2], [1, 3], [0, 3], [1, 2], [2, 3]];
-        foreach ($pairs[crc32($app->reference) % count($pairs)] as $r) {
+        $pair = $pairs[crc32($app->reference) % count($pairs)];
+
+        // Concept notes: Reviewer A and B together. Their clocks are set back by a varied
+        // amount (fixed by the reference), so the demo shows fresh, unopened, nearly out and
+        // out-of-time reviews.
+        if ($app->fresh()->stage() === 'concept') {
+            $this->workflow->sendToReviewers($app->fresh(), ['A' => $this->reviewers[$pair[0]]->id, 'B' => $this->reviewers[$pair[1]]->id], $this->gmu);
+            $hoursAgo = [[5, 5], [30, 30], [60, 60], [75, 50]][crc32($app->reference . 'clock') % 4];
+            foreach ($app->assignments()->where('stage', 'concept')->active()->get() as $i => $slot) {
+                $sent = now()->subHours($hoursAgo[$i] ?? 5)->subMinutes(17 * ($i + 1));
+                $slot->update(['sent_at' => $sent, 'due_at' => $sent->copy()->addHours(\App\Services\SeedGrant\Workflow::REVIEW_HOURS),
+                    'opened_at' => $i === 0 ? $sent->copy()->addHours(2) : null]);
+            }
+
+            return;
+        }
+
+        foreach ($pair as $r) {
             $reviewer = $this->reviewers[$r];
             $assignment = $this->workflow->assignReviewer($app->fresh(), $reviewer, $this->gmu);
             $this->workflow->declareInterest($assignment, false, null);

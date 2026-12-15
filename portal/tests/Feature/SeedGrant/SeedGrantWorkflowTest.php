@@ -47,8 +47,8 @@ class SeedGrantWorkflowTest extends TestCase
         $this->pi = $this->user('pi', ['name' => 'Neema Mushi', 'research_center' => 'Mwanza Centre',
             'employment_type' => 'permanent', 'first_appointment_date' => now()->subYears(3)]);
         $this->gmu = $this->user('coordinator');
-        $this->reviewerA = $this->user('research_scientist', ['name' => 'Peter Mboya']);
-        $this->reviewerB = $this->user('research_scientist', ['name' => 'Sara Kimaro']);
+        $this->reviewerA = $this->user('research_scientist', ['name' => 'Peter Mboya', 'is_reviewer' => true]);
+        $this->reviewerB = $this->user('research_scientist', ['name' => 'Sara Kimaro', 'is_reviewer' => true]);
         $this->user('drcp');
         $this->user('dg');
     }
@@ -104,9 +104,18 @@ class SeedGrantWorkflowTest extends TestCase
         return $application->fresh();
     }
 
-    /** GMU adds two reviewers, both declare no conflict, and the round opens. */
+    /**
+     * Concept notes: GMU sends to Reviewer A and B together. Full proposals: GMU adds
+     * two reviewers, both declare no conflict, and the round opens.
+     */
     private function sendToReviewers(SeedApplication $application): void
     {
+        if ($application->fresh()->stage() === 'concept') {
+            $this->actingAs($this->gmu)->post(route('seed.submissions.send-to-reviewers', $application),
+                ['reviewers' => ['A' => $this->reviewerA->id, 'B' => $this->reviewerB->id]])->assertSessionHasNoErrors();
+
+            return;
+        }
         foreach ([$this->reviewerA, $this->reviewerB] as $reviewer) {
             $this->actingAs($this->gmu)->post(route('seed.submissions.assign', $application), ['reviewer_id' => $reviewer->id])->assertSessionHasNoErrors();
         }
@@ -180,19 +189,22 @@ class SeedGrantWorkflowTest extends TestCase
         $this->assertSame(S::SUBMITTED, $application->status);
         $this->assertSame(4_800_000, $application->budgetTotal('concept'));
 
-        // GMU screening, then reviewers. Fewer than two reviewers cannot start.
+        // GMU screening, then Reviewer A and B together: one alone cannot be sent.
         $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES])
             ->assertSessionHasNoErrors();
         $this->assertSame(S::SCREENED, $application->fresh()->status);
-        $this->actingAs($this->gmu)->post(route('seed.submissions.start-review', $application))->assertSessionHasErrors('reviewers');
+        $this->actingAs($this->gmu)->post(route('seed.submissions.send-to-reviewers', $application), ['reviewers' => ['A' => $this->reviewerA->id]])
+            ->assertSessionHasErrors('reviewers.B');
+        $this->assertSame(0, SeedReviewerAssignment::count());
 
         $this->sendToReviewers($application);
         $this->assertSame(S::CONCEPT_REVIEW, $application->fresh()->status);
 
-        // Round 1: split; GMU asks for a revision.
+        // Round 1: GMU's decision is locked until both are in; then a split comes to GMU, which asks for a revision.
         $this->review($this->reviewerA, $application, 'accept');
+        $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $application), ['decision' => 'advance'])->assertSessionHasErrors('decision');
         $this->review($this->reviewerB, $application, 'revise');
-        $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $application), ['decision' => 'revise'])->assertSessionHasErrors('decision_note');
+        $this->assertSame(S::CONCEPT_REVIEW, $application->fresh()->status);
         $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $application), ['decision' => 'revise', 'decision_note' => 'Name a framework.'])
             ->assertSessionHasNoErrors();
         $this->assertSame(S::CONCEPT_REVISION, $application->fresh()->status);
@@ -202,12 +214,19 @@ class SeedGrantWorkflowTest extends TestCase
             ->assertOk()->assertSee('Reviewer A')->assertSee('Name a framework.')
             ->assertDontSee('Peter Mboya')->assertDontSee('Sara Kimaro')->assertDontSee('Only for GMU.');
 
-        // Response opens round 2 with the same reviewers.
+        // Response opens round 2 straight away, with the same two reviewers and fresh 72 hours each.
+        $this->travel(2)->days();
         $this->actingAs($this->pi)->post(route('seed.applications.submit', $application), $this->conceptForm(['response' => 'Added CFIR.']))
             ->assertSessionHasNoErrors();
         $application->refresh();
         $this->assertSame(S::CONCEPT_REVIEW, $application->status);
         $this->assertSame(2, $application->latestRound()->number);
+        $this->assertNull($application->latestRound()->due_at);
+        foreach (SeedReviewerAssignment::where('stage', 'concept')->get() as $slot) {
+            $this->assertEqualsWithDelta(now()->addHours(72)->timestamp, $slot->due_at->timestamp, 1);
+            $this->assertNull($slot->opened_at);
+            $this->assertSame(2, $slot->reviewer->notifications()->where('type', 'seed_review')->count());
+        }
 
         $this->review($this->reviewerA, $application, 'accept');
         $this->review($this->reviewerB, $application, 'accept');
@@ -342,39 +361,36 @@ class SeedGrantWorkflowTest extends TestCase
         $this->actingAs($drcp)->get(route('seed.applications.show', $application))->assertForbidden();
     }
 
-    public function test_a_reviewer_declares_before_seeing_the_application_and_a_conflict_removes_them(): void
+    public function test_a_concept_reviewer_reads_the_note_blind_with_no_declaration(): void
     {
         $application = $this->applyAndSubmitConcept();
         $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES]);
-        $this->actingAs($this->gmu)->post(route('seed.submissions.assign', $application), ['reviewer_id' => $this->reviewerA->id]);
-        $assignment = SeedReviewerAssignment::firstOrFail();
+        $this->sendToReviewers($application);
+        $assignment = SeedReviewerAssignment::where('reviewer_id', $this->reviewerA->id)->firstOrFail();
+        $this->assertSame('none', $assignment->coi_status);
+        $this->assertNull($assignment->opened_at);
 
+        // Double-blind: the study, but not the applicant, centre, mentor or team.
         $this->actingAs($this->reviewerA)->get(route('seed.reviews.show', $assignment))
-            ->assertOk()->assertSee('Declare your interests')->assertDontSee($this->words(60));
+            ->assertOk()->assertDontSee('Declare your interests')->assertSee($this->words(60))
+            ->assertDontSee('Neema Mushi')->assertDontSee('Joseph Kweka')->assertDontSee('Halima Said')->assertDontSee('Mwanza Centre')
+            ->assertSee('I can’t review this', false);
+        $this->assertNotNull($assignment->fresh()->opened_at);
 
-        $this->actingAs($this->reviewerB)->get(route('seed.reviews.show', $assignment))->assertForbidden();
-
-        $this->actingAs($this->reviewerA)->post(route('seed.reviews.declare', $assignment), ['conflict' => '1'])->assertSessionHasErrors('coi_note');
-        $this->actingAs($this->reviewerA)->post(route('seed.reviews.declare', $assignment), ['conflict' => '1', 'coi_note' => 'Same section.'])
-            ->assertSessionHasNoErrors();
-
-        $this->assertFalse($assignment->fresh()->isActive());
-        $this->assertSame(1, $this->gmu->notifications()->where('type', 'seed_conflict')->count());
-        $this->actingAs($this->gmu)->post(route('seed.submissions.assign', $application), ['reviewer_id' => $this->pi->id])
-            ->assertSessionHasErrors('reviewer_id');
+        $stranger = $this->user('research_scientist', ['is_reviewer' => true]);
+        $this->actingAs($stranger)->get(route('seed.reviews.show', $assignment))->assertForbidden();
     }
 
-    public function test_a_reviewer_can_declare_straight_after_being_assigned(): void
+    public function test_concept_notes_never_take_reviewers_one_at_a_time(): void
     {
         $application = $this->applyAndSubmitConcept();
         $workflow = app(\App\Services\SeedGrant\Workflow::class);
         $workflow->screen($application, $this->gmu, [], 'eligible', null);
 
-        // The assignment object returned by the workflow, not a fresh copy from the database.
-        $assignment = $workflow->assignReviewer($application->fresh(), $this->reviewerA, $this->gmu);
-        $workflow->declareInterest($assignment, false, null);
-
-        $this->assertTrue($assignment->fresh()->canReview());
+        $this->actingAs($this->gmu)->post(route('seed.submissions.assign', $application), ['reviewer_id' => $this->reviewerA->id])
+            ->assertSessionHasErrors('reviewer_id');
+        $this->actingAs($this->gmu)->post(route('seed.submissions.start-review', $application))->assertSessionHasErrors('status');
+        $this->assertSame(0, SeedReviewerAssignment::count());
     }
 
     // ── NIMR's Stage One form ──────────────────────────────────────────────
@@ -640,8 +656,15 @@ class SeedGrantWorkflowTest extends TestCase
         $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()
             ->assertSee('The concept note deadline has passed')->assertSee('Concept notes closed')->assertSee('end of 30 Nov 2026')
             ->assertDontSee('Continue writing');
+        // The dashboard says they missed it, not that nothing needs them, and promises no shortlist.
         $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()
-            ->assertDontSee('Continue writing')->assertDontSee('Send it now');
+            ->assertDontSee('Continue writing')->assertDontSee('Send it now')
+            ->assertSee('wasn’t submitted before the deadline, 30 Nov 2026', false)
+            ->assertSee('Deadline passed 30 Nov')->assertSee('No open applications')
+            ->assertDontSee('Nothing needs you right now')->assertDontSee('if shortlisted');
+        // The call is over for them: grey on the calls page and the call page.
+        $this->actingAs($this->pi)->get(route('seed.calls.index'))->assertOk()->assertSee('tint-closed');
+        $this->actingAs($this->pi)->get(route('seed.calls.show', $this->call))->assertOk()->assertSee('tint-closed');
         $this->actingAs($this->pi)->get(route('seed.mine'))->assertRedirect(route('seed.applications.show', $application));
     }
 
@@ -685,15 +708,13 @@ class SeedGrantWorkflowTest extends TestCase
 
     public function test_the_applicant_sees_a_missed_response_date_as_late_never_as_today(): void
     {
+        // Only a full proposal's revision has a response date; a concept note's has none.
         $this->travelTo(Carbon::parse('2026-12-01 09:00', 'Africa/Dar_es_Salaam'));
         $application = $this->applyAndSubmitConcept();
-        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES])->assertSessionHasNoErrors();
-        $this->sendToReviewers($application);
-        $this->review($this->reviewerA, $application, 'revise');
-        $this->review($this->reviewerB, $application, 'revise');
-        $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $application), [
+        $application->forceFill(['status' => S::PROPOSAL_REVISION, 'proposal_submitted_at' => now()])->save();
+        $application->rounds()->create(['stage' => 'proposal', 'number' => 1, 'due_at' => '2026-11-28',
             'decision' => 'revise', 'decision_note' => 'Name a framework.', 'response_due_at' => '2026-12-10',
-        ])->assertSessionHasNoErrors();
+            'decided_by' => $this->gmu->id, 'decided_at' => now()]);
 
         // On the due day itself the response is not late yet.
         $this->travelTo(Carbon::parse('2026-12-10 16:00', 'Africa/Dar_es_Salaam'));
@@ -711,21 +732,24 @@ class SeedGrantWorkflowTest extends TestCase
         $application = $this->applyAndSubmitConcept();
         $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES]);
 
-        $rival = $this->user('pi', ['name' => 'Rival Applicant', 'employment_type' => 'contract', 'first_appointment_date' => now()->subYear()]);
+        // Even holding the Reviewer role, they are never picked.
+        $rival = $this->user('pi', ['name' => 'Rival Applicant', 'employment_type' => 'contract', 'first_appointment_date' => now()->subYear(), 'is_reviewer' => true]);
         $this->actingAs($rival)->post(route('seed.apply'))->assertRedirect();
         $dg = User::whereHas('role', fn ($q) => $q->where('name', 'dg'))->first();
-        $dg->update(['name' => 'Prof Director Generalname']);   // a fixed, unmistakable name
+        $dg->update(['name' => 'Prof Director Generalname', 'is_reviewer' => true]);   // a fixed, unmistakable name
 
-        foreach ([$rival, $dg] as $who) {
-            $this->actingAs($this->gmu)->post(route('seed.submissions.assign', $application), ['reviewer_id' => $who->id])
-                ->assertSessionHasErrors('reviewer_id');
+        foreach ([$rival, $dg, $this->pi] as $who) {
+            $this->actingAs($this->gmu)->post(route('seed.submissions.send-to-reviewers', $application), ['reviewers' => ['A' => $who->id, 'B' => $this->reviewerB->id]])
+                ->assertSessionHasErrors('reviewers.A');
         }
+        // Only people with the Reviewer role are listed.
+        $this->user('research_scientist', ['name' => 'Plain Staffmember']);
         $this->assertSame(0, SeedReviewerAssignment::count());
 
         // The refusal names them once (the flashed error); after that the picker never lists them.
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $application))->assertOk();
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $application))->assertOk()
-            ->assertSee($this->reviewerA->name)->assertDontSee('Rival Applicant')->assertDontSee('Prof Director Generalname');
+            ->assertSee($this->reviewerA->name)->assertDontSee('Rival Applicant')->assertDontSee('Prof Director Generalname')->assertDontSee('Plain Staffmember');
     }
 
     public function test_each_role_lands_on_its_own_dashboard(): void
@@ -828,9 +852,9 @@ class SeedGrantWorkflowTest extends TestCase
 
         // The page now opens on concept review; the screening step stays as its record.
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $application))->assertOk()
-            ->assertSee('Step 3 of 8 · Concept review')->assertSee('Reviewers · concept note')->assertDontSee('Checked by the portal');
+            ->assertSee('Step 3 of 8 · Concept review')->assertSee('Send to Reviewer A and B')->assertDontSee('Checked by the portal');
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', [$application, 'step' => 1]))->assertOk()
-            ->assertSee('Screening record')->assertSee('Next: GMU assigns at least 2 reviewers.')
+            ->assertSee('Screening record')->assertSee('Next: GMU sends it to Reviewer A and Reviewer B.')
             ->assertSee('You are looking at a step already done')->assertDontSee('Return to applicant');
 
         // A step not reached yet opens the current one instead, and History lists what happened.

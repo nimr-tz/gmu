@@ -91,6 +91,7 @@ Route::middleware(['auth'])->group(function () {
             Route::delete('reviewers/{assignment}',     [SeedGrant\SubmissionsController::class, 'unassign'])->name('unassign');
             Route::post('start-review',                 [SeedGrant\SubmissionsController::class, 'startReview'])->name('start-review');
             Route::post('decide',                       [SeedGrant\SubmissionsController::class, 'decide'])->name('decide');
+            Route::post('send-to-reviewers',            [SeedGrant\SubmissionsController::class, 'sendToReviewers'])->name('send-to-reviewers');
             Route::post('issue-agreement',              [SeedGrant\SubmissionsController::class, 'issueAgreement'])->name('issue-agreement');
             Route::post('signed-agreement',             [SeedGrant\SubmissionsController::class, 'uploadSignedAgreement'])->name('signed-agreement');
         });
@@ -108,6 +109,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('reviews/{assignment}/declare',[SeedGrant\ReviewsController::class, 'declare'])->name('reviews.declare');
         Route::put('reviews/{assignment}',         [SeedGrant\ReviewsController::class, 'save'])->name('reviews.save');
     });
+        Route::post('reviews/{assignment}/decline',[SeedGrant\ReviewsController::class, 'decline'])->name('reviews.decline');
 
     Route::middleware(['role:admin,coordinator'])->prefix('admin')->name('admin.')->group(function () {
         Route::resource('users', UsersController::class);

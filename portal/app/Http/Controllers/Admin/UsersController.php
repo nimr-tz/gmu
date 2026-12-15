@@ -107,10 +107,12 @@ class UsersController extends Controller
             'department'      => 'nullable|string|max:255',
             'research_center' => 'nullable|string|max:255',
             'is_active'       => 'nullable|boolean',
+            'is_reviewer'     => 'nullable|boolean',
         ]);
 
         $data['email']     = mb_strtolower(trim($data['email']));
         $data['is_active'] = $request->boolean('is_active', true);
+        $data['is_reviewer'] = $request->boolean('is_reviewer');
 
         $localPassword = filled($data['password'] ?? null);
 
@@ -160,6 +162,7 @@ class UsersController extends Controller
             'department'      => 'nullable|string|max:255',
             'research_center' => 'nullable|string|max:255',
             'is_active'       => 'nullable|boolean',
+            'is_reviewer'     => 'nullable|boolean',
             'password'        => ['nullable', 'string', \Illuminate\Validation\Rules\Password::defaults(), 'confirmed'],
         ]);
 
@@ -171,6 +174,7 @@ class UsersController extends Controller
         }
 
         $data['is_active'] = $request->boolean('is_active');
+        $data['is_reviewer'] = $request->boolean('is_reviewer');
 
         // Someone must always be able to give out roles.
         if ($this->isLastAdmin($user) && (! $data['is_active'] || (int) ($data['role_id'] ?? 0) !== $user->role_id)) {

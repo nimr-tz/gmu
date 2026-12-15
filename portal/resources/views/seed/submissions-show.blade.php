@@ -130,7 +130,7 @@
         @if($means)
             <x-kpi tone="pink" title="Mean score" :value="S::trimNumber($means['total']) . ' / ' . S::trimNumber($maxTotal)"
                    :note="$meets ? 'Above the funding line of ' . S::trimNumber($form->passMark()) : 'Below the funding line of ' . S::trimNumber($form->passMark())" />
-        @elseif($open)
+        @elseif($open && $stage === 'proposal')
             <x-kpi tone="pink" title="Reviews in" :value="$open->reviews->filter->isSubmitted()->count() . ' of ' . $application->activeAssignments()->count()" :note="'Due ' . $due($open->due_at)" />
         @else
             <x-kpi tone="pink" title="Length" :value="$application->pageEstimate('concept') . ' pages'" />
@@ -148,8 +148,10 @@
         @include('seed.submission.history')
     @elseif($shown === 1)
         @include('seed.submission.screening', $shared)
-    @elseif($shown === 2 || $shown === 4)
-        @include('seed.submission.review', $shared + ['viewStage' => $shown === 2 ? 'concept' : 'proposal'])
+    @elseif($shown === 2)
+        @include('seed.submission.concept-review', $shared)
+    @elseif($shown === 4)
+        @include('seed.submission.review', $shared + ['viewStage' => 'proposal'])
     @elseif($shown === 3)
         <div class="flex flex-col gap-4">
             @if($isCurrent)@include('seed.submission.status-box', $shared)@endif

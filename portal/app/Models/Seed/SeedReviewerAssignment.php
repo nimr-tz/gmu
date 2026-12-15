@@ -15,11 +15,13 @@ class SeedReviewerAssignment extends Model
 {
     use LogsActivity;
 
-    protected $fillable = ['stage', 'reviewer_id', 'label', 'coi_status', 'coi_note', 'coi_declared_at', 'assigned_by', 'removed_at'];
+    protected $fillable = ['stage', 'reviewer_id', 'label', 'coi_status', 'coi_note', 'coi_declared_at', 'assigned_by', 'removed_at',
+        'sent_at', 'due_at', 'opened_at', 'declined_at', 'decline_note', 'name_warning'];
 
     protected function casts(): array
     {
-        return ['coi_declared_at' => 'datetime', 'removed_at' => 'datetime'];
+        return ['coi_declared_at' => 'datetime', 'removed_at' => 'datetime', 'sent_at' => 'datetime', 'due_at' => 'datetime',
+            'opened_at' => 'datetime', 'declined_at' => 'datetime'];
     }
 
     public function application()
@@ -46,6 +48,18 @@ class SeedReviewerAssignment extends Model
     public function isActive(): bool
     {
         return $this->removed_at === null && $this->coi_status !== 'conflict';
+    }
+
+    /** The reviewer's 72 hours have run out (concept notes: the clock starts when GMU sends it). */
+    public function isLate(): bool
+    {
+        return $this->due_at !== null && $this->due_at->isPast();
+    }
+
+    /** This reviewer's review in a round, if they have submitted one. */
+    public function submittedIn(?SeedReviewRound $round): ?SeedReview
+    {
+        return $round?->reviews->first(fn ($r) => $r->seed_reviewer_assignment_id === $this->id && $r->isSubmitted());
     }
 
     public function canReview(): bool

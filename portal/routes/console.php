@@ -24,6 +24,13 @@ Schedule::command('gmu:seed-reminders')
     ->timezone('Africa/Dar_es_Salaam')
     ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/seed-reminders.log'));
 
+// Concept-note reviewers' 72-hour clocks, every quarter hour: GMU when a review
+// has not been opened after a day, the reviewer with a day left, both when time is up.
+Schedule::command('gmu:seed-review-clocks')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping()
+    ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/seed-reminders.log'));
+
 // External grants only (GMU_EXTERNAL_GRANTS). While those features are hidden
 // these jobs do not run, so nobody is emailed about awards, reports or calls
 // they cannot see.

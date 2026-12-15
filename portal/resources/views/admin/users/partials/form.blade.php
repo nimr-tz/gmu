@@ -57,6 +57,13 @@
                     <input name="phone" class="input font-mono" value="{{ old('phone', $user?->phone) }}" placeholder="0754 000 000">
                 </label>
             </div>
+            {{-- Reviewer is given on top of the role (owner, 15 Dec 2026): only reviewers appear in GMU's reviewer picker. --}}
+            <label class="flex cursor-pointer items-start gap-3 border-t border-border px-[18px] py-4">
+                <input type="hidden" name="is_reviewer" value="0">
+                <input type="checkbox" class="switch mt-px checked:bg-emerald-600" name="is_reviewer" value="1" @checked(old('is_reviewer', $user?->is_reviewer ?? false))>
+                <span class="flex-1"><span class="block text-sm font-medium">Reviewer</span>
+                    <span class="mt-0.5 block text-[13px] leading-normal text-muted-foreground">GMU can pick them to review seed grant concept notes. This is on top of their role, so a reviewer can still apply. They never review their own application or one in a call they applied to.</span></span>
+            </label>
             @if(! $isEdit && ! $sso)
                 <div class="grid gap-x-4 gap-y-[18px] border-t border-border p-[18px] sm:grid-cols-2">
                     <label class="{{ $field }}"><span class="{{ $label }}">First password</span><input type="password" name="password" class="input" required minlength="12" autocomplete="new-password"><span class="text-xs text-muted-foreground">At least 12 characters, upper and lower case, and a number or a symbol. Hand it over in person.</span>@error('password')<span class="text-[12.5px] text-danger-ink">{{ $message }}</span>@enderror</label>

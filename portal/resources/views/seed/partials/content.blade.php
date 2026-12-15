@@ -1,5 +1,16 @@
-{{-- Read-only concept note or full proposal. Expects $application and $stage. --}}
-@php use App\Support\SeedGrant; $form = $application->call->form(); @endphp
+{{--
+    Read-only concept note or full proposal. Expects $application and $stage.
+    $blind (reviewers of a concept note): leaves out who wrote it, the mentor and the team,
+    so the review is double-blind (owner, 15 Dec 2026).
+    $changed (a reviewer of a revised note): keys of what changed since they last read it, marked "Changed".
+--}}
+@php
+    use App\Support\SeedGrant;
+    $form = $application->call->form();
+    $blind = $blind ?? false;
+    $changed = $changed ?? [];
+    $changedTag = '<span class="ml-2 inline-flex h-5 items-center rounded-md bg-sky-100 px-1.5 align-[1px] text-[11.5px] font-semibold text-sky-700">Changed</span>';
+@endphp
 
 <div class="space-y-6">
 @if($stage === 'concept')
@@ -7,10 +18,10 @@
         $prior = $application->priorLargeGrant();
         $coInv = $application->conceptField('co_investigators');
     @endphp
-    <x-card title="A. Applicant and project information">
+    <x-card :title="$blind ? 'A. Project information' : 'A. Applicant and project information'" :description="$blind ? 'The applicant, mentor and team are left out: the review is double-blind' : null">
         <dl class="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-            <div class="sm:col-span-2"><dt class="text-xs text-muted-foreground">Project title</dt><dd class="mt-1 text-[15px] font-medium">{{ $application->title ?: '—' }}</dd></div>
-            @if($form->mentorWords() !== null)
+            <div class="scroll-mt-24 sm:col-span-2" id="note-title"><dt class="text-xs text-muted-foreground">Project title @if(in_array('title', $changed, true)){!! $changedTag !!}@endif</dt><dd class="mt-1 text-[15px] font-medium">{{ $application->title ?: '—' }}</dd></div>
+            @if($form->mentorWords() !== null && ! $blind)
                 <div><dt class="text-xs text-muted-foreground">Proposed mentor</dt>
                     <dd class="mt-1 font-medium">{{ $application->mentor_name ?: '—' }}</dd>
                     <dd class="text-[13px] text-muted-foreground">{{ collect([$application->mentor_designation, $application->mentor_centre])->filter()->implode(' · ') }}</dd></div>
@@ -21,10 +32,10 @@
                     @if($prior === 'yes' && $application->conceptField('prior_grant_details'))<dd class="text-[13px] text-muted-foreground">{{ $application->conceptField('prior_grant_details') }}</dd>@endif</div>
             @endif
             <div><dt class="text-xs text-muted-foreground">Total funding requested</dt><dd class="mt-1 font-mono font-medium tabular-nums">{{ SeedGrant::tzs($application->budgetTotal('concept')) }}</dd></div>
-            @if($form->mentorWords() !== null && $application->mentor_suitability)
+            @if($form->mentorWords() !== null && $application->mentor_suitability && ! $blind)
                 <div class="sm:col-span-2"><dt class="text-xs text-muted-foreground">Mentor’s relevant expertise</dt><dd class="prose-text mt-1">{{ $application->mentor_suitability }}</dd></div>
             @endif
-            @if($form->coInvestigatorWords() !== null)
+            @if($form->coInvestigatorWords() !== null && ! $blind)
                 <div class="sm:col-span-2"><dt class="text-xs text-muted-foreground">Co-investigators or collaborators</dt><dd class="prose-text mt-1">{{ filled($coInv) ? $coInv : 'None named.' }}</dd></div>
             @endif
         </dl>
@@ -40,7 +51,7 @@
                 $answer = $choice ? $application->choice($key) : null;
             @endphp
             <div class="scroll-mt-24 py-5 first:pt-1 last:pb-0" id="{{ $stage }}-{{ $key }}">
-                <h3 class="text-sm font-semibold">{{ $heading }}</h3>
+                <h3 class="text-sm font-semibold">{{ $heading }}@if(in_array($key, $changed, true)){!! $changedTag !!}@endif</h3>
                 @if($choice)
                     <p class="mt-1.5 text-[13px] text-muted-foreground">{{ $choice['question'] }}
                         <span class="font-medium text-foreground">{{ $choice['options'][$answer] ?? 'Not answered' }}</span></p>
@@ -61,8 +72,8 @@
     </x-card>
 @endif
 
-<x-card :title="$stage === 'concept' ? 'Estimated budget' : 'Detailed budget'" flush>
-    <x-slot:actions><span class="font-mono text-lg font-semibold tabular-nums">{{ SeedGrant::tzs($application->budgetTotal($stage)) }}</span></x-slot:actions>
+<x-card :title="$stage === 'concept' ? 'Estimated budget' : 'Detailed budget'" flush id="note-budget" class="scroll-mt-24">
+    <x-slot:actions>@if(in_array('budget', $changed, true)){!! $changedTag !!}@endif<span class="font-mono text-lg font-semibold tabular-nums">{{ SeedGrant::tzs($application->budgetTotal($stage)) }}</span></x-slot:actions>
     <div class="overflow-x-auto">
         <table class="data-table">
             <thead>
@@ -104,7 +115,7 @@
                 </li>
             @endforeach
         </ul>
-        @if($application->concept_submitted_at)
+        @if($application->concept_submitted_at && ! $blind)
             <p class="mt-4 text-[13px] text-muted-foreground">Submitted by {{ $application->pi->name }} on {{ $application->concept_submitted_at->format('j M Y') }}.</p>
         @endif
     </x-card>

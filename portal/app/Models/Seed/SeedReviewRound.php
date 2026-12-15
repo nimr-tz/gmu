@@ -13,11 +13,11 @@ class SeedReviewRound extends Model
     public const DECISIONS = ['revise' => 'Revise', 'advance' => 'Advance', 'decline' => 'Decline'];
 
     protected $fillable = ['stage', 'number', 'due_at', 'decision', 'decision_note', 'response_due_at',
-        'decided_by', 'decided_at', 'response', 'responded_at'];
+        'decided_by', 'decided_at', 'response', 'responded_at', 'snapshot'];
 
     protected function casts(): array
     {
-        return ['due_at' => 'date', 'response_due_at' => 'date', 'decided_at' => 'datetime', 'responded_at' => 'datetime'];
+        return ['due_at' => 'date', 'response_due_at' => 'date', 'decided_at' => 'datetime', 'responded_at' => 'datetime', 'snapshot' => 'array'];
     }
 
     public function application()
