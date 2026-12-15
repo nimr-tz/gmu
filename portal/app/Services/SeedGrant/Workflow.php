@@ -771,6 +771,47 @@ class Workflow
         return $staff->count();
     }
 
+    /**
+     * Reopen concept notes for a few minutes after the deadline, for latecomers who
+     * asked GMU. The window closes by itself. Everyone with an unsubmitted draft in
+     * the call is told, so each has the same chance, not only the person who asked.
+     *
+     * @return int how many people were told
+     */
+    public function reopenConceptNotes(SeedCall $call, int $minutes): int
+    {
+        if ($call->status !== 'open') {
+            $this->fail('minutes', 'Only an open call can take late concept notes.');
+        }
+        if (! $call->conceptDeadlinePassed()) {
+            $this->fail('minutes', 'Concept notes are still open: the deadline is the end of ' . $call->concept_deadline?->format('j M Y') . '.');
+        }
+        if (! in_array($minutes, SeedCall::LATE_WINDOW_MINUTES, true)) {
+            $this->fail('minutes', 'Choose how long to reopen concept notes for.');
+        }
+
+        $call->update(['concept_reopened_until' => now()->addMinutes($minutes)]);
+
+        $drafts = SeedApplication::with('pi')->where('seed_call_id', $call->id)
+            ->where('status', SeedGrant::DRAFT)->whereNull('screened_at')->get();
+        $until = $call->concept_reopened_until->format('H:i');
+        foreach ($drafts as $application) {
+            $this->tell($application->pi, 'seed_reopened', 'Concept notes reopened until ' . $until . ' today',
+                'GMU has reopened the ' . $call->title . ' for late concept notes until ' . $until . ' today (' . $call->concept_reopened_until->format('j M Y')
+                . ', East Africa Time). Your draft ' . $application->reference . ' has not been submitted. Submit it before then; after ' . $until . ' it locks again.', $application);
+        }
+
+        return $drafts->count();
+    }
+
+    /** Close a late window before its time is up. */
+    public function closeLateWindow(SeedCall $call): void
+    {
+        if ($call->lateWindowOpen()) {
+            $call->update(['concept_reopened_until' => now()]);
+        }
+    }
+
     // ── Who is told ─────────────────────────────────────────────────────────
 
     /**

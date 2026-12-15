@@ -55,6 +55,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('calls/{call}/settings',[SeedGrant\CallController::class, 'edit'])->name('calls.edit');
         Route::put('calls/{call}',         [SeedGrant\CallController::class, 'update'])->name('calls.update');
         Route::post('calls/{call}/apply',  [SeedGrant\ApplicationController::class, 'start'])->name('calls.apply');
+        Route::post('calls/{call}/late-window',   [SeedGrant\CallController::class, 'reopen'])->name('calls.reopen');
+        Route::delete('calls/{call}/late-window', [SeedGrant\CallController::class, 'closeLate'])->name('calls.close-late');
         // The earlier single-call addresses, kept so old links still land somewhere sensible.
         Route::get('call',      [SeedGrant\CallController::class, 'current'])->name('call');
         Route::get('call/edit', [SeedGrant\CallController::class, 'editCurrent'])->name('call.edit');

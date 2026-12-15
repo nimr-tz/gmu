@@ -11,8 +11,11 @@ class SeedCall extends Model
 
     protected $fillable = [
         'title', 'code', 'fiscal_year', 'summary', 'min_amount', 'max_amount', 'envelope',
-        'duration_months', 'equipment_cap_percent', 'concept_deadline', 'proposal_deadline', 'status', 'config',
+        'duration_months', 'equipment_cap_percent', 'concept_deadline', 'concept_reopened_until', 'proposal_deadline', 'status', 'config',
     ];
+
+    /** How long GMU may reopen concept notes for latecomers, in minutes. */
+    public const LATE_WINDOW_MINUTES = [15, 30, 60, 120];
 
     public const STATUSES = ['draft' => 'Draft (hidden)', 'open' => 'Open', 'closed' => 'Closed'];
 
@@ -46,6 +49,7 @@ class SeedCall extends Model
     {
         return [
             'concept_deadline'  => 'date',
+            'concept_reopened_until' => 'datetime',
             'opened_at'         => 'datetime',
             'proposal_deadline' => 'date',
             'min_amount'        => 'integer',
@@ -119,7 +123,23 @@ class SeedCall extends Model
     public function acceptingConceptNotes(): bool
     {
         return $this->status === 'open'
-            && (! $this->concept_deadline || $this->concept_deadline->copy()->endOfDay()->isFuture());
+            && (! $this->concept_deadline || $this->concept_deadline->copy()->endOfDay()->isFuture() || $this->lateWindowOpen());
+    }
+
+    /** The concept-note deadline has passed (the end of that day in Dar es Salaam). */
+    public function conceptDeadlinePassed(): bool
+    {
+        return $this->concept_deadline !== null && ! $this->concept_deadline->copy()->endOfDay()->isFuture();
+    }
+
+    /**
+     * GMU has reopened concept notes for latecomers after the deadline, and that short
+     * window has not run out. It closes by itself; nothing has to switch it off.
+     */
+    public function lateWindowOpen(): bool
+    {
+        return $this->status === 'open' && $this->conceptDeadlinePassed()
+            && $this->concept_reopened_until?->isFuture() === true;
     }
 
     public function acceptingProposals(): bool

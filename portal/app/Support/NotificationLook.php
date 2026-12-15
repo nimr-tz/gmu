@@ -21,7 +21,7 @@ class NotificationLook
     {
         return match ($type) {
             'seed_agreement'                       => ['pen-line', 'bg-warn-soft text-warn-ink'],
-            'seed_reminder', 'seed_reviews_late', 'seed_conflict', 'seed_returned' => ['clock', 'bg-warn-soft text-warn-ink'],
+            'seed_reminder', 'seed_reviews_late', 'seed_conflict', 'seed_returned', 'seed_reopened' => ['clock', 'bg-warn-soft text-warn-ink'],
             'seed_call', 'new_call'                => ['megaphone', 'bg-blue-50 text-ok-ink'],
             'seed_approved', 'seed_approval'       => ['check-circle', 'bg-indigo-50 text-indigo-700'],
             'seed_decision', 'seed_screened', 'seed_review', 'seed_reviews_in' => ['clipboard-check', 'bg-review-soft text-review-ink'],
@@ -82,7 +82,7 @@ class NotificationLook
             'applicant' => match (true) {
                 $type === 'seed_agreement' && $subject->status === S::AGREEMENT_ISSUED => 'Read the agreement',
                 $type === 'seed_decision' && $subject->latestRound()?->decided_at !== null => 'Read their comments',
-                $type === 'seed_reminder' && $subject->status === S::DRAFT => 'Finish the concept note',
+                in_array($type, ['seed_reminder', 'seed_reopened'], true) && $subject->status === S::DRAFT => 'Finish the concept note',
                 $type === 'seed_reminder' && $subject->status === S::SHORTLISTED => 'Finish the full proposal',
                 $subject->isEditableByApplicant() => 'Continue the application',
                 default => 'Open application',
@@ -120,6 +120,11 @@ class NotificationLook
      */
     public static function deadline(SeedApplication $application): ?string
     {
+        // Reopened for latecomers: the late window's end is the deadline now.
+        if ($application->status === S::DRAFT && $application->call?->lateWindowOpen()) {
+            return $application->call->concept_reopened_until->format('j M Y H:i') . ' EAT';
+        }
+
         $due = match (true) {
             $application->status === S::DRAFT       => $application->call?->concept_deadline,
             $application->status === S::SHORTLISTED => $application->call?->proposal_deadline,

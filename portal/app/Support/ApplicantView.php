@@ -35,6 +35,7 @@ class ApplicantView
         return match (true) {
             $a->submissionClosed() => null,
             $a->isRevising() => ['Revision due', $round?->response_due_at, 'Respond to the reviewers on ' . $a->reference, 'a revision for the ' . $call->title, 'revise'],
+            $a->status === S::DRAFT && $call->lateWindowOpen() => ['Concept note due', $call->concept_reopened_until, 'GMU reopened concept notes: submit ' . $a->reference . ' before ' . $call->concept_reopened_until->format('H:i') . ' today', 'a concept note for the ' . $call->title, 'draft'],
             $a->status === S::DRAFT => ['Concept note due', $call->concept_deadline, 'Submit ' . $a->reference . ' before the end of that day', 'a concept note for the ' . $call->title, 'draft'],
             $a->status === S::SHORTLISTED => ['Full proposal due', $call->proposal_deadline, 'With the mentor letter and your CV', 'a full proposal for the ' . $call->title, 'proposal'],
             $a->status === S::AGREEMENT_ISSUED => ['Accept your agreement', null, 'Read it and accept it online', 'your grant agreement for the ' . $call->title, 'agreement'],

@@ -18,6 +18,7 @@
     [$dateTitle, $date, $dateNote, $mine] = match (true) {
         $shut => [$s === S::SHORTLISTED ? 'Full proposal deadline' : 'Concept notes closed', $application->closedDeadline(), 'Submissions have closed', true],
         $application->isRevising() && (bool) $round?->response_due_at => ['Your response is due', $round->response_due_at, 'Revise and respond to the reviewers', true],
+        $s === S::DRAFT && $call->lateWindowOpen()                    => ['Concept notes reopened', $call->concept_reopened_until, 'Submit before ' . $call->concept_reopened_until->format('H:i') . ' today', true],
         $s === S::DRAFT && $open($call->concept_deadline)             => ['Concept notes close', $call->concept_deadline, 'Submit before the end of that day', true],
         $s === S::SHORTLISTED && $open($call->proposal_deadline)       => ['Full proposal due', $call->proposal_deadline, 'With the mentor letter and your CV', true],
         in_array($s, [S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW], true) && (bool) $round?->due_at => ['Reviews due', $round->due_at, 'You will be told when GMU decides', false],
