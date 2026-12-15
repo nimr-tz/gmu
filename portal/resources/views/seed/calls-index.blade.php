@@ -80,7 +80,13 @@
                         </header>
                         <div class="flex flex-1 flex-col gap-[18px] border-t border-tint-line p-[18px]">
                             <dl class="grid grid-cols-3 gap-3">
-                                <div><dt class="text-[12.5px] text-muted-foreground">{{ $closedNotes ? 'Concept notes closed' : 'Concept notes close' }}</dt><dd class="mt-0.5 text-sm font-semibold">{{ $call->concept_deadline?->format('j M Y') ?? 'To be announced' }}</dd></div>
+                                <div>
+                                    <dt class="text-[12.5px] text-muted-foreground">{{ $closedNotes ? 'Concept notes closed' : 'Concept notes close' }}</dt>
+                                    <dd class="mt-0.5 text-sm font-semibold">{{ $call->concept_deadline?->format('j M Y') ?? 'To be announced' }}</dd>
+                                    @if($open && $call->acceptingConceptNotes() && $call->conceptClosesAt())
+                                        <dd class="mt-0.5 whitespace-nowrap text-xs text-muted-foreground"><x-countdown :to="$call->conceptClosesAt()" /></dd>
+                                    @endif
+                                </div>
                                 <div><dt class="text-[12.5px] text-muted-foreground">Applications</dt><dd class="mt-0.5 text-sm font-semibold tabular-nums">{{ $s['submitted'] }}</dd></div>
                                 <div><dt class="text-[12.5px] text-muted-foreground">Award, TZS</dt><dd class="mt-0.5 font-mono text-sm font-semibold">{{ $m($call->min_amount) }} – {{ $m($call->max_amount) }}</dd></div>
                             </dl>
@@ -184,9 +190,10 @@
                         </header>
                         <div class="flex flex-1 flex-col gap-4 border-t border-tint-line p-[18px]">
                             @if($daysLeft !== null && ! $mineHere)
-                                <div class="flex items-center gap-3 rounded-xl bg-blue-700 px-3.5 py-3 text-white">
-                                    <span class="text-[26px] font-semibold leading-none tracking-[-0.02em] tabular-nums">{{ $daysLeft }}</span>
-                                    <span class="leading-tight"><span class="block text-[13px] font-semibold">{{ $daysLeft === 0 ? 'Closes today' : str('day')->plural($daysLeft) . ' left' }}</span><span class="block text-[12.5px] text-blue-100">Concept notes close {{ $call->concept_deadline->format('j M Y') }}, end of day</span></span>
+                                <div class="flex flex-col gap-1 rounded-xl bg-blue-700 px-3.5 py-3 text-white">
+                                    <span class="text-[13px] font-semibold">Time left to send a concept note</span>
+                                    <x-countdown :to="$call->conceptClosesAt()" class="text-[24px] font-semibold leading-tight tracking-[-0.02em]" />
+                                    <span class="text-[12.5px] text-blue-100">{{ $call->lateWindowOpen() ? 'GMU reopened concept notes until ' . $call->concept_reopened_until->format('H:i') . ' today' : 'Concept notes close ' . $call->concept_deadline->format('j M Y') . ', end of day' }}</span>
                                 </div>
                             @endif
                             <dl class="grid grid-cols-3 gap-3">

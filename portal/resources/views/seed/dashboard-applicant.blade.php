@@ -75,7 +75,7 @@
                             </div>
                             @if($left !== null)
                                 <div class="flex flex-col gap-1.5">
-                                    <div class="flex justify-between text-[12.5px]"><span class="text-muted-foreground">Time left to send a concept note</span><span class="font-semibold text-tint-ink">{{ $left === 0 ? 'Today' : $left . ' ' . str('day')->plural($left) }}</span></div>
+                                    <div class="flex justify-between text-[12.5px]"><span class="text-muted-foreground">Time left to send a concept note</span><x-countdown :to="$call->conceptClosesAt()" class="font-semibold text-tint-ink" /></div>
                                     @if($elapsed !== null)
                                         <div class="h-1.5 rounded-full bg-tint-chip" role="progressbar" aria-valuenow="{{ round($elapsed) }}" aria-valuemin="0" aria-valuemax="100" aria-label="Share of the concept-note window gone"><div class="h-full rounded-full bg-tint-solid" style="width: {{ $elapsed }}%"></div></div>
                                     @endif

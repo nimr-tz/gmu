@@ -472,6 +472,23 @@ class SeedGrantWorkflowTest extends TestCase
         $this->assertSame(1, $this->gmu->notifications()->where('title', 'like', 'Corrected concept note%')->count());
     }
 
+    public function test_the_closing_date_counts_down_to_the_end_of_that_day(): void
+    {
+        $this->call->update(['concept_deadline' => '2026-11-30']);
+        $this->travelTo(Carbon::parse('2026-11-28 21:00', 'Africa/Dar_es_Salaam'));
+
+        // Two days, three hours to the end of 30 Nov in Dar es Salaam (less the last second).
+        foreach ([route('seed.calls.show', $this->call), route('seed.calls.index')] as $page) {
+            $this->actingAs($this->pi)->get($page)->assertOk()->assertSee('2d 02h 59m 59s');
+            $this->actingAs($this->gmu)->get($page)->assertOk()->assertSee('2d 02h 59m 59s');
+        }
+        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()->assertSee('2d 02h 59m 59s');
+
+        // Once it has closed, no countdown is shown.
+        $this->travelTo(Carbon::parse('2026-12-01 08:00', 'Africa/Dar_es_Salaam'));
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertOk()->assertDontSee('x-data="countdown', false);
+    }
+
     public function test_gmu_can_reopen_concept_notes_for_latecomers_for_a_few_minutes(): void
     {
         $this->call->update(['concept_deadline' => '2026-11-30']);

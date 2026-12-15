@@ -65,8 +65,11 @@
             <div class="rounded-[14px] border border-border bg-card px-[18px] py-4 shadow-lift"><dt class="text-[12.5px] text-muted-foreground">Award per project</dt><dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em] tabular-nums">TZS {{ number_format($call->min_amount / 1e6, 0) }}M – {{ number_format($call->max_amount / 1e6, 0) }}M</dd></div>
             <div class="rounded-[14px] border border-border bg-card px-[18px] py-4 shadow-lift"><dt class="text-[12.5px] text-muted-foreground">Study length</dt><dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em]">{{ $call->duration_months }} months</dd></div>
             <div class="rounded-[14px] bg-tint-solid px-[18px] py-4 text-white shadow-lift">
-                <dt class="flex justify-between gap-2 text-[12.5px] text-white/80"><span>Concept notes close</span>@if($left !== null)<span class="font-semibold text-white">{{ $inDays($left) }}</span>@endif</dt>
+                <dt class="flex justify-between gap-2 text-[12.5px] text-white/80"><span>Concept notes close</span>@if($left !== null && ! $open)<span class="font-semibold text-white">{{ $inDays($left) }}</span>@endif</dt>
                 <dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em] tabular-nums">{{ $call->concept_deadline?->format('j M Y') ?? 'To be announced' }}</dd>
+                @if($open && $call->conceptClosesAt())
+                    <dd class="mt-1 text-[12.5px] text-white/80"><x-countdown :to="$call->conceptClosesAt()" class="font-medium text-white" /> left</dd>
+                @endif
             </div>
             <div class="rounded-[14px] border border-border bg-card px-[18px] py-4 shadow-lift"><dt class="text-[12.5px] text-muted-foreground">Concept note length</dt><dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em]">≤ {{ SeedGrant::CONCEPT_MAX_PAGES }} pages</dd></div>
         </dl>

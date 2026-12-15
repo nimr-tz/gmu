@@ -126,6 +126,15 @@ class SeedCall extends Model
             && (! $this->concept_deadline || $this->concept_deadline->copy()->endOfDay()->isFuture() || $this->lateWindowOpen());
     }
 
+    /**
+     * The moment concept notes stop being taken: the end of a late window GMU opened,
+     * else the end of the deadline day in Dar es Salaam. Null with no deadline set.
+     */
+    public function conceptClosesAt(): ?\Carbon\CarbonInterface
+    {
+        return $this->lateWindowOpen() ? $this->concept_reopened_until : $this->concept_deadline?->copy()->endOfDay();
+    }
+
     /** The concept-note deadline has passed (the end of that day in Dar es Salaam). */
     public function conceptDeadlinePassed(): bool
     {

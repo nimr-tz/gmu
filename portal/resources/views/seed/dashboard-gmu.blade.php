@@ -8,7 +8,6 @@
 @php
     $m = fn ($n) => $n ? number_format($n / 1e6, 1) . 'M' : '0';
     $pct = $kpi['available'] ? round($kpi['approved'] / $kpi['available'] * 100) : null;
-    $daysLeft = $nextDeadline ? (int) now()->startOfDay()->diffInDays($nextDeadline->concept_deadline->copy()->startOfDay()) : null;
     $queue = route('seed.submissions.index', ['call' => 'all', 'filter' => 'action']);
 
     // The next step's button, tinted by what kind of step it is.
@@ -57,7 +56,7 @@
             <span class="text-[13px] text-muted-foreground">{{ $kpi['available'] ? 'Of TZS ' . $m($kpi['available']) . ' across the calls running' : 'Set funds available on each call to track this' }}</span>
         </div>
         <a href="{{ route('seed.calls.index') }}" class="{{ $tile }} border border-border bg-card hover:border-sky-200">
-            <span class="flex items-center justify-between gap-2"><span class="text-[13.5px] font-medium">Next deadline</span>@if($nextDeadline)<span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md bg-sky-100 px-2 text-xs font-semibold text-sky-700">{{ $daysLeft === 0 ? 'Today' : 'In ' . $daysLeft . ' ' . str('day')->plural($daysLeft) }}</span>@endif</span>
+            <span class="flex items-center justify-between gap-2"><span class="text-[13.5px] font-medium">Next deadline</span>@if($nextDeadline)<span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md bg-sky-100 px-2 text-xs font-semibold text-sky-700"><x-countdown :to="$nextDeadline->conceptClosesAt()" />&nbsp;left</span>@endif</span>
             <span class="text-[30px] font-semibold leading-tight tracking-[-0.02em] tabular-nums">{{ $nextDeadline ? $nextDeadline->concept_deadline->format('j M Y') : 'None ahead' }}</span>
             <span class="text-[13px] text-muted-foreground">{{ $nextDeadline ? 'Concept notes close for ' . $nextDeadline->code : 'No open call has a concept-note deadline to come' }}</span>
         </a>

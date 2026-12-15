@@ -84,6 +84,8 @@
                 Your response to the reviewers is due {{ $round->response_due_at->format('j M Y') }}{{ ($d = V::daysTo($round->response_due_at)) !== null && $d >= 0 ? ', ' . mb_strtolower(V::when($round->response_due_at)) : '' }}.
             @elseif($isConcept && $call->lateWindowOpen())
                 GMU has reopened concept notes until {{ $call->concept_reopened_until->format('H:i') }} today ({{ $call->concept_reopened_until->diffForHumans(['parts' => 1]) }}). Submit before then; after that it locks again.
+            @elseif($isConcept && $call->acceptingConceptNotes() && $call->conceptClosesAt())
+                Concept notes close {{ $deadline->format('j M Y') }}, at the end of the day: <x-countdown :to="$call->conceptClosesAt()" class="font-medium text-white" /> left.
             @elseif($deadline)
                 {{ $isConcept ? 'Concept notes close' : 'Full proposals are due' }} {{ $deadline->format('j M Y') }}{{ ($d = V::daysTo($deadline)) !== null && $d >= 0 ? ', ' . mb_strtolower(V::when($deadline)) : '' }}.
             @endif
