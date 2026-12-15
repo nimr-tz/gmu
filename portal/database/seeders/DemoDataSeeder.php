@@ -70,6 +70,7 @@ class DemoDataSeeder extends Seeder
     private function people(): array
     {
         $definitions = [
+            'coordinator' => ['GMU Coordinator',    'coordinator@nimr.or.tz', 'coordinator',     'Grants Management Unit'],
             'planning'   => ['Grace Mwakalinga',   'planning@nimr.or.tz',  'planning_officer',   'Grants Management Unit'],
             'finance'    => ['Joseph Kimaro',      'finance@nimr.or.tz',   'finance_officer',    'Finance'],
             'legal'      => ['Neema Shirima',      'legal@nimr.or.tz',     'legal_officer',      'Legal & Compliance'],
@@ -123,8 +124,6 @@ class DemoDataSeeder extends Seeder
 
             $people[$key] = $user->load('role');
         }
-
-        $people['coordinator'] = User::whereHas('role', fn($q) => $q->where('name', 'coordinator'))->first()->load('role');
 
         return $people;
     }

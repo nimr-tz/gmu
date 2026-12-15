@@ -85,6 +85,27 @@ class CallController extends Controller
         ]);
     }
 
+    /** Reopen concept notes for latecomers for a few minutes; it closes by itself. */
+    public function reopen(Request $request, SeedCall $call, Workflow $workflow)
+    {
+        $this->authorize('manage-seed-grants');
+        $data = $request->validate(['minutes' => ['required', 'integer']]);
+
+        $told = $workflow->reopenConceptNotes($call, (int) $data['minutes']);
+
+        return back()->with('success', 'Concept notes are open again until ' . $call->concept_reopened_until->format('H:i') . ' today. '
+            . ($told ? $told . ' ' . str('person')->plural($told) . ' with an unsubmitted draft ' . ($told === 1 ? 'has' : 'have') . ' been told, in the portal and by email.' : 'No one has an unsubmitted draft in this call, so no one was told.'));
+    }
+
+    /** Close the late window before its time is up. */
+    public function closeLate(SeedCall $call, Workflow $workflow)
+    {
+        $this->authorize('manage-seed-grants');
+        $workflow->closeLateWindow($call);
+
+        return back()->with('success', 'Concept notes are closed again.');
+    }
+
     /** GMU's figures for one call: where applications are, and the money. */
     private function summary(SeedCall $call): array
     {

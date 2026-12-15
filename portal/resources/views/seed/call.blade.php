@@ -45,7 +45,7 @@
             <span class="text-[13px] text-white/75">FY {{ $call->fiscal_year }}</span>
             <span class="inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md bg-white px-2 text-xs font-medium text-tint-ink">
                 <span class="size-1.5 rounded-full bg-tint-solid"></span>
-                {{ $open ? 'Concept notes open' : ($call->status === 'draft' ? 'Draft: not visible to staff' : 'Concept notes closed') }}
+                {{ $call->lateWindowOpen() ? 'Reopened until ' . $call->concept_reopened_until->format('H:i') : ($open ? 'Concept notes open' : ($call->status === 'draft' ? 'Draft: not visible to staff' : 'Concept notes closed')) }}
             </span>
             @can('manage-seed-grants')
                 <a href="{{ route('seed.calls.edit', $call) }}" class="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-white/30 px-3 text-[13px] font-medium text-white hover:bg-white/10">
@@ -65,8 +65,11 @@
             <div class="rounded-[14px] border border-border bg-card px-[18px] py-4 shadow-lift"><dt class="text-[12.5px] text-muted-foreground">Award per project</dt><dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em] tabular-nums">TZS {{ number_format($call->min_amount / 1e6, 0) }}M – {{ number_format($call->max_amount / 1e6, 0) }}M</dd></div>
             <div class="rounded-[14px] border border-border bg-card px-[18px] py-4 shadow-lift"><dt class="text-[12.5px] text-muted-foreground">Study length</dt><dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em]">{{ $call->duration_months }} months</dd></div>
             <div class="rounded-[14px] bg-tint-solid px-[18px] py-4 text-white shadow-lift">
-                <dt class="flex justify-between gap-2 text-[12.5px] text-white/80"><span>Concept notes close</span>@if($left !== null)<span class="font-semibold text-white">{{ $inDays($left) }}</span>@endif</dt>
+                <dt class="flex justify-between gap-2 text-[12.5px] text-white/80"><span>Concept notes close</span>@if($left !== null && ! $open)<span class="font-semibold text-white">{{ $inDays($left) }}</span>@endif</dt>
                 <dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em] tabular-nums">{{ $call->concept_deadline?->format('j M Y') ?? 'To be announced' }}</dd>
+                @if($open && $call->conceptClosesAt())
+                    <dd class="mt-1 text-[12.5px] text-white/80"><x-countdown :to="$call->conceptClosesAt()" class="font-medium text-white" /></dd>
+                @endif
             </div>
             <div class="rounded-[14px] border border-border bg-card px-[18px] py-4 shadow-lift"><dt class="text-[12.5px] text-muted-foreground">Concept note length</dt><dd class="mt-1 text-[22px] font-semibold tracking-[-0.02em]">≤ {{ SeedGrant::CONCEPT_MAX_PAGES }} pages</dd></div>
         </dl>

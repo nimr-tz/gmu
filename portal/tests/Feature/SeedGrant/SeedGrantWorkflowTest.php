@@ -525,6 +525,75 @@ class SeedGrantWorkflowTest extends TestCase
         $this->assertSame(S::SCREENED, $application->fresh()->status);
     }
 
+    public function test_the_closing_date_counts_down_to_the_end_of_that_day(): void
+    {
+        $this->call->update(['concept_deadline' => '2026-11-30']);
+        $this->travelTo(Carbon::parse('2026-11-28 21:00', 'Africa/Dar_es_Salaam'));
+
+        // Two days, three hours to the end of 30 Nov in Dar es Salaam (less the last second), as a timer.
+        foreach ([route('seed.calls.show', $this->call), route('seed.calls.index')] as $page) {
+            $this->actingAs($this->pi)->get($page)->assertOk()->assertSee('02:02:59:59');
+            $this->actingAs($this->gmu)->get($page)->assertOk()->assertSee('02:02:59:59');
+        }
+        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()->assertSee('02:02:59:59');
+
+        // With a draft, "Needs you" counts down too; inside the last day the days drop off.
+        $this->actingAs($this->pi)->post(route('seed.apply'))->assertRedirect();
+        $this->travelTo(Carbon::parse('2026-11-30 13:00', 'Africa/Dar_es_Salaam'));
+        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()->assertSee('Needs you')->assertSee('10:59:59');
+
+        // Once it has closed, no countdown is shown.
+        $this->travelTo(Carbon::parse('2026-12-01 08:00', 'Africa/Dar_es_Salaam'));
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertOk()->assertDontSee('x-data="countdown', false);
+    }
+
+    public function test_gmu_can_reopen_concept_notes_for_latecomers_for_a_few_minutes(): void
+    {
+        $this->call->update(['concept_deadline' => '2026-11-30']);
+        $this->travelTo(Carbon::parse('2026-11-30 22:00', 'Africa/Dar_es_Salaam'));
+        $this->actingAs($this->pi)->post(route('seed.apply'))->assertRedirect();
+        $application = SeedApplication::firstOrFail();
+
+        // Before the deadline there is nothing to reopen, and the call's card offers no switch.
+        $this->actingAs($this->gmu)->post(route('seed.calls.reopen', $this->call), ['minutes' => 30])->assertSessionHasErrors('minutes');
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertOk()->assertDontSee('Reopen concept notes');
+
+        // The next morning the draft is locked; GMU sees the switch.
+        $this->travelTo(Carbon::parse('2026-12-01 09:00', 'Africa/Dar_es_Salaam'));
+        $this->assertTrue($application->fresh()->submissionClosed());
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertOk()->assertSee('Reopen concept notes')->assertSee('For 30 minutes');
+
+        // Staff cannot press it, and GMU can choose only the offered lengths.
+        $this->actingAs($this->pi)->post(route('seed.calls.reopen', $this->call), ['minutes' => 30])->assertForbidden();
+        $this->actingAs($this->gmu)->post(route('seed.calls.reopen', $this->call), ['minutes' => 600])->assertSessionHasErrors('minutes');
+
+        $this->actingAs($this->gmu)->post(route('seed.calls.reopen', $this->call), ['minutes' => 30])
+            ->assertSessionHas('success', fn ($m) => str_contains($m, 'until 09:30') && str_contains($m, '1 person'));
+        $this->assertTrue($this->call->fresh()->acceptingConceptNotes());
+        $this->assertFalse($application->fresh()->submissionClosed());
+        $this->assertDatabaseHas('gmu_notifications', ['user_id' => $this->pi->id, 'type' => 'seed_reopened', 'title' => 'Concept notes reopened until 09:30 today']);
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertSee('Open · reopened until 09:30')->assertSee('Close concept notes now');
+        $this->actingAs($this->gmu)->get(route('seed.calls.show', $this->call))->assertSee('Reopened until 09:30')->assertDontSee('Close concept notes now');
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk()
+            ->assertSee('GMU has reopened concept notes until 09:30 today');
+
+        // The latecomer submits within the window.
+        $this->travelTo(Carbon::parse('2026-12-01 09:20', 'Africa/Dar_es_Salaam'));
+        $this->actingAs($this->pi)->post(route('seed.applications.submit', $application), $this->conceptForm())->assertSessionHasNoErrors();
+        $this->assertSame(S::SUBMITTED, $application->fresh()->status);
+
+        // At 09:30 it closes by itself: no new concept note can start.
+        $this->travelTo(Carbon::parse('2026-12-01 09:31', 'Africa/Dar_es_Salaam'));
+        $this->assertFalse($this->call->fresh()->acceptingConceptNotes());
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertSee('Reopen concept notes')->assertDontSee('Close concept notes now');
+
+        // GMU can also close a window before its time is up; the change is in the audit trail.
+        $this->actingAs($this->gmu)->post(route('seed.calls.reopen', $this->call), ['minutes' => 15])->assertSessionHasNoErrors();
+        $this->actingAs($this->gmu)->delete(route('seed.calls.close-late', $this->call))->assertSessionHas('success');
+        $this->assertFalse($this->call->fresh()->acceptingConceptNotes());
+        $this->assertDatabaseHas('activity_logs', ['model_type' => SeedCall::class, 'model_id' => $this->call->id, 'action' => 'updated']);
+    }
+
     public function test_deadlines_close_at_the_end_of_the_day_in_dar_es_salaam(): void
     {
         $this->assertSame('Africa/Dar_es_Salaam', config('app.timezone'));

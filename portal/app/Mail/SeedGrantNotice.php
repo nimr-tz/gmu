@@ -63,7 +63,7 @@ class SeedGrantNotice extends Mailable
             'approver'  => 'approval',
             'applicant' => match (true) {
                 $type === 'seed_agreement' && $application->status === S::AGREEMENT_ISSUED => 'action',
-                $type === 'seed_reminder' => 'deadline',
+                in_array($type, ['seed_reminder', 'seed_reopened'], true) => 'deadline',
                 in_array($type, ['seed_decision', 'seed_screened', 'seed_approved'], true) => 'outcome',
                 default => 'update',
             },

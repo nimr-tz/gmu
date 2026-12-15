@@ -60,7 +60,11 @@
                         $share = $call->envelope ? min(100, $s['approved'] / $call->envelope * 100) : 0;
                         $closedNotes = $call->concept_deadline && $call->concept_deadline->copy()->endOfDay()->isPast();
                         $badge = match ($call->status) {
-                            'open'  => $call->acceptingConceptNotes() ? 'Open · concept notes close ' . $call->concept_deadline?->format('j M') : 'Open · concept notes closed',
+                            'open'  => match (true) {
+                                $call->lateWindowOpen()        => 'Open · reopened until ' . $call->concept_reopened_until->format('H:i'),
+                                $call->acceptingConceptNotes() => 'Open · concept notes close ' . $call->concept_deadline?->format('j M'),
+                                default                        => 'Open · concept notes closed',
+                            },
                             'draft' => 'Draft · hidden from staff',
                             default => 'Closed',
                         };
@@ -76,7 +80,13 @@
                         </header>
                         <div class="flex flex-1 flex-col gap-[18px] border-t border-tint-line p-[18px]">
                             <dl class="grid grid-cols-3 gap-3">
-                                <div><dt class="text-[12.5px] text-muted-foreground">{{ $closedNotes ? 'Concept notes closed' : 'Concept notes close' }}</dt><dd class="mt-0.5 text-sm font-semibold">{{ $call->concept_deadline?->format('j M Y') ?? 'To be announced' }}</dd></div>
+                                <div>
+                                    <dt class="text-[12.5px] text-muted-foreground">{{ $closedNotes ? 'Concept notes closed' : 'Concept notes close' }}</dt>
+                                    <dd class="mt-0.5 text-sm font-semibold">{{ $call->concept_deadline?->format('j M Y') ?? 'To be announced' }}</dd>
+                                    @if($open && $call->acceptingConceptNotes() && $call->conceptClosesAt())
+                                        <dd class="mt-0.5 whitespace-nowrap text-xs text-muted-foreground"><x-countdown :to="$call->conceptClosesAt()" /></dd>
+                                    @endif
+                                </div>
                                 <div><dt class="text-[12.5px] text-muted-foreground">Applications</dt><dd class="mt-0.5 text-sm font-semibold tabular-nums">{{ $s['submitted'] }}</dd></div>
                                 <div><dt class="text-[12.5px] text-muted-foreground">Award, TZS</dt><dd class="mt-0.5 font-mono text-sm font-semibold">{{ $m($call->min_amount) }} – {{ $m($call->max_amount) }}</dd></div>
                             </dl>
@@ -103,9 +113,31 @@
                                 <div class="h-2 overflow-hidden rounded-full bg-tint ring-1 ring-inset ring-tint-line" role="img" aria-label="Approved for {{ $call->code }}"><div class="h-full rounded-full bg-tint-solid" style="width: {{ $share }}%"></div></div>
                             </div>
                         </div>
-                        <footer class="flex items-center gap-2 border-t border-border bg-gray-50 px-3.5 py-2.5">
+                        <footer class="flex flex-wrap items-center gap-2 border-t border-border bg-gray-50 px-3.5 py-2.5">
                             <a href="{{ route('seed.submissions.index', ['call' => $call->id]) }}" class="inline-flex h-[30px] items-center rounded-[7px] border border-input bg-card px-[11px] text-[12.5px] font-medium hover:bg-gray-100">Submissions</a>
                             <a href="{{ route('seed.ranking', ['call' => $call->id]) }}" class="inline-flex h-[30px] items-center rounded-[7px] border border-input bg-card px-[11px] text-[12.5px] font-medium hover:bg-gray-100">Ranking</a>
+                            @if($open && $call->conceptDeadlinePassed())
+                                {{-- A late window for latecomers who asked GMU: it closes by itself --}}
+                                @if($call->lateWindowOpen())
+                                    <form method="POST" action="{{ route('seed.calls.close-late', $call) }}">
+                                        @csrf @method('DELETE')
+                                        <button type="submit" class="inline-flex h-[30px] items-center gap-1.5 rounded-[7px] border border-input bg-card px-[11px] text-[12.5px] font-medium hover:bg-gray-100"><x-icon name="lock" class="size-3.5" />Close concept notes now</button>
+                                    </form>
+                                @else
+                                    <x-dropdown align="left" direction="up" width="w-72">
+                                        <x-slot:trigger>
+                                            <button type="button" class="inline-flex h-[30px] items-center gap-1.5 rounded-[7px] border border-input bg-card px-[11px] text-[12.5px] font-medium hover:bg-gray-100"><x-icon name="clock" class="size-3.5" />Reopen concept notes</button>
+                                        </x-slot:trigger>
+                                        <p class="px-2.5 pb-1.5 pt-2 text-xs leading-snug text-muted-foreground">For latecomers. It closes by itself; everyone with an unsubmitted draft is told.</p>
+                                        <form method="POST" action="{{ route('seed.calls.reopen', $call) }}">
+                                            @csrf
+                                            @foreach(SeedCall::LATE_WINDOW_MINUTES as $minutes)
+                                                <x-dropdown-item name="minutes" :value="$minutes">For {{ $minutes < 60 ? $minutes . ' minutes' : ($minutes / 60) . ' ' . str('hour')->plural($minutes / 60) }}</x-dropdown-item>
+                                            @endforeach
+                                        </form>
+                                    </x-dropdown>
+                                @endif
+                            @endif
                             <a href="{{ route('seed.calls.edit', $call) }}" class="ml-auto inline-flex h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] font-medium text-gray-700 hover:bg-gray-100" aria-label="Settings for {{ $call->title }}"><x-icon name="sliders" class="size-3.5" />Settings</a>
                         </footer>
                     </section>
@@ -158,9 +190,10 @@
                         </header>
                         <div class="flex flex-1 flex-col gap-4 border-t border-tint-line p-[18px]">
                             @if($daysLeft !== null && ! $mineHere)
-                                <div class="flex items-center gap-3 rounded-xl bg-blue-700 px-3.5 py-3 text-white">
-                                    <span class="text-[26px] font-semibold leading-none tracking-[-0.02em] tabular-nums">{{ $daysLeft }}</span>
-                                    <span class="leading-tight"><span class="block text-[13px] font-semibold">{{ $daysLeft === 0 ? 'Closes today' : str('day')->plural($daysLeft) . ' left' }}</span><span class="block text-[12.5px] text-blue-100">Concept notes close {{ $call->concept_deadline->format('j M Y') }}, end of day</span></span>
+                                <div class="flex flex-col gap-1 rounded-xl bg-blue-700 px-3.5 py-3 text-white">
+                                    <span class="text-[13px] font-semibold">Time left to send a concept note</span>
+                                    <x-countdown :to="$call->conceptClosesAt()" class="text-[24px] font-semibold leading-tight tracking-[-0.02em]" />
+                                    <span class="text-[12.5px] text-blue-100">{{ $call->lateWindowOpen() ? 'GMU reopened concept notes until ' . $call->concept_reopened_until->format('H:i') . ' today' : 'Concept notes close ' . $call->concept_deadline->format('j M Y') . ', end of day' }}</span>
                                 </div>
                             @endif
                             <dl class="grid grid-cols-3 gap-3">
