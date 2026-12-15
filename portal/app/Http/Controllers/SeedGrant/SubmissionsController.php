@@ -16,7 +16,6 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 /** GMU's side: screening, reviewers, round decisions and the agreement. */
 class SubmissionsController extends Controller implements HasMiddleware
@@ -119,49 +118,66 @@ class SubmissionsController extends Controller implements HasMiddleware
         return $query;
     }
 
+    /**
+     * One application as GMU sees it: the header and the eight steps on top, and
+     * below them what the step needs. The current step opens by default; a step
+     * already done opens its record (?step=0…7), and ?step=history the history.
+     */
     public function show(Request $request, SeedApplication $application)
     {
         $application->load(['call', 'pi', 'budgetItems', 'documents', 'screener', 'screenings.screener', 'approvals.decider',
             'assignments.reviewer', 'rounds.reviews.assignment.reviewer', 'rounds.decider']);
 
+        $current = $application->trackIndex();
+        $asked = $request->query('step');
+        $shown = $asked === 'history' ? 'history'
+            : (is_numeric($asked) && (int) $asked >= 0 && (int) $asked <= $current ? (int) $asked : $current);
+        // Screening has a record only once it happened; before that its step shows the note.
+        if ($shown === 1 && $application->status !== SeedGrant::SUBMITTED && $application->screenings->isEmpty()) {
+            $shown = 0;
+        }
+
         $stage = $application->stage();
         $taken = $application->stageAssignments($stage)->whereNull('removed_at')->pluck('reviewer_id')
             ->merge($this->workflow->excludedReviewerIds($application));
 
-        return view('seed.submissions-show', [
+        $data = [
             'application' => $application,
             'stage'       => $stage,
-            'tab'         => in_array($request->query('tab'), ['concept', 'proposal', 'history'], true) ? $request->query('tab') : 'reviews',
+            'current'     => $current,
+            'shown'       => $shown,
             'candidates'  => User::where('is_active', true)->whereNotIn('id', $taken)->orderBy('name')->get(['id', 'name', 'research_center']),
             'roundDone'   => ($r = $application->openRound()) ? $this->workflow->roundComplete($r) : false,
-        ]);
-    }
+            'waiting'     => collect(),
+            'position'    => null,
+            'previous'    => null,
+            'next'        => null,
+        ];
 
-    /**
-     * The screening page for one concept note: the note, the facts the portal
-     * checked, GMU's judgements and the decision. Once screened it stays as a
-     * read-only record.
-     */
-    public function screening(SeedApplication $application)
-    {
-        $application->load(['call', 'pi', 'budgetItems', 'screenings.screener']);
-        if ($application->status !== SeedGrant::SUBMITTED && $application->screenings->isEmpty()) {
-            return redirect()->route('seed.submissions.show', $application);
+        if ($shown === 1) {
+            $data += [
+                'facts'      => $this->workflow->screeningFacts($application),
+                'sections'   => SeedScreening::sectionOptions($application->call->form()),
+            ];
+        }
+        if ($application->status === SeedGrant::SUBMITTED) {
+            $waiting = $this->waitingToScreen($application->call);
+            $at = $waiting->search(fn ($a) => $a->id === $application->id);
+            $data = array_merge($data, [
+                'waiting'  => $waiting,
+                'position' => $at === false ? null : $at + 1,
+                'previous' => $at ? $waiting[$at - 1] : null,
+                'next'     => $at === false ? null : $waiting->get($at + 1),
+            ]);
         }
 
-        $waiting = $this->waitingToScreen($application->call);
-        $at = $waiting->search(fn ($a) => $a->id === $application->id);
+        return view('seed.submissions-show', $data);
+    }
 
-        return view('seed.screening', [
-            'application' => $application,
-            'facts'       => $this->workflow->screeningFacts($application),
-            'judgements'  => $this->workflow->screeningJudgements($application),
-            'sections'    => SeedScreening::sectionOptions($application->call->form()),
-            'waiting'     => $waiting,
-            'position'    => $at === false ? null : $at + 1,
-            'previous'    => $at ? $waiting[$at - 1] : null,
-            'next'        => $at === false ? null : $waiting->get($at + 1),
-        ]);
+    /** The old screening address: screening is now a step of the application's page. */
+    public function screening(SeedApplication $application)
+    {
+        return redirect()->route('seed.submissions.show', [$application, 'step' => 1]);
     }
 
     /** Where GMU lands after each screening: the call's notes still waiting, oldest first. */
@@ -193,12 +209,8 @@ class SubmissionsController extends Controller implements HasMiddleware
             'note'       => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $unanswered = array_diff_key($this->workflow->screeningJudgements($application), $data['checks'] ?? []);
-        if ($unanswered) {
-            throw ValidationException::withMessages(['checks' => 'Answer yes or no to: ' . mb_strtolower(implode(', ', array_column($unanswered, 0))) . '.']);
-        }
-
-        $this->workflow->screen($application, $request->user(), $data['checks'], $data['result'], $data['note'] ?? null,
+        // GMU no longer answers judgement questions (the owner, 15 Dec 2026): the decision is enough.
+        $this->workflow->screen($application, $request->user(), $data['checks'] ?? [], $data['result'], $data['note'] ?? null,
             array_filter($data['reasons'] ?? []), $data['sections'] ?? []);
 
         return redirect()->route('seed.screening.queue', $application->seed_call_id)->with('screened', [

@@ -39,11 +39,11 @@ The bar is a premium product dashboard, like the ReUI finance dashboards the own
 - **NIMR blue `#2664EB` leads, but it doesn't do everything.** It is `primary`: links, focus, selection, done states and the lead series in a chart. Don't make whole pages blue, and don't use navy or near-navy blues (`blue-900`, `blue-950`) for surfaces, buttons or chips.
 - **Ink, not navy.** Primary buttons and headings are near-black ink (`#18181B`). Greys are neutral (zinc), not slate, so they carry no blue cast.
 - **Secondary hues are welcome**: violet, sky, pink, plus amber and rose for meaning. Use them to tell calls, stages and categories apart, for tinted key-figure tiles and for group rows. Each call has its own hue.
-- **Green in two places only.** Green (`award`) marks an application whose status is Awarded (its pill, tile and card). Emerald is the colour of the reviewer pages (the Review panel: band, top bar, primary button), as the owner's Reviews design draws them. Nothing else is green: not the brand, not other done or positive states (shortlisted, recommended, approved stay blue), not charts. The owner set these exceptions on 23 Nov 2026 to the institutional no-green rule.
+- **Green means passed or done.** The owner set this on 15 Dec 2026, replacing the 23 Nov rule of green in two places. Green (`pass`) marks a step done on the 8-step track, a check that is met, a "Yes" answer and the positive outcome of a decision ("Mark eligible"). Green (`award`) still marks an application whose status is Awarded. Emerald stays the colour of the reviewer pages. Decision outcomes each have their colour: the positive one green (`pass` button), sending back amber (`caution` button), closing rose (`stop` button); a "No" answer is rose. Status pills keep their meanings below (shortlisted, recommended, approved stay blue), and green is not a brand or chart colour.
 - **Each role's pages have a colour**, from the owner's designs: applicants and the call page brand blue (`primary`), the staff account pages (grant agreement, staff calls list, notifications, profile) the darker `blue-700` their design draws, GMU's own pages (dashboard, submissions, ranking, calls, people and roles, audit register) ink (`foreground`), the approval pages (DRCP, DG and GMU sign-off) indigo, the reviewer pages emerald. The colour carries the band and top bar; status colours keep their meanings inside.
 - Status colour has fixed meanings:
-  - **blue** (`ok`): done or positive
-  - **green** (`award`): Awarded, and nothing else
+  - **blue** (`ok`): positive status (shortlisted, recommended, approved)
+  - **green** (`pass`): a step done, a check met, a yes; (`award`): Awarded
   - **amber** (`warn`): waiting on someone
   - **rose/red** (`danger`): stopped, late or blocked
   - **violet** (`review`): under review
@@ -83,7 +83,8 @@ New pages should follow one of these:
 | Kind | Shape | Reference |
 |---|---|---|
 | **Queue / list** | `page-head` → filter row → table or list → `empty` state that says what will appear and when | `seed/submissions-index`, `seed/reviews-index` |
-| **Record** | `page-head` with status pill → `track` → "what happens next" banner → content cards → side column of actions and history | `seed/application-show`, `seed/submissions-show` |
+| **Record** | `page-head` with status pill → `track` → "what happens next" banner → content cards → side column of actions and history | `seed/application-show` |
+| **Application, by step** (GMU) | The call-tinted header with the track, whose done steps open their record → four key figures → below, only what the current step needs (screening, reviews, approval, agreement); History on its own | `seed/submissions-show` with `seed/submission/*` |
 | **Form** | A sticky bar with save and the one primary action → a section list with what is done → sections in the call document's order and lettering (A, B, C…) → word or page limits shown live → unsaved text kept on the device until saved | `seed/application-edit` |
 | **Decision** | The thing being judged → the criteria → the decision controls last, with the consequence stated before you press | `seed/review-show`, `seed/approval-show` |
 | **Dashboard** | "Needs you now" first, then the state of the call, then everything else | `seed/dashboard-applicant`, `seed/dashboard-gmu` |
@@ -124,7 +125,7 @@ Passing tests and a page that looks finished are the start of done, not the end.
 3. Check the page at phone width (375px): no sideways scroll, and the side panel opens from the menu button.
 4. Check the empty state, the error state and the "not your turn" state, not just the happy path.
 5. Read every email and notification it sends, as the person receiving it.
-6. Check that there's no green, no hard-coded colour, no new inline style, and no status text written by hand. Run `npm run build` after changing classes, or the page will miss them.
+6. Check that green appears only where it means passed, done or Awarded, and that there's no hard-coded colour, no new inline style, and no status text written by hand. Run `npm run build` after changing classes, or the page will miss them.
 
 ## Known gaps
 

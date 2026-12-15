@@ -1,6 +1,7 @@
 {{--
     The one button. A link when given href, otherwise a <button>.
       variant  primary (ink) | accent (brand blue) | secondary | outline | ghost | danger | link
+               pass (solid green) | caution (solid amber) | stop (solid rose): the three outcomes of a decision
       size     sm | md | lg | icon | icon-sm
       icon / iconRight  Lucide names
     Label it with what it does: "Submit concept note", not "Submit".
@@ -21,6 +22,9 @@
         'ghost'     => 'text-muted-foreground hover:bg-muted hover:text-foreground',
         'danger'    => 'border border-danger-line bg-card text-danger-ink shadow-xs hover:bg-danger-soft',
         'link'      => 'text-primary underline-offset-4 hover:underline px-0 h-auto',
+        'pass'      => 'bg-pass text-white shadow-xs hover:bg-pass-ink',
+        'caution'   => 'bg-amber-500 text-white shadow-xs hover:bg-amber-600',
+        'stop'      => 'bg-danger text-white shadow-xs hover:bg-danger-ink',
     ];
     $sizes = [
         'sm'      => 'h-7 px-2.5 text-xs [&_svg]:size-3.5',

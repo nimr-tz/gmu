@@ -99,12 +99,10 @@ class SeedApplication extends Model
         return $this->screenings->first()?->submitted_at ?? $this->concept_submitted_at;
     }
 
-    /** Where GMU opens it: the screening page while it waits to be screened, else the submission record. */
+    /** Where GMU opens it: its page, which opens on the step it is at. */
     public function gmuUrl(): string
     {
-        return $this->status === SeedGrant::SUBMITTED
-            ? route('seed.submissions.screening', $this)
-            : route('seed.submissions.show', $this);
+        return route('seed.submissions.show', $this);
     }
 
     // ── Stage and status ────────────────────────────────────────────────────

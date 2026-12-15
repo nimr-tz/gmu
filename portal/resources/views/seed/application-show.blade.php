@@ -370,10 +370,10 @@
                         @php $done = $awarded || $i < $current; $now = ! $awarded && $i === $current; @endphp
                         <li class="grid grid-cols-[24px_1fr] gap-3" @if($now) aria-current="step" @endif>
                             <div class="flex flex-col items-center">
-                                @if($done)<span class="grid size-6 place-items-center rounded-full bg-primary text-white"><x-icon name="check" class="size-3" /></span>
+                                @if($done)<span class="grid size-6 place-items-center rounded-full bg-pass text-white"><x-icon name="check" class="size-3" /></span>
                                 @elseif($now)<span class="grid size-6 place-items-center rounded-full ring-2 {{ $nowTone[0] }}"><span class="size-2 rounded-full {{ $nowTone[1] }}"></span></span>
                                 @else<span class="grid size-6 place-items-center rounded-full border border-input font-mono text-[10px] text-subtle">{{ $i + 1 }}</span>@endif
-                                @unless($loop->last)<span class="min-h-3.5 w-0.5 flex-1 {{ $done ? 'bg-primary' : 'bg-border' }}"></span>@endunless
+                                @unless($loop->last)<span class="min-h-3.5 w-0.5 flex-1 {{ $done ? 'bg-pass' : 'bg-border' }}"></span>@endunless
                             </div>
                             <div class="pb-3 leading-snug">
                                 <p class="text-[13.5px] {{ $now ? 'font-semibold' : 'font-medium' }} {{ $done || $now ? 'text-foreground' : ($closed ? 'text-subtle' : 'text-muted-foreground') }}">{{ $title }}</p>

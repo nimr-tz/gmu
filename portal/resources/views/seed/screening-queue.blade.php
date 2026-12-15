@@ -29,7 +29,7 @@
     @if($first)
         <x-card :title="'Still to screen in call ' . $call->code" :description="$waiting->count() . ' ' . \Illuminate\Support\Str::plural('concept note', $waiting->count()) . ', oldest submission first'" icon="list" icon-tone="blue" flush>
             <x-slot:actions>
-                <x-button variant="primary" iconRight="chevron-right" :href="route('seed.submissions.screening', $first)">Screen {{ $first->reference }}</x-button>
+                <x-button variant="primary" iconRight="chevron-right" :href="route('seed.submissions.show', $first)">Screen {{ $first->reference }}</x-button>
             </x-slot:actions>
             <div class="{{ $call->tintClass() }} flex flex-wrap items-center gap-2.5 border-b border-tint-line bg-tint px-4 py-2.5 text-[13px]">
                 @include('seed.partials.call-tag', ['call' => $call])
@@ -42,7 +42,7 @@
                         @foreach($waiting as $a)
                             <tr class="relative">
                                 <td class="whitespace-nowrap font-mono text-xs text-gray-700">{{ $a->reference }}</td>
-                                <td><a href="{{ route('seed.submissions.screening', $a) }}" class="block font-medium leading-snug after:absolute after:inset-0 hover:text-ok-ink">{{ $a->title ?: 'Untitled' }}</a><span class="text-[12.5px] text-muted-foreground">{{ $a->pi->name }}</span></td>
+                                <td><a href="{{ route('seed.submissions.show', $a) }}" class="block font-medium leading-snug after:absolute after:inset-0 hover:text-ok-ink">{{ $a->title ?: 'Untitled' }}</a><span class="text-[12.5px] text-muted-foreground">{{ $a->pi->name }}</span></td>
                                 <td class="whitespace-nowrap text-[13px] text-gray-700">{{ $a->concept_submitted_at?->format('j M Y') }} <span class="text-muted-foreground">· {{ $a->concept_submitted_at?->diffForHumans() }}</span></td>
                             </tr>
                         @endforeach

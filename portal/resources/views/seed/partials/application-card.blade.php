@@ -44,7 +44,7 @@
 
         <div class="grid grid-cols-8 gap-1" role="img" aria-label="Step {{ $current + 1 }} of 8: {{ S::TRACK[$current][0] }}">
             @foreach(S::TRACK as $i => $step)
-                <span class="h-1.5 rounded-[3px] {{ $awarded ? 'bg-award' : ($i < $current ? 'bg-primary' : ($i === $current ? $nowColour : 'bg-gray-100')) }}"></span>
+                <span class="h-1.5 rounded-[3px] {{ $awarded ? 'bg-award' : ($i < $current ? 'bg-pass' : ($i === $current ? $nowColour : 'bg-gray-100')) }}"></span>
             @endforeach
         </div>
 

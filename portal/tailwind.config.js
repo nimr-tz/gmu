@@ -64,10 +64,10 @@ export default {
             violet: colors.violet,
             pink: colors.pink,
             indigo: colors.indigo,
-            // Emerald is the reviewer pages' colour (Review panel) and nothing else; Awarded uses the award token.
+            // Emerald is the reviewer pages' colour (Review panel). Green comes only through the pass and award tokens.
             emerald: colors.emerald,
             // Amber and red carry meaning only: waiting on someone, and stopped or late.
-            // No green: an institutional rule.
+            // No raw green ramp: green is the pass token (done, met, yes) and award (Awarded).
             amber: colors.amber,
             red: colors.red,
 
@@ -91,6 +91,7 @@ export default {
             danger: { DEFAULT: token('danger'), soft: token('danger-soft'), ink: token('danger-ink'), line: token('danger-line') },
             review: { DEFAULT: token('review'), soft: token('review-soft'), ink: token('review-ink'), line: token('review-line') },
             // Green exists for one use only: the Awarded status.
+            pass: { DEFAULT: token('pass'), soft: token('pass-soft'), ink: token('pass-ink'), line: token('pass-line') },
             award: { DEFAULT: token('award'), soft: token('award-soft'), ink: token('award-ink'), line: token('award-line') },
             neutral: { DEFAULT: token('neutral'), soft: token('neutral-soft'), ink: token('neutral-ink'), line: token('neutral-line') },
             // Each call's pale tint, set by .tint-1 … .tint-5 (SeedCall::tintClass()).

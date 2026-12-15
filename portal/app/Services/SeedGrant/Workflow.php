@@ -173,10 +173,11 @@ class Workflow
     // ── GMU ─────────────────────────────────────────────────────────────────
 
     /**
-     * Administrative screening. The portal checks the facts (screeningFacts);
-     * GMU answers its judgements (screeningJudgements) yes or no, with a
-     * reason for each no, and records one of three results:
-     *   eligible    on to reviewers; only when every fact is met and every judgement is yes
+     * Administrative screening. The portal checks the facts (screeningFacts)
+     * and GMU records one of three results. Since 15 Dec 2026 the page asks no
+     * judgement questions (the owner: the decision is enough); $checks stays for
+     * older records and any caller that still sends answers.
+     *   eligible    on to reviewers; only when every fact is met and every judgement sent is yes
      *   return      back to the applicant to correct the chosen sections and resubmit
      *   ineligible  closed; the applicant reads the note as the reason
      *
