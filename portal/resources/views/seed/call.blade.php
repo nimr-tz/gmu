@@ -93,34 +93,6 @@
                     <x-stat label="Left to commit" :value="$call->envelope ? SeedGrant::tzs(max(0, $call->envelope - $summary['approved'])) : '—'" mono />
                     <x-stat label="Requested, still in play" :value="SeedGrant::tzs($summary['requested'])" mono />
                 </dl>
-                @if($call->status === 'open' && $call->conceptDeadlinePassed())
-                    {{-- A late window for latecomers who asked GMU: it closes by itself --}}
-                    <x-slot:footer class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                        @if($call->lateWindowOpen())
-                            <span class="flex min-w-0 flex-1 items-center gap-2 text-foreground">
-                                <span class="size-2 shrink-0 rounded-full bg-warn"></span>
-                                Reopened for late concept notes until <b class="font-mono font-medium">{{ $call->concept_reopened_until->format('H:i') }}</b>
-                                <span class="text-muted-foreground">({{ $call->concept_reopened_until->diffForHumans(['parts' => 1]) }}). It closes by itself.</span>
-                            </span>
-                            <form method="POST" action="{{ route('seed.calls.close-late', $call) }}">
-                                @csrf @method('DELETE')
-                                <x-button type="submit" size="sm" icon="lock">Close concept notes now</x-button>
-                            </form>
-                        @else
-                            <span class="min-w-0 flex-1">Concept notes closed at the end of {{ $call->concept_deadline->format('j M Y') }}. If latecomers ask, you can reopen them for a short time; everyone with an unsubmitted draft is told.</span>
-                            <form method="POST" action="{{ route('seed.calls.reopen', $call) }}" class="flex items-center gap-2">
-                                @csrf
-                                <label for="late-minutes" class="sr-only">How long to reopen for</label>
-                                <select id="late-minutes" name="minutes" class="select h-7 w-auto py-0 text-xs">
-                                    @foreach(\App\Models\Seed\SeedCall::LATE_WINDOW_MINUTES as $m)
-                                        <option value="{{ $m }}" @selected($m === 30)>{{ $m < 60 ? $m . ' minutes' : ($m / 60) . ' ' . str('hour')->plural($m / 60) }}</option>
-                                    @endforeach
-                                </select>
-                                <x-button type="submit" size="sm" variant="primary" icon="clock">Reopen concept notes</x-button>
-                            </form>
-                        @endif
-                    </x-slot:footer>
-                @endif
             </x-card>
         @endif
 

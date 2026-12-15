@@ -479,14 +479,14 @@ class SeedGrantWorkflowTest extends TestCase
         $this->actingAs($this->pi)->post(route('seed.apply'))->assertRedirect();
         $application = SeedApplication::firstOrFail();
 
-        // Before the deadline there is nothing to reopen, and the call page offers no switch.
+        // Before the deadline there is nothing to reopen, and the call's card offers no switch.
         $this->actingAs($this->gmu)->post(route('seed.calls.reopen', $this->call), ['minutes' => 30])->assertSessionHasErrors('minutes');
-        $this->actingAs($this->gmu)->get(route('seed.calls.show', $this->call))->assertOk()->assertDontSee('Reopen concept notes');
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertOk()->assertDontSee('Reopen concept notes');
 
         // The next morning the draft is locked; GMU sees the switch.
         $this->travelTo(Carbon::parse('2026-12-01 09:00', 'Africa/Dar_es_Salaam'));
         $this->assertTrue($application->fresh()->submissionClosed());
-        $this->actingAs($this->gmu)->get(route('seed.calls.show', $this->call))->assertOk()->assertSee('Reopen concept notes');
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertOk()->assertSee('Reopen concept notes')->assertSee('For 30 minutes');
 
         // Staff cannot press it, and GMU can choose only the offered lengths.
         $this->actingAs($this->pi)->post(route('seed.calls.reopen', $this->call), ['minutes' => 30])->assertForbidden();
@@ -497,7 +497,8 @@ class SeedGrantWorkflowTest extends TestCase
         $this->assertTrue($this->call->fresh()->acceptingConceptNotes());
         $this->assertFalse($application->fresh()->submissionClosed());
         $this->assertDatabaseHas('gmu_notifications', ['user_id' => $this->pi->id, 'type' => 'seed_reopened', 'title' => 'Concept notes reopened until 09:30 today']);
-        $this->actingAs($this->gmu)->get(route('seed.calls.show', $this->call))->assertSee('Reopened until 09:30')->assertSee('Close concept notes now');
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertSee('Open · reopened until 09:30')->assertSee('Close concept notes now');
+        $this->actingAs($this->gmu)->get(route('seed.calls.show', $this->call))->assertSee('Reopened until 09:30')->assertDontSee('Close concept notes now');
         $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk()
             ->assertSee('GMU has reopened concept notes until 09:30 today');
 
@@ -509,7 +510,7 @@ class SeedGrantWorkflowTest extends TestCase
         // At 09:30 it closes by itself: no new concept note can start.
         $this->travelTo(Carbon::parse('2026-12-01 09:31', 'Africa/Dar_es_Salaam'));
         $this->assertFalse($this->call->fresh()->acceptingConceptNotes());
-        $this->actingAs($this->gmu)->get(route('seed.calls.show', $this->call))->assertSee('Reopen concept notes')->assertDontSee('Close concept notes now');
+        $this->actingAs($this->gmu)->get(route('seed.calls.index'))->assertSee('Reopen concept notes')->assertDontSee('Close concept notes now');
 
         // GMU can also close a window before its time is up; the change is in the audit trail.
         $this->actingAs($this->gmu)->post(route('seed.calls.reopen', $this->call), ['minutes' => 15])->assertSessionHasNoErrors();
