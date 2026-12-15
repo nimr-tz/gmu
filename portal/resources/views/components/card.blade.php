@@ -3,23 +3,32 @@
     a white body holds the content; an optional footer strip sits below.
       title, description   the head (omit both for a bare card)
       icon                 a small outlined icon before the title
+      iconTone             blue | violet | sky | pink | indigo | ink: fills the icon's tile in that hue
       actions slot         controls on the right of the head
       footer slot          a quiet strip under the body
       flush                no padding in the body, for tables and lists that run edge to edge
       tone                 danger | warn | ok to edge the card in that status colour
 --}}
-@props(['title' => null, 'description' => null, 'flush' => false, 'tone' => null, 'icon' => null])
+@props(['title' => null, 'description' => null, 'flush' => false, 'tone' => null, 'icon' => null, 'iconTone' => null])
 @php
     $edge = ['danger' => 'border-danger-line bg-danger-soft', 'warn' => 'border-warn-line bg-warn-soft', 'ok' => 'border-ok-line bg-ok-soft'][$tone] ?? 'border-border bg-muted';
     $line = ['danger' => 'border-danger-line', 'warn' => 'border-warn-line', 'ok' => 'border-ok-line'][$tone] ?? 'border-border';
     $head = $title || $description || isset($actions);
+    $iconTile = [
+        'blue'   => 'bg-blue-100 text-blue-700',
+        'violet' => 'bg-violet-100 text-violet-700',
+        'sky'    => 'bg-sky-100 text-sky-700',
+        'pink'   => 'bg-pink-100 text-pink-700',
+        'indigo' => 'bg-indigo-100 text-indigo-700',
+        'ink'    => 'bg-foreground text-white',
+    ][$iconTone] ?? 'border border-border bg-card text-gray-600';
 @endphp
 <section {{ $attributes->merge(['class' => "flex flex-col overflow-hidden rounded-xl border {$edge}"]) }}>
     @if($head)
         <header class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap">
             <div class="flex min-w-0 flex-1 items-center gap-2.5">
                 @if($icon)
-                    <span class="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-card text-gray-600"><x-icon :name="$icon" class="size-4" /></span>
+                    <span class="grid size-8 shrink-0 place-items-center rounded-lg {{ $iconTile }}"><x-icon :name="$icon" class="size-4" /></span>
                 @endif
                 <div class="min-w-0">
                     @if($title)<h2 class="text-sm font-semibold leading-5">{{ $title }}</h2>@endif

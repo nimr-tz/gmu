@@ -87,6 +87,26 @@ class SeedApplication extends Model
         return $this->belongsTo(User::class, 'screened_by');
     }
 
+    /** Every screening GMU recorded, oldest first. The columns above hold only the latest. */
+    public function screenings()
+    {
+        return $this->hasMany(SeedScreening::class)->orderBy('id');
+    }
+
+    /** When the concept note was first sent, before any correction GMU asked for. */
+    public function firstConceptSubmittedAt(): ?\Illuminate\Support\Carbon
+    {
+        return $this->screenings->first()?->submitted_at ?? $this->concept_submitted_at;
+    }
+
+    /** Where GMU opens it: the screening page while it waits to be screened, else the submission record. */
+    public function gmuUrl(): string
+    {
+        return $this->status === SeedGrant::SUBMITTED
+            ? route('seed.submissions.screening', $this)
+            : route('seed.submissions.show', $this);
+    }
+
     // ── Stage and status ────────────────────────────────────────────────────
 
     /** concept or proposal: which half of the call the application is in. */

@@ -29,6 +29,9 @@ class SeedGrantWorkflowTest extends TestCase
     private User $reviewerA;
     private User $reviewerB;
 
+    /** GMU's screening judgements, all yes. */
+    private const YES = ['mentor' => '1', 'pages' => '1', 'scope' => '1'];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -90,11 +93,12 @@ class SeedGrantWorkflowTest extends TestCase
         ]];
     }
 
-    private function applyAndSubmitConcept(): SeedApplication
+    private function applyAndSubmitConcept(?User $pi = null): SeedApplication
     {
-        $this->actingAs($this->pi)->post(route('seed.apply'))->assertRedirect();
-        $application = SeedApplication::firstOrFail();
-        $this->actingAs($this->pi)->post(route('seed.applications.submit', $application), $this->conceptForm())
+        $pi ??= $this->pi;
+        $this->actingAs($pi)->post(route('seed.apply'))->assertRedirect();
+        $application = SeedApplication::where('pi_id', $pi->id)->firstOrFail();
+        $this->actingAs($pi)->post(route('seed.applications.submit', $application), $this->conceptForm())
             ->assertRedirect(route('seed.applications.submitted', $application));
 
         return $application->fresh();
@@ -153,8 +157,8 @@ class SeedGrantWorkflowTest extends TestCase
             ->assertOk()->assertSee('Proctor E, et al.')->assertSee('Retention study, Wellcome Trust');
 
         // GMU's screening list records the disclosure; it is not an eligibility failure.
-        $this->actingAs($this->gmu)->get(route('seed.submissions.show', $application))
-            ->assertOk()->assertSee('Grants over USD 10,000 as PI disclosed')->assertSee('yes, see section A');
+        $this->actingAs($this->gmu)->get(route('seed.submissions.screening', $application))
+            ->assertOk()->assertSee('Earlier grant')->assertSee('Yes, disclosed in section A');
         $this->assertSame([], app(\App\Services\SeedGrant\Workflow::class)->eligibilityProblems($this->pi, $application->call));
     }
 
@@ -176,7 +180,7 @@ class SeedGrantWorkflowTest extends TestCase
         $this->assertSame(4_800_000, $application->budgetTotal('concept'));
 
         // GMU screening, then reviewers. Fewer than two reviewers cannot start.
-        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => ['staff' => '1']])
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES])
             ->assertSessionHasNoErrors();
         $this->assertSame(S::SCREENED, $application->fresh()->status);
         $this->actingAs($this->gmu)->post(route('seed.submissions.start-review', $application))->assertSessionHasErrors('reviewers');
@@ -329,7 +333,7 @@ class SeedGrantWorkflowTest extends TestCase
         $this->actingAs($other)->get(route('seed.applications.show', $application))->assertForbidden();
         $this->actingAs($other)->get(route('seed.submissions.index'))->assertForbidden();
         $this->actingAs($this->pi)->get(route('seed.submissions.show', $application))->assertForbidden();
-        $this->actingAs($this->pi)->post(route('seed.submissions.screen', $application), ['result' => 'eligible'])->assertForbidden();
+        $this->actingAs($this->pi)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES])->assertForbidden();
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $application))->assertOk()->assertSee($application->title);
 
         // The DRCP and DG only see applications that have reached them.
@@ -340,7 +344,7 @@ class SeedGrantWorkflowTest extends TestCase
     public function test_a_reviewer_declares_before_seeing_the_application_and_a_conflict_removes_them(): void
     {
         $application = $this->applyAndSubmitConcept();
-        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible']);
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES]);
         $this->actingAs($this->gmu)->post(route('seed.submissions.assign', $application), ['reviewer_id' => $this->reviewerA->id]);
         $assignment = SeedReviewerAssignment::firstOrFail();
 
@@ -433,7 +437,7 @@ class SeedGrantWorkflowTest extends TestCase
         \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\SeedGrantNotice::class,
             fn ($mail) => $mail->hasTo($this->gmu->email) && str_contains($mail->actionUrl, '/seed-grant/submissions/' . $application->id));
 
-        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible']);
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES]);
         \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\SeedGrantNotice::class,
             fn ($mail) => $mail->hasTo($this->pi->email) && $mail->headline === 'Your concept note passed screening'
                 && str_contains($mail->actionUrl, '/seed-grant/applications/' . $application->id));
@@ -453,9 +457,9 @@ class SeedGrantWorkflowTest extends TestCase
     {
         $application = $this->applyAndSubmitConcept();
 
-        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'return'])
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'return', 'checks' => self::YES, 'sections' => ['A']])
             ->assertSessionHasErrors('screening_note');
-        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'return', 'note' => 'Your mentor must be NIMR staff.'])
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'return', 'checks' => self::YES, 'sections' => ['A'], 'note' => 'Your mentor must be NIMR staff.'])
             ->assertSessionHasNoErrors();
 
         $application->refresh();
@@ -470,6 +474,53 @@ class SeedGrantWorkflowTest extends TestCase
         $this->actingAs($this->pi)->post(route('seed.applications.submit', $application), $this->conceptForm())->assertSessionHasNoErrors();
         $this->assertSame(S::SUBMITTED, $application->fresh()->status);
         $this->assertSame(1, $this->gmu->notifications()->where('title', 'like', 'Corrected concept note%')->count());
+    }
+
+    public function test_every_screening_and_the_first_submission_date_are_kept(): void
+    {
+        $application = $this->applyAndSubmitConcept();
+        $firstSent = $application->concept_submitted_at->format('Y-m-d H:i:s');
+
+        // Returned twice, corrected twice, then found eligible.
+        foreach (['Name your mentor’s NIMR centre.', 'The budget summary is missing.'] as $note) {
+            $this->travel(1)->days();
+            $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'return', 'note' => $note, 'checks' => ['mentor' => '0'] + self::YES, 'reasons' => ['mentor' => 'Not shown.'], 'sections' => ['A']])
+                ->assertSessionHasNoErrors();
+            $this->travel(1)->days();
+            $this->actingAs($this->pi)->post(route('seed.applications.submit', $application), $this->conceptForm())->assertSessionHasNoErrors();
+        }
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES])->assertSessionHasNoErrors();
+
+        $application->refresh();
+        $this->assertSame(S::SCREENED, $application->status);
+        $this->assertSame(['return', 'return', 'eligible'], $application->screenings->pluck('result')->all());
+        $this->assertSame($firstSent, $application->screenings->first()->submitted_at->format('Y-m-d H:i:s'));
+        $this->assertSame($firstSent, $application->firstConceptSubmittedAt()->format('Y-m-d H:i:s'));
+        $this->assertSame(['mentor'], $application->screenings->first()->unticked());
+
+        $this->actingAs($this->gmu)->get(route('seed.submissions.show', [$application, 'tab' => 'history']))->assertOk()
+            ->assertSee('Name your mentor’s NIMR centre.')->assertSee('The budget summary is missing.')
+            ->assertSee('Corrected concept note resubmitted')->assertSee('not ticked: mentor')
+            ->assertSee('first sent ' . $application->screenings->first()->submitted_at->format('j M Y'));
+    }
+
+    public function test_screening_checks_eligibility_against_the_applications_own_call(): void
+    {
+        // The applicant has served 3 years: fine under this call's 5-year limit (the default).
+        $application = $this->applyAndSubmitConcept();
+
+        // A newer call with a 2-year limit opens; it must not change this screening.
+        SeedCall::create([
+            'title' => 'A later call', 'code' => '2728', 'fiscal_year' => '2027/28',
+            'min_amount' => 2_000_000, 'max_amount' => 10_000_000, 'envelope' => 50_000_000, 'duration_months' => 12,
+            'status' => 'open', 'config' => ['service_limit' => ['on' => true, 'years' => 2]],
+        ]);
+
+        $this->actingAs($this->gmu)->get(route('seed.submissions.screening', $application))->assertOk()
+            ->assertViewHas('facts', fn (array $facts) => $facts['service']['ok'] === true);
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(S::SCREENED, $application->fresh()->status);
     }
 
     public function test_deadlines_close_at_the_end_of_the_day_in_dar_es_salaam(): void
@@ -565,7 +616,7 @@ class SeedGrantWorkflowTest extends TestCase
     {
         $this->travelTo(Carbon::parse('2026-12-01 09:00', 'Africa/Dar_es_Salaam'));
         $application = $this->applyAndSubmitConcept();
-        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible'])->assertSessionHasNoErrors();
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES])->assertSessionHasNoErrors();
         $this->sendToReviewers($application);
         $this->review($this->reviewerA, $application, 'revise');
         $this->review($this->reviewerB, $application, 'revise');
@@ -587,7 +638,7 @@ class SeedGrantWorkflowTest extends TestCase
     public function test_applicants_in_the_call_and_the_approvers_cannot_review(): void
     {
         $application = $this->applyAndSubmitConcept();
-        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible']);
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES]);
 
         $rival = $this->user('pi', ['name' => 'Rival Applicant', 'employment_type' => 'contract', 'first_appointment_date' => now()->subYear()]);
         $this->actingAs($rival)->post(route('seed.apply'))->assertRedirect();
@@ -617,5 +668,92 @@ class SeedGrantWorkflowTest extends TestCase
         $drcp = User::whereHas('role', fn ($q) => $q->where('name', 'drcp'))->first();
         $this->actingAs($drcp)->get(route('dashboard'))->assertRedirect(route('seed.approvals.index'));
         $this->actingAs($drcp)->get(route('seed.approvals.index'))->assertOk();
+    }
+
+    public function test_the_screening_page_shows_the_note_the_portals_checks_and_the_decision(): void
+    {
+        $application = $this->applyAndSubmitConcept();
+
+        $this->actingAs($this->pi)->get(route('seed.submissions.screening', $application))->assertForbidden();
+        $this->actingAs($this->gmu)->get(route('seed.submissions.screening', $application))->assertOk()
+            ->assertSee($application->title)->assertSee('Checked by the portal')->assertSee('6 of 6 met')
+            ->assertSee('Mentor suitable')->assertSee('Fits the call’s scope')->assertSee('1 of 1')
+            ->assertSee('Mark eligible')->assertSee('Return to applicant')->assertSee('Close as not eligible');
+
+        // GMU reaches it from the submission record and the list.
+        $this->actingAs($this->gmu)->get(route('seed.submissions.show', $application))->assertOk()
+            ->assertSee(route('seed.submissions.screening', $application));
+        $this->actingAs($this->gmu)->get(route('seed.submissions.index'))->assertOk()
+            ->assertSee(route('seed.submissions.screening', $application));
+    }
+
+    public function test_eligible_needs_every_judgement_answered_yes_and_every_fact_met(): void
+    {
+        $application = $this->applyAndSubmitConcept();
+        $screen = fn (array $data) => $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), $data);
+
+        $screen(['result' => 'eligible'])->assertSessionHasErrors('checks');
+        $screen(['result' => 'eligible', 'checks' => ['scope' => '0'] + self::YES])->assertSessionHasErrors('reasons.scope');
+        $screen(['result' => 'eligible', 'checks' => ['scope' => '0'] + self::YES, 'reasons' => ['scope' => 'Not implementation research.']])
+            ->assertSessionHasErrors('result');
+
+        // A fact the portal finds unmet stops it too: here, too long at NIMR when it was sent.
+        $this->pi->update(['first_appointment_date' => now()->subYears(9)]);
+        $screen(['result' => 'eligible', 'checks' => self::YES])->assertSessionHasErrors('result');
+        $this->assertSame(S::SUBMITTED, $application->fresh()->status);
+        $this->assertSame(0, $application->screenings()->count());
+
+        // Closing it as not eligible needs the reason the applicant will read.
+        $screen(['result' => 'ineligible', 'checks' => self::YES])->assertSessionHasErrors('screening_note');
+        $screen(['result' => 'ineligible', 'checks' => self::YES, 'note' => 'You have served over five years at NIMR.'])
+            ->assertRedirect(route('seed.screening.queue', $this->call));
+        $this->assertSame(S::INELIGIBLE, $application->fresh()->status);
+        $this->assertSame(1, $this->pi->notifications()->where('title', 'Your concept note is not eligible')->count());
+    }
+
+    public function test_a_return_names_the_sections_to_correct_and_gmu_lands_on_the_queue(): void
+    {
+        $application = $this->applyAndSubmitConcept();
+        $other = $this->applyAndSubmitConcept($this->user('pi', ['name' => 'Asha Mwakyusa',
+            'employment_type' => 'contract', 'first_appointment_date' => now()->subYear()]));
+        $screen = fn (array $data) => $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), $data);
+
+        $screen(['result' => 'return', 'checks' => self::YES, 'note' => 'Name your mentor’s centre.'])->assertSessionHasErrors('sections');
+        $screen(['result' => 'return', 'checks' => ['mentor' => '0'] + self::YES, 'reasons' => ['mentor' => 'No centre given.'],
+            'sections' => ['A', 'B4', 'Z9'], 'note' => 'Name your mentor’s centre.'])
+            ->assertRedirect(route('seed.screening.queue', $this->call));
+
+        $screening = $application->screenings()->firstOrFail();
+        $this->assertSame(['A', 'B4'], $screening->sections);
+        $this->assertSame(['mentor' => 'No centre given.'], $screening->reasons);
+        $this->assertSame(1, $this->pi->notifications()->where('title', 'GMU has asked for changes to sections A and B4')->count());
+
+        // GMU sees what it decided, in amber, and what is still waiting.
+        $this->actingAs($this->gmu)->get(route('seed.screening.queue', $this->call))->assertOk()
+            ->assertSee($application->reference . ' is returned to ' . $this->pi->name)
+            ->assertSee('Screen ' . $other->reference);
+
+        // The applicant is told which sections to correct.
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk()
+            ->assertSee('Correct A · Applicant and mentor; B4 · Research methodology.');
+
+        // Once nothing is waiting, the queue says so.
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $other), ['result' => 'eligible', 'checks' => self::YES]);
+        $this->actingAs($this->gmu)->get(route('seed.screening.queue', $this->call))->assertOk()
+            ->assertSee('Every concept note in call 2627 is screened');
+    }
+
+    public function test_a_screened_note_keeps_its_screening_page_as_a_read_only_record(): void
+    {
+        $application = $this->applyAndSubmitConcept();
+        $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES]);
+
+        $this->actingAs($this->gmu)->get(route('seed.submissions.screening', $application))->assertOk()
+            ->assertSee('Screening record')->assertSee('Next: GMU assigns at least 2 reviewers.')
+            ->assertDontSee('Return to applicant');
+
+        // A note never screened has no record to show: GMU goes to the submission.
+        $draft = app(\App\Services\SeedGrant\Workflow::class)->start($this->user('pi', ['employment_type' => 'permanent', 'first_appointment_date' => now()->subYear()]), $this->call);
+        $this->actingAs($this->gmu)->get(route('seed.submissions.screening', $draft))->assertRedirect(route('seed.submissions.show', $draft));
     }
 }

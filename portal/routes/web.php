@@ -80,8 +80,10 @@ Route::middleware(['auth'])->group(function () {
         // GMU
         Route::get('submissions', [SeedGrant\SubmissionsController::class, 'index'])->name('submissions.index');
         Route::get('submissions/export', [SeedGrant\SubmissionsController::class, 'export'])->name('submissions.export');
+        Route::get('screening/{call}',   [SeedGrant\SubmissionsController::class, 'screeningQueue'])->name('screening.queue');
         Route::scopeBindings()->prefix('submissions/{application}')->name('submissions.')->group(function () {
             Route::get('/',                             [SeedGrant\SubmissionsController::class, 'show'])->name('show');
+            Route::get('screening',                     [SeedGrant\SubmissionsController::class, 'screening'])->name('screening');
             Route::post('screen',                       [SeedGrant\SubmissionsController::class, 'screen'])->name('screen');
             Route::post('reviewers',                    [SeedGrant\SubmissionsController::class, 'assign'])->name('assign');
             Route::delete('reviewers/{assignment}',     [SeedGrant\SubmissionsController::class, 'unassign'])->name('unassign');

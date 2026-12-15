@@ -263,7 +263,9 @@ class SeedGrantDemoSeeder extends Seeder
             return;
         }
         if ($target === 'returned') {
-            $w->screen($app->fresh(), $this->gmu, [], 'return', 'Please name your mentor’s NIMR centre and add the district hospital as a collaborator.');
+            $w->screen($app->fresh(), $this->gmu, ['mentor' => false, 'pages' => true, 'scope' => true], 'return',
+                'Please name your mentor’s NIMR centre and add the district hospital as a collaborator.',
+                ['mentor' => 'The mentor’s NIMR centre is not given.'], ['A']);
 
             return;
         }
@@ -273,7 +275,7 @@ class SeedGrantDemoSeeder extends Seeder
             return;
         }
 
-        $w->screen($app->fresh(), $this->gmu, [], 'eligible', null);
+        $w->screen($app->fresh(), $this->gmu, ['mentor' => true, 'pages' => true, 'scope' => true], 'eligible', null);
         if ($target === S::SCREENED) {
             return;
         }

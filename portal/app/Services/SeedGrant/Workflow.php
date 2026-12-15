@@ -3,6 +3,7 @@
 namespace App\Services\SeedGrant;
 
 use App\Models\Seed\SeedApplication;
+use App\Models\Seed\SeedScreening;
 use App\Models\Seed\SeedApproval;
 use App\Models\Seed\SeedCall;
 use App\Models\Seed\SeedReview;
@@ -14,6 +15,7 @@ use App\Services\Notifier;
 use App\Support\SeedGrant;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
@@ -171,20 +173,42 @@ class Workflow
     // ── GMU ─────────────────────────────────────────────────────────────────
 
     /**
-     * Administrative screening: eligibility, completeness, compliance.
+     * Administrative screening. The portal checks the facts (screeningFacts);
+     * GMU answers its judgements (screeningJudgements) yes or no, with a
+     * reason for each no, and records one of three results:
+     *   eligible    on to reviewers; only when every fact is met and every judgement is yes
+     *   return      back to the applicant to correct the chosen sections and resubmit
+     *   ineligible  closed; the applicant reads the note as the reason
      *
-     * @param  array<string,bool>  $checks
+     * @param  array<string,bool>    $checks    judgement key => yes (true) or no (false)
+     * @param  array<string,string>  $reasons   judgement key => why it is no
+     * @param  array<int,string>     $sections  on a return, the sections to correct (keys of SeedScreening::sectionOptions)
      */
-    /**
-     * @param  string  $result  eligible (on to reviewers), return (back to the
-     *                          applicant to correct and resubmit) or ineligible (closed)
-     */
-    public function screen(SeedApplication $application, User $by, array $checks, string $result, ?string $note): void
+    public function screen(SeedApplication $application, User $by, array $checks, string $result, ?string $note, array $reasons = [], array $sections = []): void
     {
         $this->assertStatus($application, [SeedGrant::SUBMITTED]);
 
         if (! in_array($result, ['eligible', 'return', 'ineligible'], true)) {
             $this->fail('result', 'Choose eligible, return for correction, or not eligible.');
+        }
+        $checks = array_map(fn ($v) => (bool) $v, array_intersect_key($checks, $this->screeningJudgements($application)));
+        foreach ($checks as $key => $yes) {
+            if (! $yes && blank($reasons[$key] ?? null)) {
+                $this->fail("reasons.{$key}", 'Say why, in a sentence the applicant can read.');
+            }
+        }
+        if ($result === 'eligible') {
+            $unmet = collect($this->screeningFacts($application))->reject(fn ($f) => $f['ok'])->pluck('label');
+            if ($unmet->isNotEmpty()) {
+                $this->fail('result', 'It cannot be marked eligible: the portal’s check of ' . mb_strtolower($unmet->implode(', ')) . ' is not met.');
+            }
+            if (in_array(false, $checks, true)) {
+                $this->fail('result', 'It can be marked eligible only when every judgement is yes.');
+            }
+        }
+        $sections = array_values(array_intersect(array_keys(SeedScreening::sectionOptions($application->call->form())), $sections));
+        if ($result === 'return' && $sections === []) {
+            $this->fail('sections', 'Choose the sections the applicant should correct.');
         }
         if ($result !== 'eligible' && blank($note)) {
             $this->fail('screening_note', $result === 'return'
@@ -192,26 +216,127 @@ class Workflow
                 : 'Give the applicant the reason it is not eligible.');
         }
 
-        $application->screening_checks = $checks;
-        $application->screening_note = $note;
-        $application->screened_by = $by->id;
-        $application->screened_at = now();
-        $application->status = match ($result) {
-            'eligible'   => SeedGrant::SCREENED,
-            'return'     => SeedGrant::DRAFT,
-            'ineligible' => SeedGrant::INELIGIBLE,
-        };
-        $application->save();
+        DB::transaction(function () use ($application, $by, $checks, $result, $note, $reasons, $sections) {
+            // The record for good; the columns on the application hold only the latest.
+            $application->screenings()->create([
+                'submitted_at' => $application->concept_submitted_at,
+                'result'       => $result,
+                'checks'       => $checks,
+                'reasons'      => array_intersect_key($reasons, array_filter($checks, fn ($yes) => ! $yes)) ?: null,
+                'sections'     => $result === 'return' ? $sections : null,
+                'note'         => $note,
+                'screened_by'  => $by->id,
+            ]);
+            $application->unsetRelation('screenings');
 
+            $application->screening_checks = $checks;
+            $application->screening_note = $note;
+            $application->screened_by = $by->id;
+            $application->screened_at = now();
+            $application->status = match ($result) {
+                'eligible'   => SeedGrant::SCREENED,
+                'return'     => SeedGrant::DRAFT,
+                'ineligible' => SeedGrant::INELIGIBLE,
+            };
+            $application->save();
+        });
+
+        $named = $this->sectionPhrase($sections);
         [$title, $message] = match ($result) {
             'eligible'   => ['Your concept note passed screening',
                              'GMU found ' . $application->reference . ' eligible and complete. It now goes to reviewers.'],
-            'return'     => ['Your concept note needs a correction',
-                             'GMU returned ' . $application->reference . ' for you to correct and submit again: ' . $note],
+            'return'     => ['GMU has asked for changes to ' . $named,
+                             'GMU returned ' . $application->reference . ' for you to correct ' . $named . ' and submit again: ' . $note],
             'ineligible' => ['Your concept note is not eligible',
                              'GMU found ' . $application->reference . ' not eligible: ' . $note],
         };
         $this->tell($application->pi, 'seed_screened', $title, $message, $application);
+    }
+
+    /** "section A" or "sections A, B3 and C". */
+    public function sectionPhrase(array $sections): string
+    {
+        $sections = array_values($sections);
+        if (count($sections) <= 1) {
+            return 'section ' . ($sections[0] ?? '');
+        }
+        $last = array_pop($sections);
+
+        return 'sections ' . implode(', ', $sections) . ' and ' . $last;
+    }
+
+    /**
+     * What GMU judges at screening, as key => [title, question]. Asked as yes
+     * or no; a no needs a reason. The mentor is judged only when the call asks
+     * for one.
+     *
+     * @return array<string,array{0:string,1:string}>
+     */
+    public function screeningJudgements(SeedApplication $application): array
+    {
+        $form = $application->call->form();
+        $max = SeedGrant::CONCEPT_MAX_PAGES;
+
+        return array_filter([
+            'mentor' => $form->mentorWords() !== null
+                ? ['Mentor suitable', 'An experienced NIMR scientist with expertise relevant to the study?'] : null,
+            'pages'  => ["Within {$max} pages", 'About ' . $application->pageEstimate('concept') . ' pages by the portal’s estimate'],
+            'scope'  => ['Fits the call’s scope', 'Is this the research the call funds?'],
+        ]);
+    }
+
+    /**
+     * The eligibility facts the portal checks for GMU at screening, each with
+     * its evidence. GMU reads these; it doesn't tick them. Judged against the
+     * application's own call, and service against the day it was sent.
+     *
+     * @return array<string,array{label:string,value:string,evidence:string,ok:bool}>
+     */
+    public function screeningFacts(SeedApplication $application): array
+    {
+        $application->loadMissing(['pi', 'call', 'budgetItems']);
+        $pi = $application->pi;
+        $call = $application->call;
+        $form = $call->form();
+        $sentAt = $application->concept_submitted_at ?? now();
+        $fact = fn (string $label, string $value, string $evidence, bool $ok) => compact('label', 'value', 'evidence', 'ok');
+
+        $facts['staff'] = $fact('Employment',
+            $pi->employment_type ? User::EMPLOYMENT_TYPES[$pi->employment_type] . ' staff' : 'Not recorded',
+            'Permanent or contract staff may apply', (bool) $pi->employment_type);
+
+        if (($years = $form->serviceYears()) !== null) {
+            $first = $pi->first_appointment_date;
+            $since = $first?->diff($sentAt);
+            $facts['service'] = $fact('Years at NIMR',
+                $since ? "{$since->y} y {$since->m} m" : 'Not recorded',
+                $first ? 'First appointed ' . $first->format('j M Y') . ' · limit ' . $years . ' years' : 'No first appointment date in the profile',
+                $first !== null && $first->copy()->addYears($years)->gt($sentAt));
+        }
+
+        $total = $application->budgetTotal('concept');
+        $facts['budget'] = $fact('Budget', SeedGrant::tzs($total),
+            'Range ' . number_format($call->min_amount) . ' to ' . number_format($call->max_amount),
+            $total >= $call->min_amount && $total <= $call->max_amount);
+
+        $problems = array_diff_key($this->completenessProblems($application, 'concept'),
+            array_flip(['budget', 'declarations', 'prior_grant', 'prior_grant_details']));
+        $facts['complete'] = $fact('Word limits',
+            $problems ? count($problems) . ' ' . Str::plural('answer', count($problems)) . ' to fix' : 'All ' . count($form->sections('concept')) . ' answers within limits',
+            $problems ? reset($problems) : 'Every section answered', $problems === []);
+
+        if ($prior = $form->priorGrant()) {
+            $answer = $application->priorLargeGrant();
+            $facts['prior'] = $fact('Earlier grant',
+                ['no' => 'None over USD ' . number_format($prior['usd']), 'yes' => 'Yes, disclosed in section A'][$answer] ?? 'Not answered',
+                'As the applicant declared', $answer !== null);
+        }
+
+        $asked = count($form->declarations());
+        $ticked = count(array_intersect(array_keys($form->declarations()), $application->declarations()));
+        $facts['declaration'] = $fact('Declaration', "{$ticked} of {$asked} ticked", 'Section E', $ticked >= $asked);
+
+        return $facts;
     }
 
     /** GMU sent this concept note back for correction and it has not been resubmitted yet. */

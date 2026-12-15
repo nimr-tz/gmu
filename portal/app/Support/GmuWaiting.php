@@ -38,7 +38,7 @@ final class GmuWaiting
                     'part'   => 'seed',
                     'title'  => $a->title,
                     'meta'   => $a->reference . ' · ' . $a->pi?->name,
-                    'url'    => $step[2] ? route('seed.ranking', ['call' => $a->seed_call_id]) : route('seed.submissions.show', $a),
+                    'url'    => $step[2] ? route('seed.ranking', ['call' => $a->seed_call_id]) : $a->gmuUrl(),
                     'action' => $words[$step[0]] ?? $step[0],
                     'date'   => $round?->due_at,
                     // Without a review deadline, the oldest waiting comes first.

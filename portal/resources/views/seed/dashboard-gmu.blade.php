@@ -86,7 +86,7 @@
                                 @php $a = $n['application']; @endphp
                                 <tr>
                                     <td class="min-w-[260px] border-b border-gray-100 py-[13px] pl-[18px] pr-3">
-                                        <a href="{{ route('seed.submissions.show', $a) }}" class="font-medium leading-snug hover:text-ok-ink">{{ $a->title }}</a>
+                                        <a href="{{ $a->gmuUrl() }}" class="font-medium leading-snug hover:text-ok-ink">{{ $a->title }}</a>
                                         <div class="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
                                             @include('seed.partials.call-tag', ['call' => $a->call, 'short' => true])
                                             <span class="font-mono text-xs">{{ $a->reference }}</span>
@@ -96,7 +96,7 @@
                                     <td class="border-b border-gray-100 px-3 py-[13px]">@include('seed.partials.status', ['application' => $a])</td>
                                     <td class="whitespace-nowrap border-b border-gray-100 px-3 py-[13px] text-[13px]">{{ $a->updated_at->format('j M Y') }}<div class="text-xs text-muted-foreground">{{ $a->updated_at->diffForHumans() }}</div></td>
                                     <td class="border-b border-gray-100 py-[13px] pl-3 pr-[18px] text-right">
-                                        <a href="{{ $n['toRanking'] ? route('seed.ranking', ['call' => $a->seed_call_id]) : route('seed.submissions.show', $a) }}"
+                                        <a href="{{ $n['toRanking'] ? route('seed.ranking', ['call' => $a->seed_call_id]) : $a->gmuUrl() }}"
                                            class="inline-flex h-7 items-center whitespace-nowrap rounded-[7px] border px-2.5 text-[12.5px] font-medium transition-colors {{ $step[$n['tone']] ?? $step['ok'] }}">{{ $n['action'] }}</a>
                                     </td>
                                 </tr>

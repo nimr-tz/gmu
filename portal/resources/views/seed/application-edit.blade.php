@@ -153,6 +153,9 @@
         <div class="flex min-w-0 max-w-[980px] flex-[1_1_520px] flex-col gap-5">
             @if($isConcept && $application->status === SeedGrant::DRAFT && $application->screened_at && $application->screening_note)
                 <x-alert tone="warn" icon="rotate-ccw" title="GMU returned your concept note for correction">
+                    @if($returned = $application->screenings()->latest('id')->first()?->sectionLabels())
+                        <p class="mb-1 font-medium">Correct {{ implode('; ', $returned) }}.</p>
+                    @endif
                     <p class="whitespace-pre-line">{{ $application->screening_note }}</p>
                     <p class="mt-1 text-[13px]">Make the change, then submit again.</p>
                 </x-alert>

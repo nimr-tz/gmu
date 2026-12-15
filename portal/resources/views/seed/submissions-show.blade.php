@@ -60,6 +60,11 @@
     $nextNoteInk = $gmuStep ? ($gmuStep[1] === 'warn' ? 'text-violet-200' : 'text-amber-900') : ($s === S::AWARDED ? 'text-award-ink' : 'text-muted-foreground');
 
     $submittedAt = $application->proposal_submitted_at ?? $application->concept_submitted_at;
+    // A corrected concept note says so, with the date it was first sent when that is known.
+    $firstSent = $application->firstConceptSubmittedAt();
+    $conceptCaption = $application->screenings->contains('result', 'return')
+        ? 'Corrected concept note' . ($firstSent && $firstSent->format('Y-m-d H:i:s') !== $application->concept_submitted_at?->format('Y-m-d H:i:s') ? ' · first sent ' . $firstSent->format('j M Y') : '')
+        : 'Concept note';
     $meets = $means ? $application->meetsThreshold() : null;
 
     // The eight steps, drawn compactly: done in ink, now in amber, stopped in rose, Awarded in green.
@@ -108,7 +113,7 @@
         <div class="flex flex-col gap-2 rounded-[14px] border border-border bg-card p-5 shadow-lift">
             <span class="text-[13.5px] font-medium">Submitted</span>
             <span class="text-2xl font-semibold leading-tight tracking-[-0.02em]">{{ $submittedAt?->format('j M Y') ?? 'Not yet' }}</span>
-            <span class="text-[13px] text-muted-foreground">{{ $application->proposal_submitted_at ? 'Full proposal · concept note ' . $application->concept_submitted_at?->format('j M Y') : 'Concept note' }}</span>
+            <span class="text-[13px] text-muted-foreground">{{ $application->proposal_submitted_at ? 'Full proposal · concept note ' . $application->concept_submitted_at?->format('j M Y') : $conceptCaption }}</span>
         </div>
         <div class="flex flex-col gap-2 rounded-[14px] border border-border bg-card p-5 shadow-lift">
             <span class="text-[13.5px] font-medium">{{ $means ? 'Mean score' : 'Reviews' }}</span>
@@ -168,8 +173,17 @@
             @elseif($tab === 'history')
                 @php
                     $events = collect();
-                    if ($application->concept_submitted_at) $events->push($event('Concept note submitted', $application->concept_submitted_at));
-                    if ($application->screened_at) $events->push($event('Screened: ' . ($s === S::INELIGIBLE ? 'not eligible' : ($s === S::DRAFT || $s === S::SUBMITTED ? 'returned for correction' : 'eligible')), $application->screened_at, trim(($application->screener?->name ?? '') . ($application->screening_note ? ' — ' . $application->screening_note : ''))));
+                    // Every submission and every screening, kept even when GMU returned the note more than once.
+                    $sent = fn ($at) => $at?->format('Y-m-d H:i:s');
+                    foreach ($application->screenings as $i => $sc) {
+                        if ($sc->submitted_at) $events->push($event($i === 0 ? 'Concept note submitted' : 'Corrected concept note resubmitted', $sc->submitted_at));
+                        $unticked = $sc->unticked();
+                        $events->push($event('Screened: ' . \App\Models\Seed\SeedScreening::RESULTS[$sc->result], $sc->created_at,
+                            trim(collect([$sc->screener?->name, $unticked ? 'not ticked: ' . implode(', ', $unticked) : null])->filter()->implode(' · ') . ($sc->note ? ' — ' . $sc->note : ''))));
+                    }
+                    if ($application->concept_submitted_at && ! $application->screenings->contains(fn ($sc) => $sent($sc->submitted_at) === $sent($application->concept_submitted_at))) {
+                        $events->push($event($application->screenings->isEmpty() ? 'Concept note submitted' : 'Corrected concept note resubmitted', $application->concept_submitted_at));
+                    }
                     foreach ($application->rounds as $r) {
                         $events->push($event(($r->stage === 'proposal' ? 'Full proposal' : 'Concept note') . ' round ' . $r->number . ' opened', $r->created_at, 'Reviews due ' . $r->due_at?->format('j M Y')));
                         if ($r->decided_at) $events->push($event('Round ' . $r->number . ': ' . \App\Models\Seed\SeedReviewRound::DECISIONS[$r->decision], $r->decided_at, trim(($r->decider?->name ?? '') . ($r->decision_note ? ' — ' . $r->decision_note : ''))));
@@ -270,62 +284,13 @@
         {{-- What GMU does next depends on where the application is. --}}
         <aside class="flex min-w-[300px] flex-[0_1_380px] flex-col gap-4 xl:sticky xl:top-20">
             @if($s === S::SUBMITTED)
-                @php
-                    $service = $pi->serviceLength();
-                    $autoChecks = array_filter([
-                        'staff'    => ['NIMR staff, permanent or contract', (bool) $pi->employment_type, $pi->employment_type ? \App\Models\User::EMPLOYMENT_TYPES[$pi->employment_type] : 'not recorded'],
-                        'service'  => ($years = $form->serviceYears())
-                            ? ["Under {$years} years at NIMR", (bool) $pi->withinServiceLimit($years), $service ? "{$service['years']} y {$service['months']} m" : 'not recorded']
-                            : null,
-                        'prior'    => ($priorRule = $form->priorGrant())
-                            ? ['Grants over USD ' . number_format($priorRule['usd']) . ' as PI disclosed', $application->priorLargeGrant() !== null,
-                               ['no' => 'none', 'yes' => 'yes, see section A'][$application->priorLargeGrant()] ?? 'not answered']
-                            : null,
-                        'complete' => ['All sections complete, within limits', empty($complete), $application->pageEstimate('concept') . ' pp'],
-                        'budget'   => ['Budget within ' . number_format($application->call->min_amount / 1e6) . 'M–' . number_format($application->call->max_amount / 1e6) . 'M', ! isset($complete['budget']), number_format($application->budgetTotal('concept') / 1e6, 2) . 'M'],
-                        'mentor'   => $form->mentorWords() !== null
-                            ? ['Mentor named, with relevant expertise', filled($application->mentor_name) && filled($application->mentor_suitability), $application->mentor_name ?: '—']
-                            : null,
-                    ]);
-                    $defaultResult = ! empty($eligibility) ? 'ineligible' : (! empty($complete) ? 'return' : 'eligible');
-                @endphp
-                <form method="POST" action="{{ route('seed.submissions.screen', $application) }}" class="{{ $action }}"
-                      x-data="{ result: @js(old('result', $defaultResult)), note: @js(old('note', '')), tried: false }"
-                      @submit="tried = true; if (result !== 'eligible' && ! note.trim()) $event.preventDefault()">
-                    @csrf
+                <div class="{{ $action }}">
                     <header class="{{ $actionHead }}"><h2 class="text-[15px] font-semibold text-amber-900">Screening</h2><p class="text-[13px] text-amber-800">Eligibility, completeness and compliance with the call</p></header>
-                    <div class="flex flex-col gap-3.5 px-[18px] pb-[18px] pt-2">
-                        <ul>
-                            @foreach($autoChecks as $key => [$label, $ok, $detail])
-                                <li class="border-b border-gray-100">
-                                    <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5 text-[13.5px]">
-                                        <span class="flex items-center gap-2.5">
-                                            <input type="hidden" name="checks[{{ $key }}]" value="0">
-                                            <input type="checkbox" class="checkbox text-foreground" name="checks[{{ $key }}]" value="1" @checked($ok)>{{ $label }}
-                                        </span>
-                                        <span class="shrink-0 text-xs {{ $ok ? 'text-muted-foreground' : 'font-semibold text-danger-ink' }}">{{ $detail }}</span>
-                                    </label>
-                                </li>
-                            @endforeach
-                        </ul>
-                        <fieldset class="flex flex-col gap-2">
-                            <legend class="mb-2 text-[13px] font-medium">Result</legend>
-                            @foreach(['eligible' => ['Eligible', 'Goes on to reviewers', false], 'return' => ['Return for correction', 'Back to the applicant to fix and resubmit', false], 'ineligible' => ['Not eligible', 'Closed; the applicant is told why', true]] as $value => [$label, $sub, $danger])
-                                <label class="flex cursor-pointer items-start gap-3 rounded-[10px] border-[1.5px] px-[13px] py-[11px]"
-                                       :class="result === '{{ $value }}' ? '{{ $danger ? 'border-danger bg-danger-soft/40' : 'border-foreground bg-gray-50' }}' : 'border-input bg-card'">
-                                    <input type="radio" name="result" value="{{ $value }}" x-model="result" class="radio mt-0.5 {{ $danger ? 'text-danger-ink' : 'text-foreground' }}">
-                                    <span class="leading-snug"><span class="block text-sm font-semibold {{ $danger ? 'text-danger-ink' : '' }}">{{ $label }}</span><span class="block text-[12.5px] text-muted-foreground">{{ $sub }}</span></span>
-                                </label>
-                            @endforeach
-                        </fieldset>
-                        <label class="flex flex-col gap-1.5">
-                            <span class="text-[13px] font-medium">Note to the applicant <span class="font-normal text-muted-foreground" x-text="result === 'eligible' ? '(optional)' : '(required)'"></span></span>
-                            <textarea name="note" class="textarea" rows="3" x-model="note" :class="tried && result !== 'eligible' && ! note.trim() && 'border-danger'"></textarea>
-                            <span class="text-[12.5px] text-danger-ink" x-show="tried && result !== 'eligible' && ! note.trim()" x-cloak>Write a note to the applicant.</span>
-                        </label>
-                        <button type="submit" class="{{ $ink }}">Record screening</button>
+                    <div class="flex flex-col gap-3 px-[18px] pb-[18px] pt-3">
+                        <p class="text-[13.5px] text-gray-700">Read the note beside the portal’s checks, answer GMU’s judgements and record the decision.</p>
+                        <a href="{{ route('seed.submissions.screening', $application) }}" class="{{ $ink }} inline-flex items-center justify-center gap-2">Screen this concept note<x-icon name="chevron-right" class="size-4" /></a>
                     </div>
-                </form>
+                </div>
             @endif
 
             @if($canAssign)

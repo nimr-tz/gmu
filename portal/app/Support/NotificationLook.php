@@ -68,7 +68,7 @@ class NotificationLook
             'reviewer'  => ($assignment = self::assignment($user, $subject))
                 ? route('seed.reviews.show', $assignment)
                 : route('seed.reviews.index'),
-            'gmu'       => route('seed.submissions.show', $subject),
+            'gmu'       => $subject->gmuUrl(),
             'approver'  => route('seed.approvals.show', $subject),
             default     => $subject instanceof SeedApplication ? route('dashboard') : null,
         };

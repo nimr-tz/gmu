@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Seed\SeedApplication;
 use App\Models\Seed\SeedCall;
 use App\Models\Seed\SeedReviewerAssignment;
+use App\Models\Seed\SeedScreening;
 use App\Models\User;
 use App\Services\SeedGrant\Workflow;
 use App\Support\GrantFiles;
@@ -15,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** GMU's side: screening, reviewers, round decisions and the agreement. */
 class SubmissionsController extends Controller implements HasMiddleware
@@ -119,7 +121,7 @@ class SubmissionsController extends Controller implements HasMiddleware
 
     public function show(Request $request, SeedApplication $application)
     {
-        $application->load(['call', 'pi', 'budgetItems', 'documents', 'screener', 'approvals.decider',
+        $application->load(['call', 'pi', 'budgetItems', 'documents', 'screener', 'screenings.screener', 'approvals.decider',
             'assignments.reviewer', 'rounds.reviews.assignment.reviewer', 'rounds.decider']);
 
         $stage = $application->stage();
@@ -131,28 +133,80 @@ class SubmissionsController extends Controller implements HasMiddleware
             'stage'       => $stage,
             'tab'         => in_array($request->query('tab'), ['concept', 'proposal', 'history'], true) ? $request->query('tab') : 'reviews',
             'candidates'  => User::where('is_active', true)->whereNotIn('id', $taken)->orderBy('name')->get(['id', 'name', 'research_center']),
-            'eligibility' => $this->workflow->eligibilityProblems($application->pi),
-            'complete'    => $this->workflow->completenessProblems($application, 'concept'),
             'roundDone'   => ($r = $application->openRound()) ? $this->workflow->roundComplete($r) : false,
         ]);
+    }
+
+    /**
+     * The screening page for one concept note: the note, the facts the portal
+     * checked, GMU's judgements and the decision. Once screened it stays as a
+     * read-only record.
+     */
+    public function screening(SeedApplication $application)
+    {
+        $application->load(['call', 'pi', 'budgetItems', 'screenings.screener']);
+        if ($application->status !== SeedGrant::SUBMITTED && $application->screenings->isEmpty()) {
+            return redirect()->route('seed.submissions.show', $application);
+        }
+
+        $waiting = $this->waitingToScreen($application->call);
+        $at = $waiting->search(fn ($a) => $a->id === $application->id);
+
+        return view('seed.screening', [
+            'application' => $application,
+            'facts'       => $this->workflow->screeningFacts($application),
+            'judgements'  => $this->workflow->screeningJudgements($application),
+            'sections'    => SeedScreening::sectionOptions($application->call->form()),
+            'waiting'     => $waiting,
+            'position'    => $at === false ? null : $at + 1,
+            'previous'    => $at ? $waiting[$at - 1] : null,
+            'next'        => $at === false ? null : $waiting->get($at + 1),
+        ]);
+    }
+
+    /** Where GMU lands after each screening: the call's notes still waiting, oldest first. */
+    public function screeningQueue(SeedCall $call)
+    {
+        return view('seed.screening-queue', [
+            'call'     => $call,
+            'waiting'  => $this->waitingToScreen($call),
+            'screened' => session('screened'),
+        ]);
+    }
+
+    private function waitingToScreen(SeedCall $call)
+    {
+        return $call->applications()->where('status', SeedGrant::SUBMITTED)->with('pi')
+            ->orderBy('concept_submitted_at')->orderBy('id')->get();
     }
 
     public function screen(Request $request, SeedApplication $application)
     {
         $data = $request->validate([
-            'checks'   => ['array'],
-            'checks.*' => ['boolean'],
-            'result'   => ['required', Rule::in(['eligible', 'return', 'ineligible'])],
-            'note'     => ['nullable', 'string', 'max:2000'],
+            'checks'     => ['array'],
+            'checks.*'   => ['boolean'],
+            'reasons'    => ['array'],
+            'reasons.*'  => ['nullable', 'string', 'max:500'],
+            'sections'   => ['array'],
+            'sections.*' => ['string', 'max:5'],
+            'result'     => ['required', Rule::in(['eligible', 'return', 'ineligible'])],
+            'note'       => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $this->workflow->screen($application, $request->user(), $data['checks'] ?? [], $data['result'], $data['note'] ?? null);
+        $unanswered = array_diff_key($this->workflow->screeningJudgements($application), $data['checks'] ?? []);
+        if ($unanswered) {
+            throw ValidationException::withMessages(['checks' => 'Answer yes or no to: ' . mb_strtolower(implode(', ', array_column($unanswered, 0))) . '.']);
+        }
 
-        return back()->with('success', match ($data['result']) {
-            'eligible' => 'Marked eligible. Assign reviewers next.',
-            'return'   => 'Returned to the applicant for correction. They have been told what to fix.',
-            default    => 'Marked not eligible. The applicant has been told why.',
-        });
+        $this->workflow->screen($application, $request->user(), $data['checks'], $data['result'], $data['note'] ?? null,
+            array_filter($data['reasons'] ?? []), $data['sections'] ?? []);
+
+        return redirect()->route('seed.screening.queue', $application->seed_call_id)->with('screened', [
+            'result'    => $data['result'],
+            'reference' => $application->reference,
+            'name'      => $application->pi->name,
+            'sections'  => $this->workflow->sectionPhrase($data['sections'] ?? []),
+        ]);
     }
 
     public function assign(Request $request, SeedApplication $application)

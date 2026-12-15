@@ -82,7 +82,7 @@
                         <tr class="relative hover:bg-gray-50">
                             <td class="whitespace-nowrap border-b border-gray-100 py-[13px] pl-[18px] pr-3 font-mono text-[12.5px] text-gray-700">{{ $a->reference }}</td>
                             <td class="max-w-[460px] border-b border-gray-100 px-3 py-[13px]">
-                                <a href="{{ route('seed.submissions.show', $a) }}" class="block font-medium leading-snug after:absolute after:inset-0 hover:text-ok-ink">{{ $a->title ?: 'Untitled' }}</a>
+                                <a href="{{ $a->gmuUrl() }}" class="block font-medium leading-snug after:absolute after:inset-0 hover:text-ok-ink">{{ $a->title ?: 'Untitled' }}</a>
                                 <span class="mt-0.5 block text-[12.5px] text-muted-foreground">{{ $a->pi->name }}{{ $a->pi->research_center ? ' · ' . $a->pi->research_center : '' }}</span>
                             </td>
                             <td class="border-b border-gray-100 px-3 py-[13px]">
