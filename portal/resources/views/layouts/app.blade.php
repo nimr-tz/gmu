@@ -36,7 +36,9 @@
     $seedGroups = \App\Support\SeedNav::groups($user);
     $staffHome = $external && in_array($user->role?->name, \App\Models\User::RESEARCH_ROLES, true);
     // The System administrator has no grant pages: People and roles is their home.
-    $panel = $user->isSystemAdmin() ? [] : ['Home' => [$external ? 'bg-gray-400' : null, [[$staffHome ? 'My grants' : 'Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]]]];
+    // None of these has a home page: the System administrator's is People and roles, Finance's and
+    // Legal's is Awards (the owner's side panel for Finance starts at Donor funding).
+    $panel = $user->isSystemAdmin() || $user->startsAtAward() ? [] : ['Home' => [$external ? 'bg-gray-400' : null, [[$staffHome ? 'My grants' : 'Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]]]];
     foreach ($seedGroups as $heading => $items) {
         if ($external && $heading === 'Account') {
             continue; // the account menu at the foot holds notifications and the profile

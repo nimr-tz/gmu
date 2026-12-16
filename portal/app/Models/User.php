@@ -141,6 +141,12 @@ class User extends Authenticatable
     public function isPI(): bool { return $this->hasRole('pi'); }
     public function isFinanceOfficer(): bool { return $this->hasRole('finance_officer'); }
     public function isLegalOfficer(): bool { return $this->hasRole('legal_officer'); }
+
+    /**
+     * Finance and Legal come in once a grant is won: no home page and no applying, and their
+     * side panel starts at Awards, without calls or proposals.
+     */
+    public function startsAtAward(): bool { return $this->hasAnyRole(['finance_officer', 'legal_officer']); }
     public function isPlanningOfficer(): bool { return $this->hasRole('planning_officer'); }
     public function isResearchScientist(): bool { return $this->hasRole('research_scientist'); }
     public function isSecretary(): bool { return $this->hasRole('secretary'); }

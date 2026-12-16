@@ -52,8 +52,11 @@ final class SeedNav
 
         // Staff (the owner's "Staff Pages" design): their calls, then their account. Their
         // applications and agreements are on the dashboard, which opens each one.
+        // The Finance and Legal officers do not apply (the owner's side panel for Finance has
+        // no seed grant group; Legal comes in only once a grant is won): only reviews GMU
+        // assigns them, and their account.
         $items = [];
-        if (SeedCall::where('status', '!=', 'draft')->exists()) {
+        if (! $user->startsAtAward() && SeedCall::where('status', '!=', 'draft')->exists()) {
             $items[] = ['Calls', route('seed.calls.index'), 'megaphone', 'seed.calls.*|seed.call', null, false];
         }
         $unread = $user->unreadNotificationsCount();

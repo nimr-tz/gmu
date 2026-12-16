@@ -25,6 +25,7 @@ class ApplicationController extends Controller
     {
         $call ??= SeedCall::current();
         abort_unless($call && $call->isVisible(), 404);
+        abort_if($request->user()->startsAtAward(), 403, 'The Finance and Legal officers do not apply to seed grant calls.');
 
         $application = $this->workflow->start($request->user(), $call);
 

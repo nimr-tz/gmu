@@ -41,6 +41,17 @@ class DashboardController extends Controller
             return redirect()->route('admin.users.index');
         }
 
+        // Finance and Legal have no dashboard and do not apply: their work starts at the
+        // award (the owner's side panel for Finance; Legal only once a grant is won). With
+        // donor funding off, what is left for them is the reviews GMU assigns and their notifications.
+        if ($user->startsAtAward()) {
+            return redirect()->route(match (true) {
+                (bool) config('gmu.external_grants') => 'awards.index',
+                \App\Models\Seed\SeedReviewerAssignment::where('reviewer_id', $user->id)->whereNull('removed_at')->exists() => 'seed.reviews.index',
+                default => 'notifications.index',
+            });
+        }
+
         if (! config('gmu.external_grants')) {
             return app(SeedGrant\DashboardController::class)->render($user);
         }

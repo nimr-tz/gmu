@@ -31,11 +31,14 @@ class CallController extends Controller
             ->latest('id')
             ->get();
 
-        $show = in_array($request->query('show'), ['open', 'draft', 'closed'], true) ? $request->query('show') : 'all';
-        $calls = $show === 'all' ? $all : $all->where('status', $show)->values();
-        $counts = $all->countBy('status');
-
         $mine = SeedApplication::where('pi_id', $request->user()->id)->get()->keyBy('seed_call_id');
+
+        // GMU files calls by their status. Staff see a call as closed once it is over for them
+        // (past the concept-note deadline with nothing of theirs still going), as its grey card says.
+        $group = fn (SeedCall $call) => $manage ? $call->status : ($call->isOverFor(false, $mine->get($call->id)) ? 'closed' : 'open');
+        $show = in_array($request->query('show'), ['open', 'draft', 'closed'], true) ? $request->query('show') : 'all';
+        $calls = $show === 'all' ? $all : $all->filter(fn ($call) => $group($call) === $show)->values();
+        $counts = $all->countBy($group);
 
         // For GMU: where each call's applications are, and the money approved.
         $stats = [];

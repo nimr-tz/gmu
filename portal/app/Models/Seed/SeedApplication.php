@@ -143,6 +143,12 @@ class SeedApplication extends Model
         };
     }
 
+    /** Nothing more can happen on it: declined or not recommended, or its submission deadline passed. */
+    public function isOver(): bool
+    {
+        return in_array($this->status, SeedGrant::CLOSED_STATUSES, true) || $this->submissionClosed();
+    }
+
     /** The deadline that closed it, once that day is over; null when GMU closed the call before its date. */
     public function closedDeadline(): ?\Carbon\CarbonInterface
     {

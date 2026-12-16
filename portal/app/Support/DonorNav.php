@@ -34,9 +34,10 @@ final class DonorNav
         $gmu = in_array($role, ['coordinator', 'planning_officer'], true);
         $staff = in_array($role, User::RESEARCH_ROLES, true);
         $approver = in_array($role, ['drcp', 'dg'], true);
+        $atAward = $user->startsAtAward(); // Finance and Legal: no calls, no proposals
 
         $donor = [];
-        if (! $approver) {
+        if (! $approver && ! $atAward) {
             $donor[] = ['Funding calls', route('calls.index'), 'globe', 'calls.*', null];
         }
         if ($approver) {
@@ -44,7 +45,7 @@ final class DonorNav
                 ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])
                 ->get()->filter(fn ($p) => DonorLook::awaiting($p) === $role)->count();
             $donor[] = ['Proposals to clear', route('proposals.index', ['stage' => 'clearance']), 'file-text', 'proposals.*', $toClear ?: null];
-        } elseif ($role !== 'finance_officer') {
+        } elseif (! $atAward) {
             $donor[] = [$staff ? 'My proposals' : 'Proposals', route('proposals.index'), 'file-text', 'proposals.*', null];
         }
         $donor[] = [$staff ? 'My awards' : 'Awards', route('awards.index'), 'award', 'awards.*', null];

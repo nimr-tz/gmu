@@ -58,7 +58,7 @@ class RoleLook
             'pi'                 => ['Applies to open calls as lead applicant', 'Reviews concept notes and proposals when GMU assigns them'],
             'research_scientist' => ['Applies to open calls as lead applicant', 'Reviews concept notes and proposals when GMU assigns them', 'Works in the external-grant pages, which are switched off'],
             'finance_officer'    => ['Works in the external-grant pages, which are switched off', 'Will sign off proposal budgets once that step is added'],
-            'legal_officer'      => ['Works in the external-grant pages, which are switched off', 'Will sign off legal references on proposals once that step is added'],
+            'legal_officer'      => ['Comes in once a donor grant is won: agreements, protocol approvals and sub-award agreements', 'Keeps the donor policies', 'Works in the external-grant pages, which are switched off'],
             'secretary'          => ['Works in the external-grant pages, which are switched off'],
             null, ''             => ['Nothing yet: an account without a role sees no grant data'],
             default              => ['Reviews when GMU assigns them'],

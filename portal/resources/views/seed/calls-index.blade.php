@@ -1,7 +1,8 @@
 @extends('layouts.app')
 
 {{--
-    Every call as a card in its own colour. GMU sees all of them (drafts included), where
+    Every call as a card in its own colour, grey once it is over (only its code keeps
+    the hue). GMU sees all of them (drafts included), where
     their applications are and the money approved, from the owner's "GMU Calls" design
     (ink band). Staff see open and closed calls and what they can do with each.
 --}}
@@ -56,6 +57,7 @@
                 @foreach($calls as $call)
                     @php
                         $open = $call->status === 'open';
+                        $over = $call->isOverFor(true); // grey once closed
                         $s = $stats[$call->id];
                         $share = $call->envelope ? min(100, $s['approved'] / $call->envelope * 100) : 0;
                         $closedNotes = $call->concept_deadline && $call->concept_deadline->copy()->endOfDay()->isPast();
@@ -69,10 +71,10 @@
                             default => 'Closed',
                         };
                     @endphp
-                    <section class="{{ $call->tintClass() }} flex flex-col overflow-hidden rounded-2xl border border-tint-line bg-card shadow-pop">
+                    <section class="{{ $call->hueClass($over) }} flex flex-col overflow-hidden rounded-2xl border border-tint-line bg-card shadow-pop">
                         <header class="flex flex-col gap-2 bg-tint px-[18px] py-4">
                             <div class="flex items-center gap-2">
-                                <span class="rounded-md bg-tint-chip px-1.5 py-0.5 font-mono text-xs font-medium text-tint-ink">{{ $call->code }}</span>
+                                <span class="{{ $call->tintClass() }} rounded-md bg-tint-chip px-1.5 py-0.5 font-mono text-xs font-medium text-tint-ink">{{ $call->code }}</span>
                                 <span class="text-[12.5px] text-muted-foreground">FY {{ $call->fiscal_year }}</span>
                                 <span class="ml-auto inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $open ? 'bg-blue-50 text-ok-ink' : 'bg-card text-gray-700 ring-1 ring-inset ring-input' }}"><span class="size-1.5 rounded-full {{ $open ? 'bg-primary' : 'bg-gray-400' }}"></span>{{ $badge }}</span>
                             </div>
@@ -176,13 +178,20 @@
                         $closedNotes = $call->concept_deadline && $call->concept_deadline->copy()->endOfDay()->isPast();
                         $mineHere = $mine[$call->id] ?? null;
                         $daysLeft = $accepting && $call->concept_deadline ? (int) now()->startOfDay()->diffInDays($call->concept_deadline->copy()->startOfDay()) : null;
-                        $open = $call->status === 'open';
-                        $badge = $open ? ($accepting && $call->concept_deadline ? 'Open · closes ' . $call->concept_deadline->format('j M') : ($accepting ? 'Open' : 'Open · concept notes closed')) : 'Closed';
+                        // Over for them (grey): closed, or past the concept-note deadline with nothing of theirs still going.
+                        $over = $call->isOverFor(false, $mineHere);
+                        $open = ! $over;
+                        $badge = match (true) {
+                            $call->status === 'closed' => 'Closed',
+                            $over                      => 'Concept notes closed',
+                            $accepting                 => $call->concept_deadline ? 'Open · closes ' . $call->concept_deadline->format('j M') : 'Open',
+                            default                    => 'Open · concept notes closed',
+                        };
                     @endphp
-                    <section class="{{ $call->tintClass() }} flex flex-col overflow-hidden rounded-2xl border border-tint-line bg-card shadow-pop">
+                    <section class="{{ $call->hueClass($over) }} flex flex-col overflow-hidden rounded-2xl border border-tint-line bg-card shadow-pop">
                         <header class="flex flex-col gap-2 bg-tint px-[18px] py-4">
                             <div class="flex items-center gap-2">
-                                <span class="rounded-md bg-tint-chip px-1.5 py-0.5 font-mono text-xs font-medium text-tint-ink">{{ $call->code }}</span>
+                                <span class="{{ $call->tintClass() }} rounded-md bg-tint-chip px-1.5 py-0.5 font-mono text-xs font-medium text-tint-ink">{{ $call->code }}</span>
                                 <span class="text-[12.5px] text-muted-foreground">FY {{ $call->fiscal_year }}</span>
                                 <span class="ml-auto inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $open ? 'bg-blue-50 text-ok-ink' : 'bg-card text-gray-700 ring-1 ring-inset ring-input' }}"><span class="size-1.5 rounded-full {{ $open ? 'bg-primary' : 'bg-gray-400' }}"></span>{{ $badge }}</span>
                             </div>

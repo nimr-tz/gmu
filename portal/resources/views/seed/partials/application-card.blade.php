@@ -1,6 +1,6 @@
 {{--
     One application on the applicant's dashboard (the owner's design, 2a): a head in the
-    call's colour, the title with the money and the date that matters, the eight steps
+    call's colour (grey once the application is over), the title with the money and the date that matters, the eight steps
     as a bar, and, when it needs them, what to do. Expects $application.
 --}}
 @php
@@ -18,9 +18,9 @@
     $nowColour = ['needs' => 'bg-warn ring-2 ring-amber-100', 'closed' => 'bg-danger ring-2 ring-red-100', 'review' => 'bg-review ring-2 ring-violet-100'][$bucket] ?? 'bg-primary ring-2 ring-blue-100';
     $next = S::TRACK[$current + 1] ?? null;
 @endphp
-<section class="{{ $call->tintClass() }} overflow-hidden rounded-[14px] border border-tint-line">
+<section class="{{ $call->hueClass($bucket === 'closed') }} overflow-hidden rounded-[14px] border border-tint-line">
     <header class="flex items-center gap-2.5 border-b border-tint-line bg-tint px-4 py-3">
-        <span class="rounded-md bg-tint-chip px-1.5 py-0.5 font-mono text-xs font-medium text-tint-ink">{{ $call->code }}</span>
+        <span class="{{ $call->tintClass() }} rounded-md bg-tint-chip px-1.5 py-0.5 font-mono text-xs font-medium text-tint-ink">{{ $call->code }}</span>
         <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-gray-700">{{ $call->title }}</span>
         @include('seed.partials.status', ['application' => $a])
     </header>
