@@ -58,3 +58,11 @@ Schedule::command('gmu:send-weekly-digest')
     ->timezone('Africa/Dar_es_Salaam')
     ->when($external)
     ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/weekly-digest.log'));
+
+// Donor calls every morning at 06:50 EAT: staff hear of a call on its opening date, and
+// those not yet interested are reminded 3, 2 and 1 days before GMU's interest deadline.
+Schedule::command('gmu:donor-call-notices')
+    ->dailyAt('06:50')
+    ->timezone('Africa/Dar_es_Salaam')
+    ->when($external)
+    ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/donor-calls.log'));

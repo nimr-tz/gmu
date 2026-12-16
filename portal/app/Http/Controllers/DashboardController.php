@@ -215,8 +215,8 @@ class DashboardController extends Controller
         $calls = SeedCall::where('status', 'open')->get()->filter->acceptingConceptNotes()
             ->map(fn (SeedCall $c) => ['part' => 'seed', 'title' => $c->title, 'meta' => 'Concept notes close ' . DonorLook::date($c->concept_deadline), 'url' => route('seed.calls.show', $c), 'date' => $c->concept_deadline])
             ->concat(FundingCall::with('donor:id,name,acronym')->where('status', 'open')->get()
-                ->filter(fn ($c) => ! $c->deadline || ! Days::isPast($c->deadline))
-                ->map(fn (FundingCall $c) => ['part' => 'donor', 'title' => $c->title, 'meta' => collect([$c->donor?->name, $c->deadline ? 'closes ' . DonorLook::date($c->deadline) : null])->filter()->implode(' · '), 'url' => route('calls.show', $c), 'date' => $c->deadline]))
+                ->filter(fn (FundingCall $c) => $c->interestOpen()) // opened, and still taking interest
+                ->map(fn (FundingCall $c) => ['part' => 'donor', 'title' => $c->title, 'meta' => collect([$c->donor?->name, $c->interest_deadline ? 'interest closes ' . DonorLook::date($c->interest_deadline) : ($c->deadline ? 'closes ' . DonorLook::date($c->deadline) : null)])->filter()->implode(' · '), 'url' => route('calls.show', $c), 'date' => $c->interest_deadline ?? $c->deadline]))
             ->sortBy(fn ($row) => $row['date']?->timestamp ?? PHP_INT_MAX)->take(5)->values();
 
         return view('dashboard.researcher', [

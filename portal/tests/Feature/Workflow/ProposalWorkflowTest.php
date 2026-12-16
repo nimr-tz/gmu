@@ -74,7 +74,12 @@ class ProposalWorkflowTest extends TestCase
         $this->actingAs($this->coordinator)->post(route('calls.select-team', $call), ['selected_user_ids' => [$a->id, $b->id]])->assertSessionHas('error');
         $this->assertSame(0, Proposal::count());
 
-        $this->actingAs($this->coordinator)->post(route('calls.select-team', $call), ['selected_user_ids' => [$a->id], 'gmu_notes' => 'We meet on Monday.'])->assertSessionHas('success');
+        // Two want to lead and there is one place: she must say why she chose.
+        $this->actingAs($this->coordinator)->post(route('calls.select-team', $call), ['selected_user_ids' => [$a->id]])->assertSessionHas('error');
+        $this->assertSame(0, Proposal::count());
+
+        $this->actingAs($this->coordinator)->post(route('calls.select-team', $call), ['selected_user_ids' => [$a->id], 'gmu_notes' => 'We meet on Monday.', 'pick_reason' => 'Led two vector studies.'])->assertSessionHas('success');
+        $this->assertSame('Led two vector studies.', CallInterest::where('user_id', $a->id)->value('pick_reason'));
 
         $proposal = Proposal::sole();
         $this->assertSame($a->id, $proposal->lead_pi_id);
@@ -95,7 +100,7 @@ class ProposalWorkflowTest extends TestCase
         $staff = $this->user('pi');
 
         $this->actingAs($staff)->post(route('calls.interest', $call), [
-            'motivation' => str_repeat('This call fits my work. ', 4), 'relevant_experience' => str_repeat('Two studies. ', 4),
+            'capacity' => 'lead', 'motivation' => str_repeat('This call fits my work. ', 4), 'relevant_experience' => str_repeat('Two studies. ', 4),
         ])->assertRedirect();
 
         $this->assertTrue(GmuNotification::where('user_id', $this->coordinator->id)->where('type', 'call_interest')->exists());

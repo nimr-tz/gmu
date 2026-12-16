@@ -21,8 +21,8 @@ class FundingCallPolicy
 
     public function view(User $user, FundingCall $call): bool
     {
-        // Drafts are not circulated until the GMU opens them.
-        return $call->status !== 'draft' || $this->runsThePipeline($user);
+        // Drafts are not circulated until the GMU opens them, and an open call is held until its opening date.
+        return $this->runsThePipeline($user) || ($call->status !== 'draft' && ($call->status !== 'open' || $call->isLive()));
     }
 
     public function create(User $user): bool
@@ -40,10 +40,10 @@ class FundingCallPolicy
         return $this->isCoordinator($user);
     }
 
-    /** Researchers register interest; GMU staff do not compete for their own calls. */
+    /** Researchers register interest until GMU's interest deadline; GMU staff do not compete for their own calls. */
     public function expressInterest(User $user, FundingCall $call): bool
     {
-        return $user->isResearcher() && $call->status === 'open';
+        return $user->isResearcher() && $call->interestOpen();
     }
 
     /** Selecting the PIs from those interested is the GMU coordinator's decision. */

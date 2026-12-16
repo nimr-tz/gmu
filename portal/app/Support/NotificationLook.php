@@ -22,7 +22,8 @@ class NotificationLook
         return match ($type) {
             'seed_agreement'                       => ['pen-line', 'bg-warn-soft text-warn-ink'],
             'seed_reminder', 'seed_reviews_late', 'seed_conflict', 'seed_returned', 'seed_reopened' => ['clock', 'bg-warn-soft text-warn-ink'],
-            'seed_call', 'new_call'                => ['megaphone', 'bg-blue-50 text-ok-ink'],
+            'seed_call', 'new_call', 'call_changed' => ['megaphone', 'bg-blue-50 text-ok-ink'],
+            'call_interest_closing'                => ['clock', 'bg-warn-soft text-warn-ink'],
             'seed_approved', 'seed_approval'       => ['check-circle', 'bg-indigo-50 text-indigo-700'],
             'seed_decision', 'seed_screened', 'seed_review', 'seed_reviews_in', 'seed_review_withdrawn' => ['clipboard-check', 'bg-review-soft text-review-ink'],
             'seed_submitted', 'seed_resubmitted'   => ['send', 'bg-gray-100 text-gray-700'],

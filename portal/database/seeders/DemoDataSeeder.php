@@ -193,6 +193,7 @@ class DemoDataSeeder extends Seeder
             'onehealth'=> ['One Health surveillance of zoonotic disease', 'wellcome', 'One Health', 6, 'open', 640000, 'GBP'],
             'systems'  => ['Health systems strengthening in rural districts', 'gfund', 'Health systems', -20, 'closed', 2000000, 'USD'],
             'mnh'      => ['Maternal and newborn health in rural districts', 'gates', 'Maternal and newborn health', 45, 'open', 1500000, 'USD'],
+            'climate'  => ['Climate change and vector-borne disease', 'wellcome', 'Malaria', 90, 'open', 800000, 'GBP'],
         ];
 
         $calls = [];
@@ -684,7 +685,17 @@ class DemoDataSeeder extends Seeder
     {
         $calls['adol']->update(['deadline' => now()->addDays(55), 'status' => 'open', 'proposals_allowed' => 2, 'junior_max_years' => 5]);
         $calls['onehealth']->update(['deadline' => now()->addDays(21), 'status' => 'open', 'junior_max_years' => 5]);
-        $calls['mnh']->update(['deadline' => now()->addDays(45), 'status' => 'open', 'proposals_allowed' => 2, 'junior_max_years' => 5]);
+        $calls['mnh']->update(['deadline' => now()->addDays(45), 'status' => 'open', 'proposals_allowed' => 2, 'junior_max_years' => 5, 'open_date' => now()->subDay()]);
+        // A call posted with a later opening date: held, GMU sees it, staff are told that day.
+        $calls['climate']->update(['deadline' => now()->addDays(90), 'status' => 'open', 'open_date' => now()->addDays(4)]);
+
+        // Every call gets the suggested date for each step; a live one has been announced.
+        foreach ($calls as $call) {
+            $call->refresh();
+            if ($call->deadline && ($dates = \App\Support\CallDates::suggest($call->open_date ?? now(), $call->deadline))) {
+                $call->update($dates + ['announced_at' => $call->isLive() ? ($call->open_date ?? now()) : null, 'interest_reminded_days' => null]);
+            }
+        }
 
         // 1. A new call: four staff interested, the coordinator has not selected yet.
         Proposal::withTrashed()->where('funding_call_id', $calls['mnh']->id)->get()->each(function (Proposal $p) {
@@ -697,14 +708,16 @@ class DemoDataSeeder extends Seeder
             'pi_malaria' => ['Malaria in pregnancy is a large share of the burden this call targets, and our Amani cohort already follows pregnant women.', 'Principal investigator on the NIH vector award; fifteen years in maternal malaria field studies.'],
             'junior_a'   => ['I want to build my career in maternal health and can coordinate the field work in Mwanza.', 'MSc in epidemiology; coordinated data collection for the adolescent HIV study since 2023.'],
         ];
+        // Three would lead for two places (so the coordinator writes a reason); one would join a team.
+        $capacity = ['pi_hiv' => ['lead', null], 'scientist' => ['lead', null], 'pi_malaria' => ['lead', null], 'junior_a' => ['join', ['field', 'data']]];
         foreach ($why as $key => [$motivation, $experience]) {
             CallInterest::updateOrCreate(
                 ['funding_call_id' => $calls['mnh']->id, 'user_id' => $people[$key]->id],
-                ['motivation' => $motivation, 'relevant_experience' => $experience, 'status' => 'pending', 'gmu_notes' => null, 'decided_at' => null, 'decided_by' => null]
+                ['capacity' => $capacity[$key][0], 'contributions' => $capacity[$key][1], 'motivation' => $motivation, 'relevant_experience' => $experience, 'status' => 'pending', 'gmu_notes' => null, 'pick_reason' => null, 'decided_at' => null, 'decided_by' => null]
             );
         }
         CallInterest::where('funding_call_id', $calls['adol']->id)->where('user_id', $people['junior_a']->id)
-            ->update(['motivation' => $why['junior_a'][0], 'relevant_experience' => $why['junior_a'][1]]);
+            ->update(['capacity' => 'join', 'contributions' => json_encode(['field', 'data']), 'motivation' => $why['junior_a'][0], 'relevant_experience' => $why['junior_a'][1]]);
 
         // 2. Selected and starting: Dr Fatuma Mchome builds her team (the call needs a junior member).
         $this->resetProposal($proposals['concept'], $people, ['lead_pi_id' => $people['pi_malaria']->id, 'status' => 'concept']);

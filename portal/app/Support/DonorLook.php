@@ -78,6 +78,10 @@ final class DonorLook
      */
     public static function callStatus(FundingCall $call): array
     {
+        if ($call->status === 'open' && ! $call->isLive()) {
+            return ['Held until ' . self::date($call->open_date), 'neutral'];
+        }
+
         if ($call->status === 'open') {
             $days = Days::until($call->deadline);
 

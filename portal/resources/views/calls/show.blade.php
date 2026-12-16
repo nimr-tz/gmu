@@ -3,8 +3,10 @@
 {{--
     A funding call, from the owner's external grant pages design ("Call"). GMU edits it and
     the coordinator selects the PIs from those interested (one per proposal the call
-    allows); staff read it, download the call document and say they are interested. Once a
-    call is past, a banner says what happens next.
+    allows); staff read it, download the call document and say whether they would lead it as PI or
+    join a team, until GMU's interest deadline. A call with a later opening date is held:
+    GMU sees a banner saying when staff will be told. Once a call is past, a banner says
+    what happens next.
 --}}
 
 @php
@@ -37,6 +39,13 @@
         <p class="text-[13.5px] text-muted-foreground">{{ $call->donor?->name ?? 'No donor recorded' }} · {{ $call->postedBy ? 'posted by GMU' : 'recorded' }} on {{ DonorLook::date($call->created_at) }}</p>
     </div>
 </header>
+
+@if($call->status === 'open' && ! $call->isLive())
+    <div role="status" class="mb-[18px] flex items-start gap-2.5 rounded-[10px] bg-gray-100 px-3.5 py-2.5 text-[13.5px] text-gray-700">
+        <x-icon name="clock" class="mt-0.5 size-4" />
+        <span>Held until {{ DonorLook::date($call->open_date) }}. Staff can't see this call yet; they see it, and are told by email, that morning.</span>
+    </div>
+@endif
 
 @if($past)
     <div role="status" class="mb-[18px] flex items-start gap-2.5 rounded-[10px] bg-gray-100 px-3.5 py-2.5 text-[13.5px] text-gray-700">
@@ -95,16 +104,35 @@
         </x-card>
 
         @if($canInterest && (! $userInterest || $userInterest->status === 'pending'))
-            <x-card title="Express interest" description="The GMU coordinator reads every expression of interest before she selects the PI">
+            <x-card title="Express interest" :description="$call->interest_deadline ? 'Open until ' . DonorLook::date($call->interest_deadline) . ' (' . App\Support\Days::describe($call->interest_deadline) . '). The GMU coordinator reads every one before she selects the PI.' : 'The GMU coordinator reads every expression of interest before she selects the PI'">
                 @if($userInterest)
                     <div class="mb-4 flex flex-wrap items-center gap-2 text-[13.5px] text-gray-700">
                         <x-badge tone="warn" dot>Waiting on GMU</x-badge>
                         You sent your interest on {{ DonorLook::date($userInterest->created_at) }}. You can still change what you wrote.
                     </div>
                 @endif
-                <form method="POST" action="{{ route('calls.interest', $call) }}">
+                @php $capacity = old('capacity', $userInterest?->capacity); $brings = old('contributions', $userInterest?->contributions ?? []); @endphp
+                <form method="POST" action="{{ route('calls.interest', $call) }}" x-data="{ capacity: {{ Js::from($capacity) }} }">
                     @csrf
                     <div class="grid gap-4">
+                        <fieldset>
+                            <legend class="label">How you would take part <span class="text-danger" aria-hidden="true">*</span></legend>
+                            <div class="mt-1.5 grid gap-2 sm:grid-cols-2" x-on:change="capacity = $event.target.name === 'capacity' ? $event.target.value : capacity">
+                                <x-choice name="capacity" value="lead" label="Lead it as PI" :checked="$capacity === 'lead'"
+                                          :sub="$call->eligibility ? 'Check the donor\'s rules for the PI under Eligibility above.' : 'The coordinator selects the PI from those who would lead.'" />
+                                <x-choice name="capacity" value="join" label="Join a team" :checked="$capacity === 'join'" sub="The PI selected sees you first when choosing their team." />
+                            </div>
+                            @error('capacity')<p class="error-text">{{ $message }}</p>@enderror
+                        </fieldset>
+                        <fieldset x-cloak x-show="capacity === 'join'">
+                            <legend class="label">What you would bring <span class="text-danger" aria-hidden="true">*</span></legend>
+                            <div class="mt-1.5 flex flex-wrap gap-x-5 gap-y-2">
+                                @foreach(App\Models\CallInterest::CONTRIBUTIONS as $key => $what)
+                                    <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="contributions[]" value="{{ $key }}" class="checkbox" @checked(in_array($key, (array) $brings, true))>{{ $what }}</label>
+                                @endforeach
+                            </div>
+                            @error('contributions')<p class="error-text">{{ $message }}</p>@enderror
+                        </fieldset>
                         <x-field label="Why this call fits your work" name="motivation" required help="At least 50 characters">
                             <textarea id="motivation" name="motivation" rows="3" class="textarea" required minlength="50">{{ old('motivation', $userInterest?->motivation) }}</textarea>
                         </x-field>
@@ -113,31 +141,41 @@
                         </x-field>
                     </div>
                     <div class="flex flex-wrap items-center justify-between gap-3 pt-3.5">
-                        <p class="text-[13px] text-muted-foreground">GMU is told by email. If you are not selected as PI, a PI may still choose you for their team.</p>
+                        <p class="text-[13px] text-muted-foreground">GMU is told by email. You can change what you wrote until interest closes.</p>
                         <button type="submit" class="{{ $action }}">{{ $userInterest ? 'Update my interest' : 'Send my interest' }}</button>
                     </div>
                 </form>
+            </x-card>
+        @elseif(! $seesInterests && ! $userInterest && $user->isResearcher() && $call->isLive() && ! $call->interestOpen())
+            <x-card title="Express interest">
+                <p class="text-[13.5px] text-muted-foreground">Interest closed on {{ DonorLook::date($call->interest_deadline) }}. The GMU coordinator is selecting the PI from those who said they would lead it.</p>
             </x-card>
         @elseif(! $seesInterests && $userInterest)
             @php $mine = ['selected' => ['Selected to lead a proposal', 'ok'], 'not_selected' => ['Not selected this time', 'neutral']][$userInterest->status] ?? ['Waiting on GMU', 'warn']; $myProposal = $leads->get($user->id); @endphp
             <x-card title="Your interest">
                 <div class="flex flex-wrap items-center gap-2 text-[13.5px] text-gray-700">
                     <x-badge :tone="$mine[1]" dot>{{ $mine[0] }}</x-badge>
-                    You sent your interest on {{ DonorLook::date($userInterest->created_at) }}.
+                    You said you would {{ $userInterest->wouldLead() ? 'lead it as PI' : 'join a team' }}, on {{ DonorLook::date($userInterest->created_at) }}.
                     @if($userInterest->status === 'selected')
                         GMU selected you to lead NIMR's proposal{{ $userInterest->gmu_notes ? ': ' . $userInterest->gmu_notes : '.' }}
                         @if($myProposal)<a href="{{ route('proposals.show', $myProposal) }}" class="font-medium text-primary hover:underline">Open your proposal</a>@endif
-                    @else
-                        GMU has not selected you as PI.
+                    @elseif(! $userInterest->wouldLead())
+                        The PI selected sees you first when choosing their team.
                     @endif
                 </div>
             </x-card>
         @endif
 
         @if($seesInterests)
-            @php $n = $call->interests->count(); $allowed = (int) ($call->proposals_allowed ?: 1); @endphp
+            @php
+                $n = $call->interests->count(); $allowed = (int) ($call->proposals_allowed ?: 1);
+                // Those who would lead first, then those who would join a team.
+                $call->setRelation('interests', $call->interests->sortBy(fn ($i) => $i->wouldLead() ? 0 : 1)->values());
+                $leaders = $call->interests->filter(fn ($i) => $i->status === 'pending' && $i->wouldLead())->count();
+                $contested = $leaders > $places;
+            @endphp
             <x-card title="Select the PI" flush
-                :description="$n ? $n . ' ' . Str::plural('person', $n) . ' interested. The call allows ' . $allowed . ' ' . Str::plural('proposal', $allowed) . '; each PI selected leads one and is told by email. The others are not told and stay available for teams.' : 'Nobody has said they are interested yet.'">
+                :description="$n ? $n . ' ' . Str::plural('person', $n) . ' interested, ' . $call->interests->filter->wouldLead()->count() . ' to lead. The call allows ' . $allowed . ' ' . Str::plural('proposal', $allowed) . '; each PI selected leads one and is told by email. The others are not told and stay available for teams.' : 'Nobody has said they are interested yet.'">
                 @if($n)
                     <form method="POST" action="{{ route('calls.select-team', $call) }}"
                           x-data="{ picked: {{ Js::from(array_map('strval', old('selected_user_ids', []))) }}, places: {{ $places }} }">
@@ -147,7 +185,7 @@
                                 @php $pending = $interest->status === 'pending'; $led = $leads->get($interest->user_id); @endphp
                                 <li class="border-b border-gray-100 px-4 py-2.5" x-data="{ open: false }">
                                     <div class="flex items-center gap-3">
-                                        @if($canSelect && $pending)
+                                        @if($canSelect && $pending && $interest->wouldLead())
                                             <input type="checkbox" name="selected_user_ids[]" value="{{ $interest->user_id }}" x-model="picked"
                                                    x-bind:disabled="! picked.includes('{{ $interest->user_id }}') && picked.length >= places"
                                                    class="checkbox" aria-label="Select {{ $interest->user?->name }} as PI">
@@ -156,6 +194,7 @@
                                         @endif
                                         <div class="flex min-w-0 flex-1 flex-col">
                                             <span class="font-medium">{{ $interest->user?->name ?? 'Former staff member' }}</span>
+                                            <span class="text-[12.5px] text-muted-foreground">{{ $interest->wouldLead() ? 'Would lead it' : 'Would join a team' . ($interest->bringsText() ? ': ' . $interest->bringsText() : '') }}</span>
                                             <span class="text-[12.5px] text-muted-foreground">{{ collect([$interest->user?->designation, $interest->user?->research_center, ($s = $interest->user?->serviceLength()) ? $s['years'] . ' ' . Str::plural('year', $s['years']) . ' at NIMR' : null])->filter()->implode(' · ') ?: 'No profile details' }}</span>
                                         </div>
                                         @if($interest->status === 'selected')
@@ -172,12 +211,18 @@
                                     <div x-cloak x-show="open" class="mt-2.5 space-y-2 rounded-lg bg-muted px-3 py-2.5 pl-10 text-[13px]">
                                         <p><span class="text-muted-foreground">Why it fits:</span> {{ $interest->motivation }}</p>
                                         <p><span class="text-muted-foreground">Experience:</span> {{ $interest->relevant_experience }}</p>
+                                        @if($interest->pick_reason)<p><span class="text-muted-foreground">Why the coordinator chose them:</span> {{ $interest->pick_reason }}</p>@endif
                                     </div>
                                 </li>
                             @endforeach
                         </ul>
-                        @if($canSelect && $places > 0 && $call->interests->where('status', 'pending')->isNotEmpty())
+                        @if($canSelect && $places > 0 && $leaders > 0)
                             <div class="flex flex-col gap-3 px-4 py-3.5">
+                                @if($contested)
+                                    <x-field label="Why you chose them" name="pick_reason" required help="{{ $leaders }} people would lead and the call has {{ $places }} {{ Str::plural('place', $places) }}. GMU, the DRCP and the DG can read this; staff can't.">
+                                        <textarea id="pick_reason" name="pick_reason" rows="2" class="textarea" required>{{ old('pick_reason') }}</textarea>
+                                    </x-field>
+                                @endif
                                 <x-field label="Note to those selected" name="gmu_notes" help="Goes in their email, for example when GMU will meet them">
                                     <textarea id="gmu_notes" name="gmu_notes" rows="2" class="textarea">{{ old('gmu_notes') }}</textarea>
                                 </x-field>
@@ -189,6 +234,8 @@
                             </div>
                         @elseif($canSelect && $places === 0)
                             <p class="px-4 py-3.5 text-[13px] text-muted-foreground">All {{ $allowed }} {{ Str::plural('place', $allowed) }} on this call are taken. To select another PI, raise "Proposals NIMR may send" in Edit call.</p>
+                        @elseif($canSelect && $leaders === 0)
+                            <p class="px-4 py-3.5 text-[13px] text-muted-foreground">Nobody waiting has said they would lead it. You can select a PI once someone does; those joining a team go to the PI.</p>
                         @elseif(! $canSelect)
                             <p class="px-4 py-3.5 text-[13px] text-muted-foreground">The GMU coordinator selects the PI. You can read what each person wrote.</p>
                         @endif
@@ -203,7 +250,8 @@
     <div class="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
         <x-card title="Key facts">
             <dl class="grid grid-cols-2 gap-x-4 gap-y-3.5">
-                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Deadline</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->deadline) }}</dd></div>
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Donor's deadline</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->deadline) }}</dd></div>
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Interest closes</dt><dd class="text-sm font-medium">{{ $call->interest_deadline ? DonorLook::date($call->interest_deadline) : 'Not set' }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Estimated budget</dt><dd class="font-mono text-sm">{{ $call->estimated_budget !== null ? DonorLook::money($call->estimated_budget, $call->currency) : 'Not given' }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Donor</dt><dd class="text-sm font-medium">
                     @if($call->donor && $user->can('view', $call->donor))<a href="{{ route('donors.show', $call->donor) }}" class="text-primary hover:underline">{{ $call->donor->name }}</a>@else{{ $call->donor?->name ?? '—' }}@endif
@@ -214,6 +262,22 @@
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Proposals NIMR may send</dt><dd class="font-mono text-sm">{{ $call->proposals_allowed ?: 1 }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Junior member</dt><dd class="text-sm font-medium">{{ $call->junior_max_years ? 'Required: under ' . $call->junior_max_years . ' years at NIMR' : 'Not required' }}</dd></div>
             </dl>
+        </x-card>
+
+        {{-- A target date for every step, counted back from the donor's deadline (the owner, 16 Dec 2026). --}}
+        <x-card title="Dates" description="Targets for every step, to the end of each day">
+            <ol class="flex flex-col">
+                @foreach($call->stepDates() as $field => [$label, $date])
+                    @php $gone = $date && App\Support\Days::isPast($date); @endphp
+                    <li class="flex items-center justify-between gap-3 border-b border-gray-100 py-2 text-[13.5px] last:border-0">
+                        <span class="flex items-center gap-2 {{ $gone ? 'text-muted-foreground' : '' }}">
+                            <span class="size-1.5 flex-none rounded-full {{ $gone ? 'bg-gray-300' : ($field === 'deadline' ? 'bg-foreground' : 'bg-primary') }}" aria-hidden="true"></span>
+                            {{ $label }}
+                        </span>
+                        <span class="font-mono text-[12.5px] {{ $gone ? 'text-muted-foreground' : '' }}">{{ $date ? DonorLook::date($date) : '—' }}</span>
+                    </li>
+                @endforeach
+            </ol>
         </x-card>
 
         <x-card title="Interest so far">

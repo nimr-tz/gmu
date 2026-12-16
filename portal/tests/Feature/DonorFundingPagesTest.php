@@ -55,6 +55,11 @@ class DonorFundingPagesTest extends TestCase
                 $this->actingAs($user)->get(route('calls.index', ['filter' => $filter]))->assertOk();
             }
             foreach (FundingCall::where('status', '!=', 'draft')->get() as $call) {
+                // A call held until its opening date is GMU's only until then.
+                if ($user === $staff && $call->status === 'open' && ! $call->isLive()) {
+                    $this->actingAs($user)->get(route('calls.show', $call))->assertForbidden();
+                    continue;
+                }
                 $this->actingAs($user)->get(route('calls.show', $call))->assertOk()->assertSee($call->reference());
             }
         }

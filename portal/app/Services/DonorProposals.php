@@ -37,9 +37,10 @@ class DonorProposals
      * @param  array<int>  $userIds
      * @return array<int, Proposal>
      */
-    public function selectPis(FundingCall $call, array $userIds, ?string $note, User $by): array
+    public function selectPis(FundingCall $call, array $userIds, ?string $note, User $by, ?string $reason = null): array
     {
-        $interests = $call->interests()->with('user')->where('status', 'pending')->whereIn('user_id', $userIds)->get();
+        // Only those who said they would lead it (the owner, 16 Dec 2026).
+        $interests = $call->pendingLeads()->with('user')->whereIn('user_id', $userIds)->get();
 
         if ($interests->count() > $call->placesLeft()) {
             throw new RuntimeException(sprintf(
@@ -48,11 +49,17 @@ class DonorProposals
             ));
         }
 
+        // More want to lead than there are places: the coordinator says why she chose (kept for GMU, the DRCP, the DG and the audit register).
+        $reason = trim((string) $reason) ?: null;
+        if ($call->pendingLeads()->count() > $call->placesLeft() && $reason === null) {
+            throw new RuntimeException('More people want to lead this call than it has places. Write a short reason for your choice; staff don\'t see it.');
+        }
+
         $proposals = [];
 
-        DB::transaction(function () use ($interests, $call, $note, $by, &$proposals) {
+        DB::transaction(function () use ($interests, $call, $note, $reason, $by, &$proposals) {
             foreach ($interests as $interest) {
-                $interest->update(['status' => 'selected', 'gmu_notes' => $note, 'decided_at' => now(), 'decided_by' => $by->id]);
+                $interest->update(['status' => 'selected', 'gmu_notes' => $note, 'pick_reason' => $reason, 'decided_at' => now(), 'decided_by' => $by->id]);
 
                 $proposal = Proposal::create([
                     'funding_call_id'        => $call->id,

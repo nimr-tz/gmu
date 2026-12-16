@@ -124,6 +124,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/analytics',  [AnalyticsController::class,  'index'])->name('analytics')
             ->middleware('role:coordinator,planning_officer,finance_officer');
 
+        Route::get('calls/suggested-dates', [CallsController::class, 'suggestDates'])->name('calls.suggest-dates');
         Route::resource('calls', CallsController::class);
         Route::get('calls/{call}/document',       [CallsController::class, 'downloadDocument'])->name('calls.document');
         Route::post('calls/{call}/interest',     [CallsController::class, 'expressInterest'])->name('calls.interest');
