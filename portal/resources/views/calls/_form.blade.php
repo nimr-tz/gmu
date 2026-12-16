@@ -3,26 +3,41 @@
     "Post / edit a funding call"): the opportunity, budget, dates for every step, publication,
     and the call document. Expects $donors and, when editing, $call.
 --}}
-@php $call ??= null; @endphp
+@php
+    $call ??= null;
+    $shared ??= null; // a call a staff member shared, being posted
+    $route = old('pi_route', $call?->pi_route ?? 'open');
+    $role = old('nimr_role', $call?->nimr_role ?? 'lead');
+    $stages = old('stages', $call?->loi_deadline ? 'two' : 'one');
+    $sharedDonor = $shared ? $donors->first(fn ($d) => strcasecmp(trim($d->name), trim($shared->donor_name)) === 0 || ($d->acronym && strcasecmp($d->acronym, trim($shared->donor_name)) === 0)) : null;
+@endphp
+@if($shared)
+    <input type="hidden" name="shared_call_id" value="{{ $shared->id }}">
+    <x-alert tone="neutral" title="Shared by {{ $shared->sharedBy?->name }} on {{ $shared->created_at->format('j M Y') }}">{{ $shared->why }} They are told when you post it.</x-alert>
+@endif
 
 <x-card title="The opportunity">
     <div class="grid gap-4 sm:grid-cols-2">
         <x-field label="Title" name="title" required class="sm:col-span-2">
-            <input id="title" name="title" class="input" value="{{ old('title', $call?->title) }}" required maxlength="255" @error('title') aria-invalid="true" @enderror>
+            <input id="title" name="title" class="input" value="{{ old('title', $call?->title ?? $shared?->title) }}" required maxlength="255" @error('title') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Donor" name="donor_id" required>
             <select id="donor_id" name="donor_id" class="select" required @error('donor_id') aria-invalid="true" @enderror>
                 <option value="">Choose a donor</option>
                 @foreach($donors as $donor)
-                    <option value="{{ $donor->id }}" @selected((string) old('donor_id', $call?->donor_id ?? request('donor_id')) === (string) $donor->id)>{{ $donor->name }}</option>
+                    <option value="{{ $donor->id }}" @selected((string) old('donor_id', $call?->donor_id ?? request('donor_id') ?? $sharedDonor?->id) === (string) $donor->id)>{{ $donor->name }}</option>
                 @endforeach
             </select>
+            @if($shared && ! $sharedDonor)<span class="help">Shared as “{{ $shared->donor_name }}”.</span>@endif
             @can('create', App\Models\Donor::class)
                 <span class="help">Not listed? <a href="{{ route('donors.create') }}" class="text-primary hover:underline">Add a donor</a></span>
             @endcan
         </x-field>
         <x-field label="Theme" name="theme" help="Malaria, HIV, One Health: used to match staff to the call">
             <input id="theme" name="theme" class="input" value="{{ old('theme', $call?->theme) }}" maxlength="255">
+        </x-field>
+        <x-field label="Link to the call" name="link" class="sm:col-span-2" help="The donor’s page for the call. A staff member who shares the same link is told GMU already has it.">
+            <input id="link" type="url" name="link" class="input" value="{{ old('link', $call?->link ?? $shared?->link) }}" maxlength="500" placeholder="https://" @error('link') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Description" name="description" class="sm:col-span-2">
             <textarea id="description" name="description" rows="3" class="textarea">{{ old('description', $call?->description) }}</textarea>
@@ -56,19 +71,55 @@
     $told = $call?->announced_at && $call?->interest_deadline;
     $steps = collect(\App\Support\CallDates::STEPS)->map(fn ($step, $field) => old($field, $call?->{$field}?->toDateString()))->all();
 @endphp
-<x-card title="Dates" description="Every date runs to the end of that day, East Africa Time. Suggest dates shares the time out fairly, counted back from the donor's deadline; change any of them."
-        x-data="{ open: {{ Js::from(old('open_date', $call?->open_date?->toDateString())) }}, deadline: {{ Js::from(old('deadline', $call?->deadline?->toDateString())) }}, steps: {{ Js::from($steps) }}, busy: false, note: '', told: {{ Js::from((bool) $told) }},
+<div class="contents" x-data="{ open: {{ Js::from(old('open_date', $call?->open_date?->toDateString())) }}, deadline: {{ Js::from(old('deadline', $call?->deadline?->toDateString() ?? $shared?->deadline?->toDateString())) }}, loi: {{ Js::from(old('loi_deadline', $call?->loi_deadline?->toDateString())) }}, steps: {{ Js::from($steps) }}, busy: false, note: '', told: {{ Js::from((bool) $told) }},
+            route: {{ Js::from($route) }}, role: {{ Js::from($role) }}, stages: {{ Js::from($stages) }},
             async suggest() {
                 if (! this.deadline) { this.note = 'Set the donor’s deadline first.'; return; }
+                if (this.stages === 'two' && ! this.loi) { this.note = 'Set the letter of intent’s deadline first.'; return; }
                 this.busy = true; this.note = '';
-                const res = await fetch('{{ route('calls.suggest-dates') }}?' + new URLSearchParams({ open_date: this.open || '', deadline: this.deadline }), { headers: { Accept: 'application/json' } });
+                const res = await fetch('{{ route('calls.suggest-dates') }}?' + new URLSearchParams({ open_date: this.open || '', deadline: this.deadline, loi_deadline: this.stages === 'two' ? this.loi : '', nimr_role: this.role }), { headers: { Accept: 'application/json' } });
                 const body = res.ok ? await res.json() : { dates: null };
                 this.busy = false;
                 if (! body.dates) { this.note = 'There is too little time before the donor’s deadline to share out. Set the dates yourself.'; return; }
-                if (this.told) delete body.dates.interest_deadline;
+                if (this.told || this.route === 'named') delete body.dates.interest_deadline;
                 Object.assign(this.steps, body.dates);
                 this.note = 'Suggested. Check them, then save.';
-            } }">
+            } }"
+     x-on:change="if (['pi_route', 'nimr_role', 'stages'].includes($event.target.name)) { ({ pi_route: () => route = $event.target.value, nimr_role: () => role = $event.target.value, stages: () => stages = $event.target.value })[$event.target.name]() }">
+{{-- How the call runs (the owner, 16 Dec 2026): who leads, NIMR's role, and the donor's stages. Until the call finder reads them from the call, GMU sets them here. --}}
+<x-card title="How it runs" description="From what the call says. They set who hears of it and which checks the proposal goes through.">
+    <div class="grid gap-5">
+        <fieldset>
+            <legend class="label">Who leads</legend>
+            <div class="mt-1.5 grid gap-2 sm:grid-cols-2">
+                <x-choice name="pi_route" value="open" label="Open to staff" sub="Announced to all staff; they say they’d lead or join, and the coordinator picks the PI." :checked="$route === 'open'" />
+                <x-choice name="pi_route" value="named" label="PI named to GMU" sub="The donor or a partner named the PI. Never announced: GMU sets the PI, who builds the team." :checked="$route === 'named'" />
+            </div>
+            @error('pi_route')<p class="error-text">{{ $message }}</p>@enderror
+        </fieldset>
+        <fieldset>
+            <legend class="label">NIMR’s role</legend>
+            <div class="mt-1.5 grid gap-2 sm:grid-cols-2">
+                <x-choice name="nimr_role" value="lead" label="NIMR leads the bid" sub="Two reviews, the DRCP and the Director General before it goes to the donor." :checked="$role === 'lead'" />
+                <x-choice name="nimr_role" value="partner" label="NIMR is a partner" sub="Another institution leads. NIMR’s part needs the coordinator’s check only." :checked="$role === 'partner'" />
+            </div>
+            <div class="mt-3 max-w-md" x-cloak x-show="role === 'partner'">
+                <x-field label="Institution leading the bid" name="lead_institution">
+                    <input id="lead_institution" name="lead_institution" class="input" value="{{ old('lead_institution', $call?->lead_institution) }}" maxlength="255" @error('lead_institution') aria-invalid="true" @enderror>
+                </x-field>
+            </div>
+        </fieldset>
+        <fieldset>
+            <legend class="label">Donor’s stages</legend>
+            <div class="mt-1.5 grid gap-2 sm:grid-cols-2">
+                <x-choice name="stages" value="one" label="One stage: the full proposal" :checked="$stages === 'one'" />
+                <x-choice name="stages" value="two" label="Two stages: a letter of intent first" sub="The coordinator checks the letter. If the donor invites a full proposal, the same PI and team write it." :checked="$stages === 'two'" />
+            </div>
+        </fieldset>
+    </div>
+</x-card>
+
+<x-card title="Dates" description="Every date runs to the end of that day, East Africa Time. Suggest dates shares the time out fairly, counted back from the donor's deadline; change any of them.">
     <x-slot:actions>
         <x-button type="button" icon="sparkles" x-on:click="suggest()" x-bind:disabled="busy">Suggest dates</x-button>
     </x-slot:actions>
@@ -76,7 +127,11 @@
         <x-field label="Opens" name="open_date" help="Leave blank to open on saving. A later date holds the call: staff see it, and are told, that day.">
             <input id="open_date" type="date" name="open_date" class="input" x-model="open" @error('open_date') aria-invalid="true" @enderror>
         </x-field>
+        <x-field label="Donor's letter of intent deadline" name="loi_deadline" x-cloak x-show="stages === 'two'">
+            <input id="loi_deadline" type="date" name="loi_deadline" class="input" x-model="loi" x-bind:disabled="stages !== 'two'" @error('loi_deadline') aria-invalid="true" @enderror>
+        </x-field>
         <x-field label="Donor's deadline" name="deadline" required>
+            <span class="help" x-cloak x-show="stages === 'two'">For the full proposal</span>
             <input id="deadline" type="date" name="deadline" class="input" x-model="deadline" required @error('deadline') aria-invalid="true" @enderror>
         </x-field>
     </div>
@@ -87,15 +142,18 @@
                 'dg_due' => 'Then ' . \App\Support\CallDates::SPARE . "% of the time is kept spare before the donor's deadline",
                 default => $share . '% of the time',
             }; @endphp
-            <li>
-                <x-field :label="$label" :name="$field" :required="$field === 'interest_deadline'" :help="$help">
-                    <input id="{{ $field }}" type="date" name="{{ $field }}" class="input" x-model="steps.{{ $field }}" @required($field === 'interest_deadline') @error($field) aria-invalid="true" @enderror>
+            @php $hide = match ($field) { 'interest_deadline' => "route === 'named'", 'review_due', 'drcp_due', 'dg_due' => "role === 'partner'", default => 'false' }; @endphp
+            <li x-show="! ({{ $hide }})">
+                <x-field :label="$label" :name="$field" :help="$help">
+                    @if($field === 'draft_due')<span class="label -mt-1 block" x-cloak x-show="stages === 'two'">The letter of intent</span>@endif
+                    <input id="{{ $field }}" type="date" name="{{ $field }}" class="input" x-model="steps.{{ $field }}" x-bind:disabled="{{ $hide }}" @if($field === 'interest_deadline') x-bind:required="route !== 'named'" @endif @error($field) aria-invalid="true" @enderror>
                 </x-field>
             </li>
         @endforeach
     </ol>
     <p class="mt-3 text-[13px] text-muted-foreground" x-cloak x-show="note" x-text="note" role="status"></p>
 </x-card>
+</div>
 <x-card title="Proposals and team" description="What the call allows: the coordinator selects one PI per proposal">
     <div class="grid gap-4 sm:grid-cols-2">
         <x-field label="Proposals NIMR may send" name="proposals_allowed" required help="Usually 1. The coordinator can select this many PIs, each leading one proposal.">
@@ -135,7 +193,7 @@
         <x-field label="Origin" name="initiation_type" required>
             <select id="initiation_type" name="initiation_type" class="select" required>
                 <option value="gmu_posted" @selected(old('initiation_type', $call?->initiation_type) === 'gmu_posted')>Found by GMU</option>
-                <option value="researcher_initiated" @selected(old('initiation_type', $call?->initiation_type) === 'researcher_initiated')>Brought by a researcher</option>
+                <option value="researcher_initiated" @selected(old('initiation_type', $call?->initiation_type ?? ($shared ? 'researcher_initiated' : null)) === 'researcher_initiated')>Shared by staff</option>
             </select>
         </x-field>
     </div>

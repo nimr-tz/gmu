@@ -56,7 +56,8 @@ class DonorFundingPagesTest extends TestCase
             }
             foreach (FundingCall::where('status', '!=', 'draft')->get() as $call) {
                 // A call held until its opening date is GMU's only until then.
-                if ($user === $staff && $call->status === 'open' && ! $call->isLive()) {
+                // So is a call whose PI was named to GMU, unless you are on its team.
+                if ($user === $staff && (($call->status === 'open' && ! $call->isLive()) || ($call->isNamed() && ! \App\Policies\FundingCallPolicy::onItsTeams($staff, $call)))) {
                     $this->actingAs($user)->get(route('calls.show', $call))->assertForbidden();
                     continue;
                 }
@@ -65,6 +66,9 @@ class DonorFundingPagesTest extends TestCase
         }
 
         $this->actingAs($gmu)->get(route('calls.create'))->assertOk()->assertSee('Post a funding call');
+        $this->actingAs($gmu)->get(route('calls.index'))->assertSee('Shared by staff');
+        $this->actingAs($gmu)->get(route('calls.create', ['shared' => \App\Models\SharedCall::value('id')]))->assertOk()->assertSee('Shared by');
+        $this->actingAs($staff)->get(route('shared-calls.create'))->assertOk()->assertSee('Share a call you found');
         $this->actingAs($gmu)->get(route('calls.edit', FundingCall::first()))->assertOk()->assertSee('Save funding call');
         $this->actingAs($gmu)->get(route('calls.index', ['search' => 'no such call']))->assertOk()->assertSee('No calls match');
     }

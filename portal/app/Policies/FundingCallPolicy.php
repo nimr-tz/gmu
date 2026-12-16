@@ -22,7 +22,22 @@ class FundingCallPolicy
     public function view(User $user, FundingCall $call): bool
     {
         // Drafts are not circulated until the GMU opens them, and an open call is held until its opening date.
-        return $this->runsThePipeline($user) || ($call->status !== 'draft' && ($call->status !== 'open' || $call->isLive()));
+        if ($this->runsThePipeline($user)) {
+            return true;
+        }
+        // A call whose PI was named to GMU is never announced: the approvers and its own teams see it (the owner, 16 Dec 2026).
+        if ($call->isNamed()) {
+            return $user->hasAnyRole(['drcp', 'dg']) || self::onItsTeams($user, $call);
+        }
+
+        return $call->status !== 'draft' && ($call->status !== 'open' || $call->isLive());
+    }
+
+    /** Someone leading or on the team of one of the call's proposals. */
+    public static function onItsTeams(User $user, FundingCall $call): bool
+    {
+        return $call->proposals()->where(fn ($q) => $q->where('lead_pi_id', $user->id)
+            ->orWhereHas('teamMembers', fn ($m) => $m->where('user_id', $user->id)))->exists();
     }
 
     public function create(User $user): bool

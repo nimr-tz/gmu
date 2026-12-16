@@ -24,6 +24,7 @@ class FundingCall extends Model
         'proposals_allowed', 'junior_max_years',
         'interest_deadline', 'team_due', 'draft_due', 'review_due', 'drcp_due', 'dg_due',
         'announced_at', 'interest_reminded_days', 'required_documents',
+        'link', 'pi_route', 'nimr_role', 'lead_institution', 'loi_deadline',
     ];
 
     /** Indicative budget => reporting-currency equivalent (finding M3). */
@@ -37,6 +38,7 @@ class FundingCall extends Model
         'proposals_allowed' => 'integer',
         'junior_max_years' => 'integer',
         'interest_deadline' => 'date',
+        'loi_deadline' => 'date',
         'team_due' => 'date',
         'draft_due' => 'date',
         'review_due' => 'date',
@@ -51,6 +53,35 @@ class FundingCall extends Model
     public function postedBy() { return $this->belongsTo(User::class, 'posted_by'); }
     public function interests() { return $this->hasMany(CallInterest::class); }
     public function proposals() { return $this->hasMany(Proposal::class); }
+    public function shared() { return $this->hasOne(SharedCall::class); }
+
+    /** How the call runs (the owner, 16 Dec 2026). */
+    public const PI_ROUTES = ['open' => 'Open to staff', 'named' => 'PI named to GMU'];
+    public const NIMR_ROLES = ['lead' => 'NIMR leads the bid', 'partner' => 'NIMR is a partner'];
+
+    /** The donor or a partner named the PI to GMU: never announced, no interest, GMU sets the PI. */
+    public function isNamed(): bool
+    {
+        return $this->pi_route === 'named';
+    }
+
+    /** NIMR's share in another institution's bid: the coordinator's check only. */
+    public function isPartner(): bool
+    {
+        return $this->nimr_role === 'partner';
+    }
+
+    /** Two donor stages: a letter of intent first, then a full proposal if the donor invites one. */
+    public function hasLetterOfIntent(): bool
+    {
+        return $this->loi_deadline !== null;
+    }
+
+    /** Who the cleared proposal goes to from the PI: the donor, or the institution leading the bid. */
+    public function sendsTo(): string
+    {
+        return $this->isPartner() ? ($this->lead_institution ?: 'the lead institution') : ($this->donor?->name ?? 'the donor');
+    }
 
     /** The call's portal reference, "FC-2026-014": the year it was recorded and its number. */
     public function reference(): string
@@ -73,10 +104,16 @@ class FundingCall extends Model
         return $this->status === 'open' && ($this->open_date === null || ! $this->open_date->isFuture());
     }
 
+    /** Announced to all staff: open to them, not a call whose PI was named to GMU. */
+    public function isAnnounced(): bool
+    {
+        return $this->isLive() && ! $this->isNamed();
+    }
+
     /** Staff can still say they are interested: live, and to the end of the interest deadline in Dar es Salaam. */
     public function interestOpen(): bool
     {
-        return $this->isLive() && ($this->interest_deadline === null || now()->lte($this->interest_deadline->copy()->endOfDay()));
+        return $this->isAnnounced() && ($this->interest_deadline === null || now()->lte($this->interest_deadline->copy()->endOfDay()));
     }
 
     /** People who said they would lead it as PI and are still waiting on the coordinator. */
@@ -93,11 +130,20 @@ class FundingCall extends Model
     public function stepDates(): array
     {
         $steps = [];
-        foreach (\App\Support\CallDates::STEPS as $field => [$label]) {
+        foreach (\App\Support\CallDates::stepsFor($this) as $field => [$label]) {
+            if ($field === 'interest_deadline' && $this->isNamed()) {
+                continue; // nobody expresses interest in a call whose PI was named
+            }
             $steps[$field] = [$label, $this->{$field}];
         }
+        if ($this->hasLetterOfIntent()) {
+            // The letter of intent's deadline sits before the full proposal's steps.
+            $steps = array_slice($steps, 0, array_search('review_due', array_keys($steps), true) ?: count($steps), true)
+                + ['loi_deadline' => ["Donor's letter of intent deadline", $this->loi_deadline]]
+                + array_slice($steps, array_search('review_due', array_keys($steps), true) ?: count($steps), null, true);
+        }
 
-        return $steps + ['deadline' => ["Donor's deadline", $this->deadline]];
+        return $steps + ['deadline' => $this->hasLetterOfIntent() ? ["Donor's full proposal deadline", $this->deadline] : ["Donor's deadline", $this->deadline]];
     }
 
     /** The documents the donor asks for, which every proposal on the call must have before it goes to GMU. */

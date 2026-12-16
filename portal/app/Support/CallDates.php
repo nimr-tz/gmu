@@ -69,6 +69,77 @@ final class CallDates
             ->all();
     }
 
+    /**
+     * The steps a call has. NIMR as a partner has no reviews, DRCP or DG: the coordinator's
+     * check only, so the draft has that time. On a two-stage call the draft is the letter
+     * of intent, and the reviews, DRCP and DG belong to the full proposal (the owner, 16 Dec 2026).
+     *
+     * @return array<string, array{0: string, 1: int}>
+     */
+    public static function stepsFor(?\App\Models\FundingCall $call = null, ?bool $partner = null, ?bool $loi = null): array
+    {
+        $partner ??= (bool) $call?->isPartner();
+        $loi ??= (bool) $call?->hasLetterOfIntent();
+        $steps = self::STEPS;
+
+        if ($loi) {
+            $steps['draft_due'] = ['Letter of intent sent to GMU', 45];
+        }
+        if ($partner) {
+            $steps['draft_due'][1] = 75;
+            unset($steps['review_due'], $steps['drcp_due'], $steps['dg_due']);
+        }
+
+        return $steps;
+    }
+
+    /**
+     * Suggested dates for the other routes: NIMR as a partner (no reviews, DRCP or DG), and
+     * two donor stages, where interest, team and the letter of intent share the time to the
+     * letter's deadline and the full proposal's reviews, DRCP and DG are counted back from
+     * the donor's last deadline. Null when there is too little time.
+     *
+     * @return array<string, string>|null
+     */
+    public static function suggestFor(CarbonInterface|string $start, CarbonInterface|string $deadline, bool $partner = false, CarbonInterface|string|null $loi = null): ?array
+    {
+        if (! $partner && $loi === null) {
+            return self::suggest($start, $deadline);
+        }
+
+        $start = Carbon::parse($start)->startOfDay();
+        $deadline = Carbon::parse($deadline)->startOfDay();
+        $first = $loi !== null ? Carbon::parse($loi)->startOfDay() : $deadline;
+        $days = (int) $start->diffInDays($first, false);
+        if ($days < 1 || $first->gt($deadline)) {
+            return null;
+        }
+
+        // Interest 5%, team 10%; the draft runs to 15% before the first deadline (the
+        // coordinator's check, 5%, and the spare, 10%).
+        $interest = self::atLeast($start, (int) round($days * 5 / 100), forward: true);
+        $team = $interest->copy()->addDays(max(1, (int) round($days * 10 / 100)));
+        $draft = $first->copy()->subDays(max(1, (int) round($days * 15 / 100)));
+        if ($team->gte($draft) || $interest->gte($team)) {
+            return null;
+        }
+        $dates = ['interest_deadline' => $interest, 'team_due' => $team, 'draft_due' => $draft];
+
+        if (! $partner) {
+            // The full proposal, from the letter's deadline to the donor's last: reviews, DRCP, DG and spare.
+            $full = (int) $first->diffInDays($deadline, false);
+            $dg = $deadline->copy()->subDays((int) round($full * self::SPARE / 100));
+            $drcp = self::atLeast($dg, (int) round($full * 5 / 100), forward: false);
+            $review = self::atLeast($drcp, (int) round($full * 5 / 100), forward: false);
+            if ($review->lte($first)) {
+                return null;
+            }
+            $dates += ['review_due' => $review, 'drcp_due' => $drcp, 'dg_due' => $dg];
+        }
+
+        return array_map(fn (Carbon $d) => $d->toDateString(), $dates);
+    }
+
     /** $days calendar days from $from, but never fewer than the minimum working days. */
     private static function atLeast(Carbon $from, int $days, bool $forward): Carbon
     {

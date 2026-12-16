@@ -20,9 +20,13 @@ class CallsController extends Controller
         $this->authorize('viewAny', FundingCall::class);
 
         // Drafts, and open calls before their opening date, are GMU's only (FundingCallPolicy::view); the list follows the same rule.
+        // A call whose PI was named to GMU shows only to its own teams.
+        $me = auth()->id();
         $visible = fn () => FundingCall::query()
             ->when(! auth()->user()->can('create', FundingCall::class), fn ($q) => $q->where('status', '!=', 'draft')
-                ->where(fn ($q) => $q->whereNull('open_date')->orWhereDate('open_date', '<=', today())->orWhere('status', '!=', 'open')));
+                ->where(fn ($q) => $q->whereNull('open_date')->orWhereDate('open_date', '<=', today())->orWhere('status', '!=', 'open'))
+                ->where(fn ($q) => $q->where('pi_route', '!=', 'named')->orWhereHas('proposals', fn ($p) => $p->where('lead_pi_id', $me)
+                    ->orWhereHas('teamMembers', fn ($m) => $m->where('user_id', $me)))));
 
         $closingSoon = fn ($q) => $q->where('status', 'open')->whereDate('deadline', '>=', today())->whereDate('deadline', '<=', today()->addDays(30));
         $past        = fn ($q) => $q->whereIn('status', ['closed', 'archived']);
@@ -60,26 +64,37 @@ class CallsController extends Controller
         $calls  = $query->orderBy('deadline')->paginate(15)->withQueryString();
         $donors = Donor::orderBy('name')->get();
 
-        return view('calls.index', compact('calls', 'donors', 'counts'));
+        // Calls staff shared, for GMU to post or turn down.
+        $shared = auth()->user()->can('create', FundingCall::class)
+            ? \App\Models\SharedCall::with('sharedBy')->where('status', 'new')->oldest()->get()
+            : collect();
+
+        return view('calls.index', compact('calls', 'donors', 'counts', 'shared'));
     }
 
-    public function create()
+    public function create(Request $request)
     {
         $this->authorize('create', FundingCall::class);
 
         $donors = Donor::orderBy('name')->get();
-        return view('calls.create', compact('donors'));
+        // "Post this call" from a call a staff member shared: the form starts from what they gave.
+        $shared = $request->integer('shared') ? \App\Models\SharedCall::with('sharedBy')->where('status', 'new')->find($request->integer('shared')) : null;
+
+        return view('calls.create', compact('donors', 'shared'));
     }
 
     public function store(Request $request)
     {
         $this->authorize('create', FundingCall::class);
 
-        $data = $request->validate($this->rules() + ['deadline' => 'required|date|after:today']);
+        $data = $request->validate($this->rules() + ['deadline' => 'required|date|after:today', 'shared_call_id' => 'nullable|integer|exists:shared_calls,id']);
         if ($error = $this->datesError($data)) {
             return back()->withInput()->withErrors($error);
         }
+        $data = $this->routeFields($data);
         $data['required_documents'] = array_values($data['required_documents'] ?? []);
+        $sharedId = $data['shared_call_id'] ?? null;
+        unset($data['shared_call_id']);
 
         $data['posted_by'] = auth()->id();
 
@@ -91,8 +106,12 @@ class CallsController extends Controller
 
         // Staff hear of a call the day it opens: now, or on its opening date (gmu:donor-call-notices).
         $told = app(DonorCalls::class)->announceIfLive($call);
+        if ($sharedId && ($shared = \App\Models\SharedCall::where('status', 'new')->find($sharedId))) {
+            app(DonorCalls::class)->postedShared($shared, $call, auth()->user());
+        }
 
         return redirect()->route('calls.show', $call)->with('success', match (true) {
+            $call->isNamed() => 'Call saved. It is not announced to staff: set the PI the donor or partner named, below.',
             $told => 'Call posted. All staff have been told by email.',
             $call->status === 'open' => 'Call posted. Staff will see it and be told on ' . $call->open_date->format('j M Y') . ', its opening date.',
             default => 'Call saved as a draft. Only GMU can see it.',
@@ -104,10 +123,10 @@ class CallsController extends Controller
     {
         $this->authorize('create', FundingCall::class);
 
-        $data = $request->validate(['open_date' => 'nullable|date', 'deadline' => 'required|date']);
+        $data = $request->validate(['open_date' => 'nullable|date', 'deadline' => 'required|date', 'loi_deadline' => 'nullable|date', 'nimr_role' => 'nullable|in:lead,partner']);
         $start = isset($data['open_date']) && $data['open_date'] > today()->toDateString() ? $data['open_date'] : today();
 
-        return response()->json(['dates' => CallDates::suggest($start, $data['deadline'])]);
+        return response()->json(['dates' => CallDates::suggestFor($start, $data['deadline'], ($data['nimr_role'] ?? 'lead') === 'partner', $data['loi_deadline'] ?? null)]);
     }
 
     /** The posting form's rules, shared by Post and Edit. */
@@ -124,7 +143,13 @@ class CallsController extends Controller
             'currency'            => 'required|string|max:10',
             'open_date'           => 'nullable|date',
             'deadline'            => 'required|date',
-            'interest_deadline'   => 'required|date|before_or_equal:deadline',
+            'link'                => 'nullable|url|max:500',
+            'pi_route'            => 'nullable|in:open,named',
+            'nimr_role'           => 'nullable|in:lead,partner',
+            'lead_institution'    => 'nullable|required_if:nimr_role,partner|string|max:255',
+            'stages'              => 'nullable|in:one,two',
+            'loi_deadline'        => 'nullable|required_if:stages,two|date|before:deadline',
+            'interest_deadline'   => 'nullable|required_unless:pi_route,named|date|before_or_equal:deadline',
             'team_due'            => 'nullable|date|before_or_equal:deadline',
             'draft_due'           => 'nullable|date|before_or_equal:deadline',
             'review_due'          => 'nullable|date|before_or_equal:deadline',
@@ -140,15 +165,49 @@ class CallsController extends Controller
         ];
     }
 
+    /**
+     * The route's own fields: a partner bid has no reviews, DRCP or DG dates; a named call
+     * no interest deadline; one donor stage no letter of intent deadline.
+     */
+    private function routeFields(array $data): array
+    {
+        $data['pi_route'] ??= 'open';
+        $data['nimr_role'] ??= 'lead';
+        $data['stages'] ??= 'one';
+        if ($data['nimr_role'] !== 'partner') {
+            $data['lead_institution'] = null;
+        } else {
+            $data += ['review_due' => null, 'drcp_due' => null, 'dg_due' => null];
+            $data['review_due'] = $data['drcp_due'] = $data['dg_due'] = null;
+        }
+        if ($data['pi_route'] === 'named') {
+            $data['interest_deadline'] = null;
+        }
+        if ($data['stages'] === 'one') {
+            $data['loi_deadline'] = null;
+        }
+        unset($data['stages']);
+
+        return $data;
+    }
+
     /** The step dates must run in order, from the opening date to the donor's deadline. */
     private function datesError(array $data): ?array
     {
-        if (! empty($data['open_date']) && $data['interest_deadline'] < $data['open_date']) {
+        if (! empty($data['open_date']) && ! empty($data['interest_deadline']) && $data['interest_deadline'] < $data['open_date']) {
             return ['interest_deadline' => 'The interest deadline must be on or after the day the call opens.'];
         }
 
+        // The steps the call has, with the letter of intent's deadline after its draft.
+        $order = CallDates::stepsFor(null, ($data['nimr_role'] ?? 'lead') === 'partner', ($data['stages'] ?? 'one') === 'two');
+        if (($data['stages'] ?? 'one') === 'two') {
+            $keys = array_keys($order);
+            $at = array_search('draft_due', $keys, true) + 1;
+            $order = array_slice($order, 0, $at, true) + ['loi_deadline' => ["The letter of intent's deadline", 0]] + array_slice($order, $at, null, true);
+        }
+
         $previous = null;
-        foreach (CallDates::STEPS as $field => [$label]) {
+        foreach ($order as $field => [$label]) {
             if (empty($data[$field])) {
                 continue;
             }
@@ -175,7 +234,13 @@ class CallsController extends Controller
 
         $userInterest = $call->interests->firstWhere('user_id', auth()->id());
 
-        return view('calls.show', compact('call', 'userInterest', 'canSeeInterests'));
+        // A PI named to GMU: the coordinator chooses them from research staff.
+        $staff = $call->isNamed() && auth()->user()->can('selectTeam', $call)
+            ? \App\Models\User::whereHas('role', fn ($q) => $q->whereIn('name', \App\Models\User::RESEARCH_ROLES))->where('is_active', true)->orderBy('name')->get()
+            : collect();
+        $call->load('shared.sharedBy');
+
+        return view('calls.show', compact('call', 'userInterest', 'canSeeInterests', 'staff'));
     }
 
     public function edit(FundingCall $call)
@@ -194,10 +259,11 @@ class CallsController extends Controller
         if ($error = $this->datesError($data)) {
             return back()->withInput()->withErrors($error);
         }
+        $data = $this->routeFields($data);
         $data['required_documents'] = array_values($data['required_documents'] ?? []);
 
         // Once staff have been told, the interest deadline can only move later (the owner, 15 Dec 2026).
-        if ($call->announced_at && $call->interest_deadline && $data['interest_deadline'] < $call->interest_deadline->toDateString()) {
+        if ($call->announced_at && $call->interest_deadline && ! empty($data['interest_deadline']) && $data['interest_deadline'] < $call->interest_deadline->toDateString()) {
             return back()->withInput()->withErrors(['interest_deadline' => 'Staff have been told interest closes on ' . $call->interest_deadline->format('j M Y') . '. You can extend it, but not bring it forward.']);
         }
 
@@ -285,6 +351,26 @@ class CallsController extends Controller
             $interest->wouldLead() => 'Your interest has gone to GMU. The coordinator selects the PI from those who would lead; if a PI chooses you for their team instead, you will hear by email.',
             default => 'Your interest has gone to GMU. The PI selected sees you first when choosing their team; if they choose you, you will hear by email.',
         });
+    }
+
+    /** A call whose PI the donor or partner named: the coordinator records them, and their proposal opens at the team. */
+    public function namedPi(Request $request, FundingCall $call)
+    {
+        $this->authorize('selectTeam', $call);
+
+        $data = $request->validate([
+            'user_id'  => 'required|integer|exists:users,id',
+            'named_by' => 'required|string|max:255',
+            'note'     => 'nullable|string|max:2000',
+        ], ['named_by.required' => 'Say who named them: the donor, or which partner.']);
+
+        try {
+            app(DonorProposals::class)->setNamedPi($call, \App\Models\User::findOrFail($data['user_id']), $data['named_by'], $data['note'] ?? null, auth()->user());
+        } catch (\RuntimeException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('calls.show', $call)->with('success', 'Recorded. Their proposal is open at the team step and they have been told by email.');
     }
 
     /** The coordinator selects the PIs: each leads a new proposal on the call. */

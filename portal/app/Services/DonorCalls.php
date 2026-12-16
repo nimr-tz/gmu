@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\FundingCall;
+use App\Models\SharedCall;
 use App\Models\User;
 use App\Support\Days;
 use Illuminate\Support\Collection;
@@ -37,7 +38,8 @@ class DonorCalls
     /** Tell staff about the call if it has opened and they have not been told. Returns whether it went out. */
     public function announceIfLive(FundingCall $call): bool
     {
-        if (! $call->isLive() || $call->announced_at !== null) {
+        // A call whose PI was named to GMU is never announced (the owner, 16 Dec 2026).
+        if (! $call->isAnnounced() || $call->announced_at !== null) {
             return false;
         }
 
@@ -125,6 +127,82 @@ class DonorCalls
             'call',
             'Read the call'
         );
+    }
+
+    // ── Calls staff share (the owner, 16 Dec 2026) ──────────────────────────
+
+    /**
+     * A staff member shares a call they found. If GMU already has it (the same link, or the
+     * same title), they are told so and nothing new is made. Otherwise GMU is told, and the
+     * sharer is thanked. It asks nothing about interest or leading.
+     *
+     * @return array{0: string, 1: ?FundingCall}  'have' with the call (when they may see it), 'shared', or 'already' when a colleague shared it first
+     */
+    public function share(User $by, array $data, ?\Illuminate\Http\UploadedFile $document): array
+    {
+        $link = SharedCall::normalise($data['link']);
+        $title = mb_strtolower(trim($data['title']));
+
+        $call = FundingCall::whereNotNull('link')->get(['id', 'link'])->first(fn ($c) => SharedCall::normalise($c->link) === $link)
+            ?? FundingCall::whereRaw('LOWER(title) = ?', [$title])->first();
+        if ($call) {
+            $call = FundingCall::find($call->id);
+
+            return ['have', $by->can('view', $call) ? $call : null];
+        }
+
+        $first = SharedCall::where('status', 'new')->get()->first(fn ($c) => SharedCall::normalise($c->link) === $link || mb_strtolower(trim($c->title)) === $title);
+        if ($first) {
+            return ['already', null];
+        }
+
+        $shared = SharedCall::create([
+            'shared_by'  => $by->id,
+            'link'       => $data['link'],
+            'donor_name' => $data['donor_name'],
+            'title'      => $data['title'],
+            'deadline'   => $data['deadline'],
+            'why'        => $data['why'],
+            'document'   => $document ? \App\Support\GrantFiles::store($document, 'shared-calls') : null,
+        ]);
+
+        $this->notifier->tell(
+            $this->notifier->withRole(['coordinator', 'planning_officer']),
+            'call_shared',
+            $by->name . ' shared a call: ' . $shared->title,
+            sprintf('%s found "%s" from %s, with the donor\'s deadline on %s. Why it is worth a look now: "%s" Post it for staff, or say why GMU is not taking it up.',
+                $by->name, $shared->title, $shared->donor_name, $shared->deadline->format('j M Y'), $shared->why),
+            $shared,
+            'gmu',
+            'See the shared call'
+        );
+
+        return ['shared', null];
+    }
+
+    /** GMU posted a call someone shared: they hear it is up, and can say they are interested like everyone. */
+    public function postedShared(SharedCall $shared, FundingCall $call, User $by): void
+    {
+        $shared->update(['status' => 'posted', 'funding_call_id' => $call->id, 'decided_by' => $by->id, 'decided_at' => now()]);
+        $call->forceFill(['link' => $call->link ?: $shared->link])->saveQuietly();
+
+        $this->notifier->tell($shared->sharedBy, 'shared_call_posted', 'GMU posted the call you shared',
+            sprintf('Thank you for sharing "%s". GMU has posted it%s. If it fits your work, say whether you would lead it as PI or join a team, like everyone else.',
+                $call->title, $call->isAnnounced() ? ' for all staff' : ($call->isNamed() ? '' : ', and staff see it on ' . $call->open_date?->format('j M Y'))),
+            $call, 'call', 'Read the call');
+    }
+
+    /** GMU is not taking a shared call up: the sharer hears why. */
+    public function declineShared(SharedCall $shared, string $reason, User $by): void
+    {
+        if ($shared->status !== 'new') {
+            throw new \RuntimeException('GMU has already decided on this call.');
+        }
+        $shared->update(['status' => 'declined', 'decline_reason' => $reason, 'decided_by' => $by->id, 'decided_at' => now()]);
+
+        $this->notifier->tell($shared->sharedBy, 'shared_call_declined', 'GMU is not taking up the call you shared',
+            sprintf('Thank you for sharing "%s". GMU is not taking it up: %s', $shared->title, $reason),
+            $shared, 'outcome', 'See your shared calls');
     }
 
     /** Staff who may say they are interested. */

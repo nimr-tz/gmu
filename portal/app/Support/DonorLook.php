@@ -116,18 +116,19 @@ final class DonorLook
             'concept', 'under_development' => match (true) {
                 $proposal->ready_for_review_at !== null => ['With GMU', 'warn'],
                 $proposal->returned_at !== null         => ['Revision requested', 'warn'],
+                $proposal->atLetterOfIntent()           => ['Letter of intent', 'neutral'],
                 $proposal->status === 'concept'         => ['Concept', 'neutral'],
                 default                                 => ['In development', 'neutral'],
             },
             'internal_review'   => ['Internal review', 'review'],
-            'approved'          => match (self::awaiting($proposal)) {
+            'approved'          => $proposal->gmu_checked_at ? [$proposal->atLetterOfIntent() ? 'Letter of intent sent' : 'Sent to the PI', 'ok'] : match (self::awaiting($proposal)) {
                 'drcp'  => ['With the DRCP', 'warn'],
                 'dg'    => ['With the DG', 'warn'],
                 default => $proposal->sent_to_pi_at ? ['Sent to the PI', 'ok'] : ['Approved by the DG', 'ok'],
             },
             'submitted'         => ['Submitted to donor', 'ok'],
             'awarded'           => ['Awarded', 'award'],
-            'declined'          => ['Not funded', 'danger'],
+            'declined'          => $proposal->loi_outcome === 'not_invited' ? ['Not invited', 'danger'] : ['Not funded', 'danger'],
             'withdrawn'         => ['Withdrawn', 'neutral'],
             default             => [ucfirst(str_replace('_', ' ', (string) $proposal->status)), 'neutral'],
         };
@@ -137,7 +138,8 @@ final class DonorLook
     public static function whereItIs(Proposal $proposal): string
     {
         return match (true) {
-            $proposal->isWithTeam()                              => $proposal->returned_at ? 'Revising' : 'Writing',
+            $proposal->isWithTeam()                              => ($proposal->returned_at ? 'Revising' : 'Writing') . ($proposal->atLetterOfIntent() ? ' the letter of intent' : ''),
+            $proposal->status === 'approved' && $proposal->gmu_checked_at => $proposal->atLetterOfIntent() ? 'Letter of intent with the donor' : 'Sent to the PI',
             $proposal->isWithGmu()                               => 'With GMU',
             $proposal->status === 'internal_review'              => 'In internal review',
             $proposal->status === 'approved' && ! $proposal->hasApprovalAt('drcp') => 'With the DRCP',
@@ -348,6 +350,6 @@ final class DonorLook
     /** Where a call came from, in plain words. */
     public static function origin(?string $type): string
     {
-        return $type === 'researcher_initiated' ? 'Brought by a researcher' : 'Posted by GMU';
+        return $type === 'researcher_initiated' ? 'Shared by staff' : 'Posted by GMU';
     }
 }

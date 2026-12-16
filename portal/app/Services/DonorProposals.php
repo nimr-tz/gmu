@@ -68,17 +68,7 @@ class DonorProposals
             foreach ($interests as $interest) {
                 $interest->update(['status' => 'selected', 'gmu_notes' => $note, 'pick_reason' => $reason, 'decided_at' => now(), 'decided_by' => $by->id]);
 
-                $proposal = Proposal::create([
-                    'funding_call_id'        => $call->id,
-                    'lead_pi_id'             => $interest->user_id,
-                    'assigned_officer_id'    => $by->id,
-                    'title'                  => $call->title,
-                    'initiation_type'        => 'gmu_initiated',
-                    'status'                 => 'concept',
-                    'target_submission_date' => $call->deadline,
-                    'currency'               => $call->currency ?: \App\Support\Money::base(),
-                ]);
-                $this->openTracks($proposal);
+                $proposal = $this->openProposal($call, $interest->user_id, $by);
 
                 $proposals[] = [$interest, $proposal];
             }
@@ -260,6 +250,9 @@ class DonorProposals
      */
     public function sendToReviewers(Proposal $proposal, User $by, array $named = []): void
     {
+        if ($proposal->checkedByGmuOnly()) {
+            throw new RuntimeException('A letter of intent, or NIMR\'s part in a partner bid, needs the coordinator\'s check only.');
+        }
         if (! $proposal->isWithGmu() || $proposal->unforwardedEntries()->exists()) {
             throw new RuntimeException('This proposal is not waiting on GMU to send it to review.');
         }
@@ -479,6 +472,9 @@ class DonorProposals
     /** Both reviews support it: the coordinator sends it to the DRCP. */
     public function sendToDrcp(Proposal $proposal, User $by): void
     {
+        if ($proposal->checkedByGmuOnly()) {
+            throw new RuntimeException('A letter of intent, or NIMR\'s part in a partner bid, needs the coordinator\'s check only.');
+        }
         if (! $proposal->isReviewComplete() || ! ($proposal->status === 'internal_review' || $proposal->isWithGmu())) {
             throw new RuntimeException('Only a proposal that both reviews support, and that is with GMU, can go to the DRCP.');
         }
@@ -602,6 +598,157 @@ class DonorProposals
             $proposal, 'gmu');
     }
 
+    // ── The other routes (the owner, 16 Dec 2026) ───────────────────────────
+
+    /**
+     * The donor or a partner named the PI to GMU: GMU records them and their proposal opens at
+     * the team step. The call is never announced and nobody expresses interest; the name of who
+     * named them is kept as the pick's reason, which GMU, the DRCP and the DG read.
+     */
+    public function setNamedPi(FundingCall $call, User $pi, string $namedBy, ?string $note, User $by): Proposal
+    {
+        if (! $call->isNamed()) {
+            throw new RuntimeException('This call is open to staff: the coordinator picks its PIs from those who would lead.');
+        }
+        if ($call->placesLeft() < 1) {
+            throw new RuntimeException(sprintf('This call allows %d %s, and %s already set.',
+                $call->proposals_allowed, $call->proposals_allowed === 1 ? 'proposal' : 'proposals', $call->proposals_allowed === 1 ? 'its PI is' : 'all its PIs are'));
+        }
+        if (! $pi->is_active || ! $pi->hasAnyRole(User::RESEARCH_ROLES)) {
+            throw new RuntimeException($pi->name . ' is not a member of research staff in the portal, so can\'t lead a proposal.');
+        }
+        if ($this->leadsOnCall($call, $pi->id)) {
+            throw new RuntimeException($pi->name . ' already leads a proposal for this call, as PI or Co-PI.');
+        }
+
+        $proposal = DB::transaction(function () use ($call, $pi, $namedBy, $note, $by) {
+            $interest = CallInterest::updateOrCreate(['funding_call_id' => $call->id, 'user_id' => $pi->id], [
+                'capacity' => 'lead', 'contributions' => null,
+                'motivation' => 'Named by ' . $namedBy . '.', 'relevant_experience' => '',
+                'status' => 'selected', 'gmu_notes' => $note, 'pick_reason' => 'Named by ' . $namedBy . '.',
+                'decided_at' => now(), 'decided_by' => $by->id,
+            ]);
+
+            $proposal = $this->openProposal($call, $pi->id, $by);
+            $interest->setRelation('fundingCall', $call)->setRelation('user', $pi);
+            $this->notifier->tell($pi, 'selection_result', 'GMU has recorded you as PI',
+                sprintf('%s named you to lead NIMR\'s proposal to %s for "%s", and GMU has recorded it. Your proposal is open in the portal: choose your team, upload the first version, then send it to GMU.%s',
+                    ucfirst($namedBy), $call->donor?->name ?? 'the donor', $call->title, $note ? ' A note from GMU: ' . $note : ''),
+                $proposal, 'action', 'Open your proposal');
+
+            return $proposal;
+        });
+
+        return $proposal;
+    }
+
+    /** A new proposal on the call for its PI; a two-stage call starts at the letter of intent. */
+    private function openProposal(FundingCall $call, int $piId, User $by): Proposal
+    {
+        $proposal = Proposal::create([
+            'funding_call_id'        => $call->id,
+            'lead_pi_id'             => $piId,
+            'assigned_officer_id'    => $by->id,
+            'title'                  => $call->title,
+            'initiation_type'        => 'gmu_initiated',
+            'status'                 => 'concept',
+            'stage'                  => $call->hasLetterOfIntent() ? 'loi' : null,
+            'target_submission_date' => $call->loi_deadline ?? $call->deadline,
+            'currency'               => $call->currency ?: \App\Support\Money::base(),
+        ]);
+        $this->openTracks($proposal);
+
+        return $proposal;
+    }
+
+    /**
+     * The coordinator's check is all a letter of intent, or NIMR's share in another
+     * institution's bid, needs: she clears it and it goes straight to the PI, who sends it
+     * on outside the portal. The versions become final; the pack holds them.
+     */
+    public function clearByGmu(Proposal $proposal, User $by, ?string $note = null): void
+    {
+        if (! $proposal->checkedByGmuOnly()) {
+            throw new RuntimeException('This proposal goes through two reviews, the DRCP and the Director General.');
+        }
+        if (! $proposal->isWithGmu()) {
+            throw new RuntimeException('Only a proposal the PI has sent to GMU can be cleared.');
+        }
+        if ($proposal->unforwardedEntries()->exists()) {
+            throw new RuntimeException('Forward the comments waiting for the PI first.');
+        }
+
+        $call = $proposal->fundingCall;
+        $loi = $proposal->atLetterOfIntent();
+
+        DB::transaction(function () use ($proposal, $by, $loi) {
+            // What she cleared stays for the record, like a version that went to review.
+            $proposal->documents()->whereNull('review_round')->update(['review_round' => 0]);
+            $proposal->update([
+                'status' => 'approved', 'ready_for_review_at' => null,
+                'gmu_checked_at' => now(), 'gmu_checked_by' => $by->id,
+                'sent_to_pi_at' => now(), 'sent_to_pi_by' => $by->id,
+                'loi_sent_at' => $loi ? now() : $proposal->loi_sent_at,
+            ]);
+        });
+
+        $what = $loi ? 'letter of intent' : 'NIMR\'s part';
+        $due = $loi ? $call?->loi_deadline : $call?->deadline;
+        $to = $call?->sendsTo() ?? 'the donor';
+
+        $this->notifier->tell($proposal->leadPi, 'proposal_sent_to_pi', $loi ? 'Your letter of intent is ready to send' : 'NIMR\'s part is ready to send',
+            trim(sprintf('%s has checked the %s for "%s" and it is ready. Download the pack (the final version of each document) from the proposal page and send it to %s%s.%s%s Good luck.',
+                $by->name, $what, $proposal->title, $to, $due ? ' by ' . $due->format('j M Y') : '',
+                $loi ? ' If the donor invites a full proposal, tell GMU: the same team writes it in the portal.' : '',
+                $note ? ' A note from GMU: ' . $note : '')),
+            $proposal, 'outcome', 'Download the pack');
+
+        $team = $proposal->teamMembers()->whereNotNull('user_id')->with('user')->get()->pluck('user')->filter();
+        $this->notifier->send($team, 'proposal_sent_to_pi', 'Ready to send: ' . $proposal->reference(),
+            sprintf('GMU has cleared the %s for "%s". %s sends it to %s.', $what, $proposal->title, $proposal->leadPi?->name ?? 'The PI', $to),
+            $proposal);
+        $this->notifier->tell($this->notifier->coordinators()->reject(fn ($c) => $c->id === $by->id), 'proposal_sent_to_pi', 'Cleared and sent to the PI: ' . $proposal->reference(),
+            sprintf('%s cleared the %s for "%s" and sent it to %s, who sends it to %s.', $by->name, $what, $proposal->title, $proposal->leadPi?->name ?? 'the PI', $to),
+            $proposal, 'gmu');
+    }
+
+    /**
+     * The donor's answer to a letter of intent. Invited: the same PI and team write the full
+     * proposal, which goes through two reviews, the DRCP and the DG. Not invited: it ends here.
+     */
+    public function recordLetterOfIntentAnswer(Proposal $proposal, bool $invited, User $by): void
+    {
+        if (! $proposal->atLetterOfIntent() || $proposal->loi_sent_at === null || $proposal->loi_outcome !== null) {
+            throw new RuntimeException('Only a letter of intent that went to the PI, with no answer yet, can take the donor\'s answer.');
+        }
+
+        $call = $proposal->fundingCall;
+        $donor = $call?->donor?->name ?? 'The donor';
+
+        if ($invited) {
+            $proposal->update([
+                'stage' => null, 'status' => 'under_development', 'loi_outcome' => 'invited', 'loi_outcome_at' => now(),
+                'gmu_checked_at' => null, 'gmu_checked_by' => null, 'sent_to_pi_at' => null, 'sent_to_pi_by' => null,
+                'returned_at' => null, 'target_submission_date' => $call?->deadline,
+            ]);
+            $title = 'Invited: write the full proposal';
+            $message = sprintf('%s has invited a full proposal for "%s"%s. The same team writes it in the portal: upload the versions, then send it to GMU. It goes through two reviews, the DRCP and the Director General before you send it to the donor.',
+                $donor, $proposal->title, $call?->deadline ? ', due ' . $call->deadline->format('j M Y') : '');
+        } else {
+            $proposal->update(['status' => 'declined', 'loi_outcome' => 'not_invited', 'loi_outcome_at' => now(), 'outcome_date' => now(),
+                'outcome_notes' => $donor . ' did not invite a full proposal.']);
+            $title = 'Not invited to a full proposal';
+            $message = sprintf('%s did not invite a full proposal for "%s". Thank you for the work on the letter of intent; it stays in the portal.', $donor, $proposal->title);
+        }
+
+        $this->notifier->tell($proposal->leadPi, $invited ? 'loi_invited' : 'loi_not_invited', $title, $message, $proposal, $invited ? 'action' : 'outcome', 'Open the proposal');
+        $team = $proposal->teamMembers()->whereNotNull('user_id')->with('user')->get()->pluck('user')->filter();
+        $this->notifier->tell($team, $invited ? 'loi_invited' : 'loi_not_invited', $title . ': ' . $proposal->reference(), $message, $proposal, 'update', 'Open the proposal');
+        $this->notifier->tell($this->notifier->coordinators()->reject(fn ($c) => $c->id === $by->id), $invited ? 'loi_invited' : 'loi_not_invited',
+            ($invited ? 'Invited to a full proposal: ' : 'Not invited: ') . $proposal->reference(),
+            sprintf('%s recorded %s\'s answer to the letter of intent for "%s": %s.', $by->name, $donor, $proposal->title, $invited ? 'a full proposal is invited' : 'not invited'),
+            $proposal, 'gmu');
+    }
     /** Where the call's other proposals are, for the DRCP and the DG: "2 more in this call: …". */
     public function othersInCall(Proposal $proposal): string
     {

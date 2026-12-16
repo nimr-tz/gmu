@@ -29,6 +29,7 @@ class Proposal extends Model
         'review_round', 'ready_for_review_at', 'returned_at', 'sent_to_drcp_at',
         'team_note', 'team_note_by', 'team_note_at', 'forward_draft', 'forward_draft_by',
         'draft_late_told_at', 'sent_to_pi_at', 'sent_to_pi_by',
+        'stage', 'gmu_checked_at', 'gmu_checked_by', 'loi_sent_at', 'loi_outcome', 'loi_outcome_at',
     ];
 
     /** Requested amount => reporting-currency equivalent (finding M3). */
@@ -47,6 +48,9 @@ class Proposal extends Model
         'team_note_at' => 'datetime',
         'draft_late_told_at' => 'datetime',
         'sent_to_pi_at' => 'datetime',
+        'gmu_checked_at' => 'datetime',
+        'loi_sent_at' => 'datetime',
+        'loi_outcome_at' => 'datetime',
     ];
 
     public function fundingCall() { return $this->belongsTo(FundingCall::class); }
@@ -68,7 +72,22 @@ class Proposal extends Model
      */
     public function isFrozen(): bool
     {
-        return $this->status === 'approved' && $this->hasApprovalAt('dg');
+        return $this->status === 'approved' && ($this->hasApprovalAt('dg') || $this->gmu_checked_at !== null);
+    }
+
+    /** At the letter of intent, the first of the donor's two stages. */
+    public function atLetterOfIntent(): bool
+    {
+        return $this->stage === 'loi';
+    }
+
+    /**
+     * The coordinator's check is all it needs: a letter of intent, or NIMR's share in
+     * another institution's bid. No reviews, DRCP or DG (the owner, 16 Dec 2026).
+     */
+    public function checkedByGmuOnly(): bool
+    {
+        return $this->atLetterOfIntent() || (bool) $this->fundingCall?->isPartner();
     }
 
     /** The latest version of each document, an outside member's papers each counted apart. */
@@ -148,7 +167,10 @@ class Proposal extends Model
         $have = ($this->relationLoaded('documents') ? $this->documents : $this->documents()->get())
             ->whereNull('proposal_team_member_id')->pluck('document_type')->unique();
 
-        return collect($this->fundingCall?->requiredDocuments() ?? [])
+        // At the letter of intent, the letter is all the donor asks for.
+        $required = $this->atLetterOfIntent() ? ['letter_of_intent' => 'Letter of intent'] : ($this->fundingCall?->requiredDocuments() ?? []);
+
+        return collect($required)
             ->map(fn (string $label, string $type) => [$label, $have->contains($type)])->all();
     }
 
@@ -171,6 +193,10 @@ class Proposal extends Model
     /** The first draft is past the call's date for it and the team still has it. */
     public function draftIsLate(): bool
     {
+        // On a two-stage call the date is for the letter of intent, not the full proposal after it.
+        if ($this->fundingCall?->hasLetterOfIntent() && ! $this->atLetterOfIntent()) {
+            return false;
+        }
         $due = $this->fundingCall?->draft_due;
 
         return $due !== null && $this->isWithTeam() && (int) $this->review_round === 0
@@ -201,7 +227,7 @@ class Proposal extends Model
     /** Which sign-off the proposal is waiting on, if any. */
     public function awaitingApprovalAt(): ?string
     {
-        if (! $this->isReviewComplete()) {
+        if ($this->gmu_checked_at !== null || ! $this->isReviewComplete()) {
             return null;
         }
 

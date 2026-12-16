@@ -26,12 +26,44 @@
 @section('content')
 <x-page-header title="Funding calls"
     :description="'Outside funding opportunities recorded by GMU' . ($counts['open'] ? ' · ' . $counts['open'] . ' open now' : '')">
-    @can('create', App\Models\FundingCall::class)
-        <x-slot:actions>
+    <x-slot:actions>
+        <x-button :href="route('shared-calls.create')" icon="link">Share a call you found</x-button>
+        @can('create', App\Models\FundingCall::class)
             <x-button variant="primary" :href="route('calls.create')" icon="plus">Post a funding call</x-button>
-        </x-slot:actions>
-    @endcan
+        @endcan
+    </x-slot:actions>
 </x-page-header>
+
+{{-- Calls staff shared, waiting on GMU to post them or say why not (the owner, 16 Dec 2026). --}}
+@if($shared->isNotEmpty())
+    <x-card id="shared" title="Shared by staff" :description="$shared->count() . ' ' . Str::plural('call', $shared->count()) . ' to post or turn down. The person who shared it is told either way.'" flush class="mb-4">
+        <ul>
+            @foreach($shared as $sc)
+                <li class="flex flex-wrap items-start gap-4 border-b border-gray-100 px-4 py-3.5 last:border-b-0" x-data="{ no: false }">
+                    <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1">
+                        <a href="{{ $sc->link }}" target="_blank" rel="noopener" class="text-[14.5px] font-semibold leading-snug hover:underline">{{ $sc->title }} <x-icon name="external-link" class="inline size-3.5 text-muted-foreground" /></a>
+                        <p class="text-[13px] text-muted-foreground">{{ $sc->donor_name }} · donor’s deadline {{ DonorLook::date($sc->deadline) }} · shared by {{ $sc->sharedBy?->name }} on {{ DonorLook::date($sc->created_at) }}</p>
+                        <p class="text-[13.5px] text-gray-700">{{ $sc->why }}</p>
+                        @if($sc->document)<a href="{{ route('shared-calls.document', $sc) }}" class="inline-flex items-center gap-1 text-[13px] text-primary hover:underline"><x-icon name="file-text" class="size-3.5" />Call document</a>@endif
+                        <form method="POST" action="{{ route('shared-calls.decline', $sc) }}" class="mt-2 flex max-w-xl flex-col gap-2" x-cloak x-show="no">
+                            @csrf
+                            <x-field label="Why GMU is not taking it up" name="reason" help="{{ $sc->sharedBy?->name }} reads this.">
+                                <textarea name="reason" rows="2" class="textarea" required maxlength="1000"></textarea>
+                            </x-field>
+                            <div class="flex gap-2"><x-button type="submit" variant="stop" size="sm">Tell them</x-button><x-button size="sm" variant="ghost" x-on:click="no = false">Cancel</x-button></div>
+                        </form>
+                    </div>
+                    @can('create', App\Models\FundingCall::class)
+                        <div class="flex shrink-0 gap-2" x-show="! no">
+                            <x-button size="sm" x-on:click="no = true">Not taking this up</x-button>
+                            <x-button size="sm" variant="primary" :href="route('calls.create', ['shared' => $sc->id])" icon="plus">Post this call</x-button>
+                        </div>
+                    @endcan
+                </li>
+            @endforeach
+        </ul>
+    </x-card>
+@endif
 
 <section class="overflow-hidden rounded-xl border border-border bg-card">
     <form method="GET" action="{{ route('calls.index') }}" class="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2.5">

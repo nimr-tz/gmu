@@ -56,6 +56,7 @@ class DemoDataSeeder extends Seeder
         $this->closedOutAward($proposals, $people);
         $this->library($people);
         $this->walkthrough($calls, $proposals, $people);
+        $this->otherRoutes($calls, $people);
 
         $this->command?->newLine();
         $this->command?->info('Demo portfolio created.');
@@ -73,6 +74,10 @@ class DemoDataSeeder extends Seeder
         $this->command?->line('    "Peer-led retention in adolescent HIV care": round 2, waiting on the budget review.');
         $this->command?->line('    "Viral load monitoring by SMS": with the DRCP to approve (drcp@).');
         $this->command?->line('    "Rabies elimination": approved by the DG; planning uploads the letter and sends it to the PI.');
+        $this->command?->line('    Shared by staff: "Country grants for AMR surveillance" waits on GMU to post it or say why not.');
+        $this->command?->line('    "Wellcome Africa career development fellowship": PI named to GMU; the coordinator sets them.');
+        $this->command?->line('    "NIMR’s laboratory work package": NIMR as partner, with GMU for the coordinator’s check.');
+        $this->command?->line('    "Delivering TB vaccines": letter of intent cleared, waiting on the donor’s answer.');
         $this->command?->newLine();
     }
 
@@ -196,6 +201,9 @@ class DemoDataSeeder extends Seeder
             'systems'  => ['Health systems strengthening in rural districts', 'gfund', 'Health systems', -20, 'closed', 2000000, 'USD'],
             'mnh'      => ['Maternal and newborn health in rural districts', 'gates', 'Maternal and newborn health', 45, 'open', 1500000, 'USD'],
             'climate'  => ['Climate change and vector-borne disease', 'wellcome', 'Malaria', 90, 'open', 800000, 'GBP'],
+            'fellow'   => ['Wellcome Africa career development fellowship', 'wellcome', 'Malaria', 60, 'open', 400000, 'GBP'],
+            'amr'      => ['Antimicrobial resistance in East African hospitals', 'nih', 'AMR', 40, 'open', 950000, 'USD'],
+            'loi'      => ['TB vaccine implementation research', 'edctp', 'Tuberculosis', 100, 'open', 1800000, 'EUR'],
         ];
 
         $calls = [];
@@ -804,6 +812,66 @@ class DemoDataSeeder extends Seeder
         }
     }
 
+    /**
+     * The other routes (the owner, 16 Dec 2026): a call a staff member shared, waiting on GMU;
+     * a fellowship whose PI the donor named, for the coordinator to set; NIMR's part in a
+     * partner bid, with GMU for the coordinator's check; and a letter of intent she cleared,
+     * waiting on the donor's answer.
+     */
+    private function otherRoutes(array $calls, array $people): void
+    {
+        foreach (['fellow', 'amr', 'loi'] as $key) {
+            Proposal::withTrashed()->where('funding_call_id', $calls[$key]->id)->get()->each(function (Proposal $p) {
+                $p->documents->each(fn ($d) => Storage::disk('local')->delete($d->file_path));
+                $p->forceDelete();
+            });
+            CallInterest::where('funding_call_id', $calls[$key]->id)->delete();
+        }
+
+        \App\Models\SharedCall::query()->delete();
+        \App\Models\SharedCall::create(['shared_by' => $people['pi_tb']->id, 'link' => 'https://www.flemingfund.org/grants/country-grants-round-3',
+            'donor_name' => 'Fleming Fund', 'title' => 'Country grants for AMR surveillance, round 3', 'deadline' => now()->addDays(38),
+            'why' => 'It funds national AMR surveillance labs, and our Kibong’oto lab already does the culture work. It closes in five weeks.']);
+
+        // Named to GMU: never announced, no interest; the coordinator sets the PI.
+        $fellow = $calls['fellow'];
+        $fellow->update(['pi_route' => 'named', 'interest_deadline' => null, 'announced_at' => null, 'proposals_allowed' => 1,
+            'description' => 'Wellcome invited NIMR to put forward the early-career scientist named in its letter for a five-year fellowship.']);
+
+        // NIMR as a partner: Ifakara leads; the coordinator's check only.
+        $amr = $calls['amr'];
+        $amr->update(['nimr_role' => 'partner', 'lead_institution' => 'Ifakara Health Institute', 'review_due' => null, 'drcp_due' => null, 'dg_due' => null]
+            + (\App\Support\CallDates::suggestFor(now()->subDays(20), $amr->deadline, partner: true) ?? []));
+        CallInterest::create(['funding_call_id' => $amr->id, 'user_id' => $people['pi_tb']->id, 'capacity' => 'lead', 'status' => 'selected',
+            'motivation' => 'Our Kibong’oto lab runs the resistance testing Ifakara needs for the TB arm.', 'relevant_experience' => 'Lead PI on the EDCTP drug-resistant TB award.',
+            'decided_at' => now()->subDays(15), 'decided_by' => $people['coordinator']->id]);
+        $part = Proposal::create(['funding_call_id' => $amr->id, 'lead_pi_id' => $people['pi_tb']->id, 'assigned_officer_id' => $people['coordinator']->id,
+            'title' => 'NIMR’s laboratory work package: AMR in East African hospitals', 'abstract' => 'NIMR runs the TB and gram-negative resistance testing for Ifakara’s bid.',
+            'initiation_type' => 'gmu_initiated', 'status' => 'under_development', 'ready_for_review_at' => now()->subHours(5),
+            'requested_budget' => 210000, 'currency' => 'USD', 'target_submission_date' => $amr->deadline]);
+        $part->teamMembers()->create(['user_id' => $people['junior_b']->id, 'role' => 'co_investigator']);
+        $this->demoDocument($part, $people['pi_tb'], 'full_proposal', 'NIMR work package', 1, null, 3);
+        $this->demoDocument($part, $people['pi_tb'], 'budget', 'NIMR budget share', 1, null, 3);
+
+        // Two stages: the coordinator cleared the letter of intent; the donor hasn't answered.
+        $loi = $calls['loi'];
+        $loi->update(['loi_deadline' => now()->addDays(9), 'proposals_allowed' => 1]
+            + (\App\Support\CallDates::suggestFor(now()->subDays(25), $loi->deadline, loi: now()->addDays(9)) ?? []));
+        CallInterest::create(['funding_call_id' => $loi->id, 'user_id' => $people['pi_malaria']->id, 'capacity' => 'lead', 'status' => 'selected',
+            'motivation' => 'The vaccine roll-out uses the same district teams as our malaria cohort.', 'relevant_experience' => 'Fifteen years of field studies.',
+            'decided_at' => now()->subDays(20), 'decided_by' => $people['coordinator']->id]);
+        $letter = Proposal::create(['funding_call_id' => $loi->id, 'lead_pi_id' => $people['pi_malaria']->id, 'assigned_officer_id' => $people['coordinator']->id,
+            'title' => 'Delivering TB vaccines through district health teams', 'abstract' => 'How districts can deliver a new TB vaccine to adolescents and adults.',
+            'initiation_type' => 'gmu_initiated', 'status' => 'approved', 'stage' => 'loi', 'review_round' => 0,
+            'gmu_checked_at' => now()->subDays(2), 'gmu_checked_by' => $people['coordinator']->id,
+            'sent_to_pi_at' => now()->subDays(2), 'sent_to_pi_by' => $people['coordinator']->id, 'loi_sent_at' => now()->subDays(2),
+            'requested_budget' => 1500000, 'currency' => 'EUR', 'target_submission_date' => $loi->loi_deadline]);
+        $letter->teamMembers()->create(['user_id' => $people['scientist']->id, 'role' => 'co_pi']);
+        $this->demoDocument($letter, $people['pi_malaria'], 'letter_of_intent', 'Letter of intent', 1, 0, 4);
+        app(\App\Services\DonorProposals::class)->openTracks($part);
+        app(\App\Services\DonorProposals::class)->openTracks($letter);
+    }
+
     /** Both reviews support it: Dr Fatuma Mchome on the science, the finance officer on the budget. */
     private function supported(Proposal $proposal, array $people, int $daysAgo): void
     {
@@ -831,6 +899,7 @@ class DemoDataSeeder extends Seeder
             'review_round' => 0, 'ready_for_review_at' => null, 'returned_at' => null, 'sent_to_drcp_at' => null,
             'team_note' => null, 'team_note_by' => null, 'team_note_at' => null, 'forward_draft' => null, 'forward_draft_by' => null,
             'submitted_at' => null, 'outcome_date' => null, 'outcome_notes' => null, 'sent_to_pi_at' => null, 'sent_to_pi_by' => null,
+            'stage' => null, 'gmu_checked_at' => null, 'gmu_checked_by' => null, 'loi_sent_at' => null, 'loi_outcome' => null, 'loi_outcome_at' => null,
         ]);
 
         return $proposal->fresh();

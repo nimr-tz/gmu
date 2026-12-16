@@ -6,6 +6,7 @@ use App\Http\Controllers\CallsController;
 use App\Http\Controllers\DonorsController;
 use App\Http\Controllers\ProposalApprovalsController;
 use App\Http\Controllers\ProposalHandOverController;
+use App\Http\Controllers\SharedCallsController;
 use App\Http\Controllers\ProposalFlowController;
 use App\Http\Controllers\ProposalDocumentsController;
 use App\Http\Controllers\ProposalTeamController;
@@ -127,10 +128,16 @@ Route::middleware(['auth'])->group(function () {
             ->middleware('role:coordinator,planning_officer,finance_officer');
 
         Route::get('calls/suggested-dates', [CallsController::class, 'suggestDates'])->name('calls.suggest-dates');
+        // Staff share a call they found (the owner, 16 Dec 2026); before the resource so "share" is not read as a call.
+        Route::get('calls/share',                       [SharedCallsController::class, 'create'])->name('shared-calls.create');
+        Route::post('calls/share',                      [SharedCallsController::class, 'store'])->name('shared-calls.store');
+        Route::post('shared-calls/{sharedCall}/decline', [SharedCallsController::class, 'decline'])->name('shared-calls.decline');
+        Route::get('shared-calls/{sharedCall}/document', [SharedCallsController::class, 'document'])->name('shared-calls.document');
         Route::resource('calls', CallsController::class);
         Route::get('calls/{call}/document',       [CallsController::class, 'downloadDocument'])->name('calls.document');
         Route::post('calls/{call}/interest',     [CallsController::class, 'expressInterest'])->name('calls.interest');
         Route::post('calls/{call}/select-team',  [CallsController::class, 'selectTeam'])->name('calls.select-team');
+        Route::post('calls/{call}/named-pi',     [CallsController::class, 'namedPi'])->name('calls.named-pi');
         // The reviewers' own pages (the owner, 16 Dec 2026), before the resource so the list isn't read as a proposal.
         Route::get('proposal-reviews',                       [ProposalReviewsController::class, 'index'])->name('proposal-reviews.index');
         Route::get('proposal-reviews/{proposal}',            [ProposalReviewsController::class, 'show'])->name('proposal-reviews.show');
@@ -146,6 +153,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('proposals/{proposal}/ready',            [ProposalFlowController::class, 'ready'])->name('proposals.ready');
         Route::post('proposals/{proposal}/send-to-reviewers', [ProposalFlowController::class, 'sendToReviewers'])->name('proposals.send-to-reviewers');
         Route::post('proposals/{proposal}/forward',          [ProposalFlowController::class, 'forward'])->name('proposals.forward');
+        Route::post('proposals/{proposal}/clear',            [ProposalFlowController::class, 'clear'])->name('proposals.clear');
+        Route::post('proposals/{proposal}/loi-answer',       [ProposalFlowController::class, 'letterOfIntentAnswer'])->name('proposals.loi-answer');
         Route::post('proposals/{proposal}/forward-draft',    [ProposalFlowController::class, 'draftNote'])->name('proposals.forward-draft');
         Route::post('proposals/{proposal}/send-to-drcp',     [ProposalFlowController::class, 'sendToDrcp'])->name('proposals.send-to-drcp');
         Route::post('proposals/{proposal}/team-note',        [ProposalFlowController::class, 'teamNote'])->name('proposals.team-note');

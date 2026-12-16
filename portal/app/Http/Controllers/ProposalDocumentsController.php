@@ -20,6 +20,7 @@ class ProposalDocumentsController extends Controller
 {
     public const TYPES = [
         'concept_note'       => 'Concept note',
+        'letter_of_intent'   => 'Letter of intent',
         'full_proposal'      => 'Full proposal',
         'budget'             => 'Budget',
         'budget_narrative'   => 'Budget narrative',

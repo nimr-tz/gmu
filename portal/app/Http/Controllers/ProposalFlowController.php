@@ -83,6 +83,26 @@ class ProposalFlowController extends Controller
             filled($data['team_note'] ?? null) ? 'Note sent to the lead PI.' : 'Note removed.');
     }
 
+    /** The coordinator's check: a letter of intent, or NIMR's part in a partner bid, cleared and sent to the PI. */
+    public function clear(Request $request, Proposal $proposal)
+    {
+        $this->authorize('coordinate', $proposal);
+        $data = $request->validate(['note' => 'nullable|string|max:3000']);
+
+        return $this->run(fn () => $this->flow->clearByGmu($proposal, auth()->user(), $data['note'] ?? null),
+            'Cleared and sent to ' . ($proposal->leadPi?->name ?? 'the PI') . ', with the pack to download.');
+    }
+
+    /** The donor's answer to a letter of intent: invited to a full proposal, or not. */
+    public function letterOfIntentAnswer(Request $request, Proposal $proposal)
+    {
+        $this->authorize('prepare', $proposal);
+        $data = $request->validate(['answer' => 'required|in:invited,not_invited']);
+
+        return $this->run(fn () => $this->flow->recordLetterOfIntentAnswer($proposal, $data['answer'] === 'invited', auth()->user()),
+            $data['answer'] === 'invited' ? 'Recorded. The team is told to write the full proposal.' : 'Recorded. The team is told the donor did not invite a full proposal.');
+    }
+
     private function run(callable $step, string $done)
     {
         try {

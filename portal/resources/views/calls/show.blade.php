@@ -40,7 +40,12 @@
     </div>
 </header>
 
-@if($call->status === 'open' && ! $call->isLive())
+@if($call->isNamed() && $seesInterests)
+    <div role="status" class="mb-[18px] flex items-start gap-2.5 rounded-[10px] bg-gray-100 px-3.5 py-2.5 text-[13.5px] text-gray-700">
+        <x-icon name="info" class="mt-0.5 size-4" />
+        <span>The PI was named to GMU by the donor or a partner, so this call is not announced to staff. {{ $places > 0 ? 'Set the PI below; their proposal opens at the team step.' : 'Its PI is set and building the team.' }}</span>
+    </div>
+@elseif($call->status === 'open' && ! $call->isLive())
     <div role="status" class="mb-[18px] flex items-start gap-2.5 rounded-[10px] bg-gray-100 px-3.5 py-2.5 text-[13.5px] text-gray-700">
         <x-icon name="clock" class="mt-0.5 size-4" />
         <span>Held until {{ DonorLook::date($call->open_date) }}. Staff can't see this call yet; they see it, and are told by email, that morning.</span>
@@ -166,7 +171,41 @@
             </x-card>
         @endif
 
-        @if($seesInterests)
+        @if($seesInterests && $call->isNamed())
+            @php $named = $call->interests->where('status', 'selected'); @endphp
+            <x-card title="Set the PI" flush :description="'The person the donor or partner named. The call allows ' . ($call->proposals_allowed ?: 1) . ' ' . Str::plural('proposal', $call->proposals_allowed ?: 1) . '; each PI leads one, builds the team and is told by email.'">
+                @foreach($named as $interest)
+                    @php $led = $leads->get($interest->user_id); @endphp
+                    <div class="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3">
+                        <div class="flex min-w-0 flex-1 flex-col">
+                            <span class="font-medium">{{ $interest->user?->name ?? 'Former staff member' }}</span>
+                            <span class="text-[12.5px] text-muted-foreground">{{ $interest->pick_reason }} Recorded {{ DonorLook::date($interest->decided_at) }}.</span>
+                        </div>
+                        @if($led)<a href="{{ route('proposals.show', $led) }}" class="hover:underline"><x-badge tone="ok" dot>Leads {{ $led->reference() }}</x-badge></a>@endif
+                    </div>
+                @endforeach
+                @if($canSelect && $places > 0)
+                    <form method="POST" action="{{ route('calls.named-pi', $call) }}" class="grid gap-3 px-4 py-3.5 sm:grid-cols-2">
+                        @csrf
+                        <x-field label="Who was named" name="user_id" required>
+                            <select id="user_id" name="user_id" class="select" required>
+                                <option value="">Choose a member of staff</option>
+                                @foreach($staff as $person)<option value="{{ $person->id }}" @selected((string) old('user_id') === (string) $person->id)>{{ $person->name }}{{ $person->research_center ? ' · ' . $person->research_center : '' }}</option>@endforeach
+                            </select>
+                        </x-field>
+                        <x-field label="Named by" name="named_by" required help="The donor, or which partner. GMU, the DRCP and the DG read it.">
+                            <input id="named_by" name="named_by" class="input" value="{{ old('named_by', $call->isPartner() ? $call->lead_institution : $call->donor?->name) }}" required maxlength="255">
+                        </x-field>
+                        <x-field label="Note to them" name="note" class="sm:col-span-2" help="Goes in their email">
+                            <textarea id="note" name="note" rows="2" class="textarea" maxlength="2000">{{ old('note') }}</textarea>
+                        </x-field>
+                        <div class="flex justify-end sm:col-span-2"><button type="submit" class="{{ $action }}">Set the PI and tell them</button></div>
+                    </form>
+                @elseif($named->isEmpty())
+                    <x-empty icon="users" compact>The GMU coordinator records the PI the donor or partner named.</x-empty>
+                @endif
+            </x-card>
+        @elseif($seesInterests)
             @php
                 $n = $call->interests->count(); $allowed = (int) ($call->proposals_allowed ?: 1);
                 // Those who would lead first, then those who would join a team.
@@ -251,7 +290,11 @@
         <x-card title="Key facts">
             <dl class="grid grid-cols-2 gap-x-4 gap-y-3.5">
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Donor's deadline</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->deadline) }}</dd></div>
-                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Interest closes</dt><dd class="text-sm font-medium">{{ $call->interest_deadline ? DonorLook::date($call->interest_deadline) : 'Not set' }}</dd></div>
+                @if($call->hasLetterOfIntent())<div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Letter of intent by</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->loi_deadline) }}</dd></div>@endif
+                @unless($call->isNamed())<div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Interest closes</dt><dd class="text-sm font-medium">{{ $call->interest_deadline ? DonorLook::date($call->interest_deadline) : 'Not set' }}</dd></div>@endunless
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Who leads</dt><dd class="text-sm font-medium">{{ App\Models\FundingCall::PI_ROUTES[$call->pi_route] ?? 'Open to staff' }}</dd></div>
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">NIMR’s role</dt><dd class="text-sm font-medium">{{ $call->isPartner() ? 'Partner' . ($call->lead_institution ? ' to ' . $call->lead_institution : '') : 'Leads the bid' }}</dd></div>
+                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Checks</dt><dd class="text-sm font-medium">{{ $call->isPartner() ? 'The coordinator’s check' : ($call->hasLetterOfIntent() ? 'Letter: the coordinator’s check; full proposal: reviews, DRCP, DG' : 'Two reviews, the DRCP and the DG') }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Estimated budget</dt><dd class="font-mono text-sm">{{ $call->estimated_budget !== null ? DonorLook::money($call->estimated_budget, $call->currency) : 'Not given' }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Donor</dt><dd class="text-sm font-medium">
                     @if($call->donor && $user->can('view', $call->donor))<a href="{{ route('donors.show', $call->donor) }}" class="text-primary hover:underline">{{ $call->donor->name }}</a>@else{{ $call->donor?->name ?? '—' }}@endif
@@ -259,6 +302,8 @@
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Solicitation number</dt><dd class="font-mono text-[13px]">{{ $call->solicitation_number ?: '—' }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Opens</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->open_date) }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Origin</dt><dd class="text-sm font-medium">{{ DonorLook::origin($call->initiation_type) }}</dd></div>
+                @if($call->link)<div class="col-span-2 min-w-0"><dt class="text-[12.5px] text-muted-foreground">Donor’s page</dt><dd class="truncate text-sm"><a href="{{ $call->link }}" target="_blank" rel="noopener" class="text-primary hover:underline">{{ $call->link }}</a></dd></div>@endif
+                @if($seesInterests && $call->shared)<div class="col-span-2 min-w-0"><dt class="text-[12.5px] text-muted-foreground">Shared by {{ $call->shared->sharedBy?->name }} on {{ DonorLook::date($call->shared->created_at) }}</dt><dd class="text-[13.5px] text-gray-700">{{ $call->shared->why }}</dd></div>@endif
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Proposals NIMR may send</dt><dd class="font-mono text-sm">{{ $call->proposals_allowed ?: 1 }}</dd></div>
                 <div class="col-span-2 min-w-0"><dt class="text-[12.5px] text-muted-foreground">Documents the donor asks for</dt><dd class="text-sm font-medium">{{ collect($call->requiredDocuments())->implode(', ') ?: 'The proposal' }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Junior member</dt><dd class="text-sm font-medium">{{ $call->junior_max_years ? 'Required: under ' . $call->junior_max_years . ' years at NIMR' : 'Not required' }}</dd></div>
@@ -281,6 +326,7 @@
             </ol>
         </x-card>
 
+        @unless($call->isNamed())
         <x-card title="Interest so far">
             <div class="grid grid-cols-2 gap-3">
                 <div class="flex flex-col gap-1 rounded-xl border border-review-line bg-violet-50 px-4 py-3.5">
@@ -296,6 +342,7 @@
                 <a href="{{ route('proposals.index', ['funding_call_id' => $call->id]) }}" class="mt-3 inline-block text-[13px] text-primary hover:underline">See the {{ $call->proposals->count() }} {{ Str::plural('proposal', $call->proposals->count()) }}</a>
             @endif
         </x-card>
+        @endunless
     </div>
 </div>
 @endsection

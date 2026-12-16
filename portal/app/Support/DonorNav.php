@@ -38,7 +38,12 @@ final class DonorNav
 
         $donor = [];
         if (! $approver && ! $atAward) {
-            $donor[] = ['Funding calls', route('calls.index'), 'globe', 'calls.*', null];
+            // GMU: calls staff shared, waiting to be posted or turned down.
+            $shared = $gmu ? \App\Models\SharedCall::where('status', 'new')->count() : 0;
+            $donor[] = ['Funding calls', route('calls.index'), 'globe', 'calls.*', $shared ?: null];
+        }
+        if ($staff) {
+            $donor[] = ['Share a call', route('shared-calls.create'), 'link', 'shared-calls.*', null];
         }
         if ($approver) {
             $toClear = Proposal::where('status', 'approved')->with('approvals')
