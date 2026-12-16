@@ -27,6 +27,7 @@ class DonorCalls
         'call_document'     => 'call document',
         'proposals_allowed' => 'number of proposals NIMR may send',
         'junior_max_years'  => 'junior member rule',
+        'required_documents' => 'documents the donor asks for',
     ];
 
     public const REMINDER_DAYS = [3, 2, 1];

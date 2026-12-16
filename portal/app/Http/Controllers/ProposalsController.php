@@ -128,7 +128,7 @@ class ProposalsController extends Controller
 
         $proposal->load([
             'fundingCall.donor', 'leadPi', 'assignedOfficer', 'teamMembers.user', 'teamNoteBy', 'forwardDraftBy',
-            'reviews.reviewer', 'documents.uploadedBy', 'award', 'approvals.decidedBy',
+            'reviews.reviewer', 'documents.uploadedBy', 'documents.teamMember', 'award', 'approvals.decidedBy',
             'reviewEntries.author', 'forwards.sentBy', 'forwards.entries',
         ]);
 
@@ -168,7 +168,8 @@ class ProposalsController extends Controller
                 ->selectRaw('lead_pi_id, count(*) as total')->groupBy('lead_pi_id')->pluck('total', 'lead_pi_id');
             $years = $proposal->fundingCall?->junior_max_years;
 
-            $candidates = User::whereHas('role', fn ($q) => $q->whereIn('name', User::RESEARCH_ROLES))
+            // Any active staff, finance and office staff included (the owner, 16 Dec 2026).
+            $candidates = User::with('role')->whereHas('role', fn ($q) => $q->where('name', '!=', \App\Models\Role::ADMIN))
                 ->where('is_active', true)->whereNotIn('id', $taken)->orderBy('name')->get()
                 ->map(fn (User $u) => [
                     'user'     => $u,
@@ -176,7 +177,8 @@ class ProposalsController extends Controller
                     'load'     => (int) ($load[$u->id] ?? 0) + (int) ($leads[$u->id] ?? 0),
                     'junior'   => $years ? $u->withinServiceLimit($years) : null,
                 ])
-                ->sortBy(fn ($c) => [$c['interest'] ? 0 : 1, $c['user']->name])->values();
+                // Those who would join a team first, then those who wanted to lead, then everyone else.
+                ->sortBy(fn ($c) => [$c['interest'] ? ($c['interest']->wouldLead() ? 1 : 0) : 2, $c['user']->name])->values();
         }
 
         return view('proposals.show', compact(

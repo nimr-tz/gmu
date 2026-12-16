@@ -22,6 +22,7 @@ class Proposal extends Model
         'exchange_rate', 'base_requested_budget',
         'review_round', 'ready_for_review_at', 'returned_at', 'sent_to_drcp_at',
         'team_note', 'team_note_by', 'team_note_at', 'forward_draft', 'forward_draft_by',
+        'draft_late_told_at',
     ];
 
     /** Requested amount => reporting-currency equivalent (finding M3). */
@@ -38,6 +39,7 @@ class Proposal extends Model
         'returned_at' => 'datetime',
         'sent_to_drcp_at' => 'datetime',
         'team_note_at' => 'datetime',
+        'draft_late_told_at' => 'datetime',
     ];
 
     public function fundingCall() { return $this->belongsTo(FundingCall::class); }
@@ -105,6 +107,46 @@ class Proposal extends Model
         $juniors = $years ? $members->filter(fn ($m) => $m->user?->withinServiceLimit($years) === true)->values() : collect();
 
         return ['required' => (bool) $years, 'years' => $years, 'juniors' => $juniors, 'met' => ! $years || $juniors->isNotEmpty()];
+    }
+
+    /**
+     * The documents the call's donor asks for, each with whether the team has uploaded one
+     * (the owner, 16 Dec 2026). Papers of outside members don't count towards the list.
+     *
+     * @return array<string, array{0: string, 1: bool}>  type => [plain name, uploaded]
+     */
+    public function checklist(): array
+    {
+        $have = ($this->relationLoaded('documents') ? $this->documents : $this->documents()->get())
+            ->whereNull('proposal_team_member_id')->pluck('document_type')->unique();
+
+        return collect($this->fundingCall?->requiredDocuments() ?? [])
+            ->map(fn (string $label, string $type) => [$label, $have->contains($type)])->all();
+    }
+
+    /**
+     * What is still missing before the PI can send it to GMU, in plain words (empty when
+     * nothing is). A call with no list needs at least one document.
+     *
+     * @return array<int, string>
+     */
+    public function missingForGmu(): array
+    {
+        $checklist = $this->checklist();
+        if ($checklist === []) {
+            return $this->documents()->exists() ? [] : ['the proposal'];
+        }
+
+        return collect($checklist)->reject(fn ($row) => $row[1])->map(fn ($row) => $row[0])->values()->all();
+    }
+
+    /** The first draft is past the call's date for it and the team still has it. */
+    public function draftIsLate(): bool
+    {
+        $due = $this->fundingCall?->draft_due;
+
+        return $due !== null && $this->isWithTeam() && (int) $this->review_round === 0
+            && now()->gt($due->copy()->endOfDay());
     }
 
     /** The proposal's portal reference, "PR-2026-031": the year it was registered and its number. */

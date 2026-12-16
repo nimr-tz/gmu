@@ -108,6 +108,18 @@
             </div>
         </x-field>
     </div>
+    {{-- The documents the donor asks for: each proposal needs them before it goes to GMU (the owner, 16 Dec 2026). --}}
+    @php $required = old('required_documents', $call ? ($call->required_documents ?? []) : App\Models\FundingCall::DEFAULT_REQUIRED_DOCUMENTS); @endphp
+    <fieldset class="mt-4 border-t border-border pt-4">
+        <legend class="label">Documents the donor asks for</legend>
+        <p class="help">Each proposal needs these before the PI can send it to GMU. NIMR's letter of support comes after the DG approves.</p>
+        <div class="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+            @foreach(collect(App\Http\Controllers\ProposalDocumentsController::TYPES)->except(['letter_of_support', 'commitment_letter', 'other']) as $type => $label)
+                <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="required_documents[]" value="{{ $type }}" class="checkbox" @checked(in_array($type, (array) $required, true))>{{ $label }}</label>
+            @endforeach
+        </div>
+        @error('required_documents')<p class="error-text">{{ $message }}</p>@enderror
+    </fieldset>
 </x-card>
 
 <x-card title="Publication">

@@ -55,6 +55,13 @@ class DonorProposals
             throw new RuntimeException('More people want to lead this call than it has places. Write a short reason for your choice; staff don\'t see it.');
         }
 
+        // A Co-PI on another proposal of this call can't also lead one (the owner, 16 Dec 2026).
+        foreach ($interests as $interest) {
+            if ($this->leadsOnCall($call, $interest->user_id)) {
+                throw new RuntimeException($interest->user->name . ' is already Co-PI on another proposal for this call, so can\'t also lead one.');
+            }
+        }
+
         $proposals = [];
 
         DB::transaction(function () use ($interests, $call, $note, $reason, $by, &$proposals) {
@@ -106,26 +113,104 @@ class DonorProposals
 
     // ── The team ────────────────────────────────────────────────────────────
 
+    /**
+     * Whether someone already leads a proposal on this call, as its PI or a Co-PI. When a
+     * call allows several NIMR proposals, one person may be on more than one team, but PI
+     * or Co-PI on only one of them (the owner, 16 Dec 2026).
+     */
+    public function leadsOnCall(FundingCall $call, int $userId, ?Proposal $except = null): bool
+    {
+        return Proposal::where('funding_call_id', $call->id)
+            ->whereNotIn('status', ['withdrawn'])
+            ->when($except, fn ($q) => $q->where('id', '!=', $except->id))
+            ->where(fn ($q) => $q->where('lead_pi_id', $userId)
+                ->orWhereHas('teamMembers', fn ($m) => $m->where('user_id', $userId)->where('role', 'co_pi')))
+            ->exists();
+    }
+
+    /** Add a staff member to the team: they are told, and may step off. */
     public function addMember(Proposal $proposal, User $member, string $role, User $by): ProposalTeamMember
     {
+        if ($role === 'co_pi' && $proposal->fundingCall && $this->leadsOnCall($proposal->fundingCall, $member->id, $proposal)) {
+            throw new RuntimeException($member->name . ' already leads another proposal for this call, as PI or Co-PI. They can join this team in another role.');
+        }
+
         $row = $proposal->teamMembers()->create(['user_id' => $member->id, 'role' => $role]);
-        $roleName = $role === 'collaborator' ? 'a collaborator' : 'a co-investigator';
+        $roleName = strtolower(ProposalTeamMember::ROLES[$role] ?? $role);
+        $roleName = $role === 'co_pi' ? 'Co-PI' : $roleName;
 
         $this->notifier->tell($member, 'team_added', 'Added to a proposal team',
-            sprintf('%s has added you to "%s" as %s.', $by->name, $proposal->title, $roleName), $proposal);
+            sprintf('%s has added you to "%s" as %s. If you can\'t take part, you can step off the team from the proposal page.', $by->name, $proposal->title, $roleName), $proposal);
         $this->notifier->tell($this->notifier->coordinators(), 'team_changed', 'Team change on ' . $proposal->reference(),
             sprintf('%s added %s to the team on "%s" as %s.', $by->name, $member->name, $proposal->title, $roleName), $proposal);
 
         return $row;
     }
 
+    /**
+     * List someone outside NIMR on the team (the owner, 16 Dec 2026): name, institution,
+     * country and email, no sign-in for now. The PI uploads their papers.
+     *
+     * @param  array{outside_name: string, outside_institution: string, outside_country: string, outside_email: ?string, role: string}  $details
+     */
+    public function addOutside(Proposal $proposal, array $details, User $by): ProposalTeamMember
+    {
+        $row = $proposal->teamMembers()->create($details + ['user_id' => null]);
+
+        $this->notifier->tell($this->notifier->coordinators(), 'team_changed', 'Team change on ' . $proposal->reference(),
+            sprintf('%s listed %s (%s, %s) on the team on "%s", from outside NIMR.', $by->name, $row->outside_name, $row->outside_institution, $row->outside_country, $proposal->title), $proposal);
+
+        return $row;
+    }
+
     public function removeMember(Proposal $proposal, ProposalTeamMember $row, User $by): void
     {
-        $name = $row->user?->name ?? 'A former staff member';
+        $name = $row->name();
         $row->delete();
 
         $this->notifier->tell($this->notifier->coordinators(), 'team_changed', 'Team change on ' . $proposal->reference(),
             sprintf('%s removed %s from the team on "%s".', $by->name, $name, $proposal->title), $proposal);
+    }
+
+    /** A member steps off the team themselves: the PI and the coordinator are told. */
+    public function stepOff(Proposal $proposal, ProposalTeamMember $row, ?string $reason): void
+    {
+        $name = $row->name();
+        $row->delete();
+
+        $this->notifier->tell(collect([$proposal->leadPi])->concat($this->notifier->coordinators()), 'team_changed', $name . ' stepped off ' . $proposal->reference(),
+            sprintf('%s has stepped off the team on "%s".%s', $name, $proposal->title, $reason ? ' Their reason: ' . $reason : ''), $proposal, 'update', 'Open the team');
+    }
+
+    /** A new version: the rest of the team is told in the portal only, not by email (the owner, 16 Dec 2026). */
+    public function versionUploaded(Proposal $proposal, \App\Models\ProposalDocument $document, User $by): void
+    {
+        $team = $proposal->teamMembers()->with('user')->get()->pluck('user')->filter()->push($proposal->leadPi)
+            ->filter(fn ($u) => $u && $u->id !== $by->id && $u->is_active)->unique('id');
+
+        $this->notifier->send($team, 'proposal_version', 'New version on ' . $proposal->reference(),
+            sprintf('%s uploaded %s, version %d, on "%s".', $by->name, $document->title, $document->version, $proposal->title), $proposal);
+    }
+
+    /**
+     * Tell the PI and the coordinator, once, when a first draft is past the call's date for
+     * it and the team still has it. The date is a target, not a block. Returns whether it went.
+     */
+    public function tellIfDraftLate(Proposal $proposal): bool
+    {
+        if ($proposal->draft_late_told_at !== null || ! $proposal->draftIsLate()) {
+            return false;
+        }
+
+        $proposal->forceFill(['draft_late_told_at' => now()])->saveQuietly();
+        $due = $proposal->fundingCall->draft_due->format('j M Y');
+
+        $this->notifier->tell(collect([$proposal->leadPi])->concat($this->notifier->coordinators()), 'proposal_late', 'Draft late: ' . $proposal->reference(),
+            sprintf('The draft of "%s" was due with GMU on %s. The donor\'s deadline is %s, so the reviews and approvals now have less time. Send it to GMU as soon as you can, or tell the coordinator what is holding it.',
+                $proposal->title, $due, $proposal->fundingCall->deadline?->format('j M Y') ?? 'not set'),
+            $proposal, 'update', 'Open the proposal');
+
+        return true;
     }
 
     /** The coordinator's note to the PI about the team: a suggestion, not an approval step. */
@@ -147,8 +232,10 @@ class DonorProposals
         if (! $proposal->isWithTeam()) {
             throw new RuntimeException('This proposal is not with the team, so it cannot be sent to GMU.');
         }
-        if ($proposal->documents()->doesntExist()) {
-            throw new RuntimeException('Upload the proposal before you send it to GMU.');
+        // The call's document checklist must be met (the owner, 16 Dec 2026).
+        if ($missing = $proposal->missingForGmu()) {
+            $list = count($missing) > 1 ? implode(', ', array_slice($missing, 0, -1)) . ' and ' . end($missing) : $missing[0];
+            throw new RuntimeException('Upload ' . strtolower($list) . ' before you send it to GMU.');
         }
         if (! $proposal->juniorRule()['met']) {
             throw new RuntimeException(sprintf('This call needs a junior member on the team (fewer than %d years at NIMR). Add one before you send it to GMU.', $proposal->fundingCall->junior_max_years));

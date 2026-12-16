@@ -260,6 +260,7 @@
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Opens</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->open_date) }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Origin</dt><dd class="text-sm font-medium">{{ DonorLook::origin($call->initiation_type) }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Proposals NIMR may send</dt><dd class="font-mono text-sm">{{ $call->proposals_allowed ?: 1 }}</dd></div>
+                <div class="col-span-2 min-w-0"><dt class="text-[12.5px] text-muted-foreground">Documents the donor asks for</dt><dd class="text-sm font-medium">{{ collect($call->requiredDocuments())->implode(', ') ?: 'The proposal' }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Junior member</dt><dd class="text-sm font-medium">{{ $call->junior_max_years ? 'Required: under ' . $call->junior_max_years . ' years at NIMR' : 'Not required' }}</dd></div>
             </dl>
         </x-card>

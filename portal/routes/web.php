@@ -147,6 +147,8 @@ Route::middleware(['auth'])->group(function () {
             Route::delete('proposals/{proposal}/documents/{document}',   [ProposalDocumentsController::class, 'destroy'])->name('proposals.documents.destroy');
 
             Route::post('proposals/{proposal}/team',                     [ProposalTeamController::class, 'store'])->name('proposals.team.store');
+            Route::post('proposals/{proposal}/team/outside',             [ProposalTeamController::class, 'storeOutside'])->name('proposals.team.outside');
+            Route::post('proposals/{proposal}/step-off',                 [ProposalTeamController::class, 'leave'])->name('proposals.team.leave');
             Route::delete('proposals/{proposal}/team/{member}',          [ProposalTeamController::class, 'destroy'])->name('proposals.team.destroy');
         });
         Route::resource('awards', AwardsController::class);

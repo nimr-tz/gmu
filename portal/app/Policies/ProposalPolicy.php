@@ -124,7 +124,8 @@ class ProposalPolicy
     }
 
     /**
-     * Upload a version: the lead PI while writing, GMU while it is with GMU or the team.
+     * Upload a version: anyone on the team while it is writing (the owner, 16 Dec 2026), GMU
+     * while it is with GMU or the team.
      * Nobody changes the files while reviewers, the DRCP or the DG hold it.
      */
     public function manageDocuments(User $user, Proposal $proposal): bool
@@ -134,7 +135,15 @@ class ProposalPolicy
                 && ! ($proposal->status === 'approved' && $proposal->awaitingApprovalAt() !== null);
         }
 
-        return $this->update($user, $proposal);
+        return $this->update($user, $proposal)
+            || ($proposal->isWithTeam() && $proposal->teamMembers()->where('user_id', $user->id)->exists());
+    }
+
+    /** Delete a draft version: whoever uploaded it, the lead PI, or GMU. A reviewed version stays. */
+    public function deleteDocument(User $user, Proposal $proposal, \App\Models\ProposalDocument $document): bool
+    {
+        return $this->manageDocuments($user, $proposal) && ! $document->wentToReview()
+            && ($document->uploaded_by === $user->id || $this->update($user, $proposal));
     }
 
     private function belongsToTeam(User $user, Proposal $proposal): bool

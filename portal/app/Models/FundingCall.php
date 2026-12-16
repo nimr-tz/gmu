@@ -23,7 +23,7 @@ class FundingCall extends Model
         'exchange_rate', 'base_estimated_budget',
         'proposals_allowed', 'junior_max_years',
         'interest_deadline', 'team_due', 'draft_due', 'review_due', 'drcp_due', 'dg_due',
-        'announced_at', 'interest_reminded_days',
+        'announced_at', 'interest_reminded_days', 'required_documents',
     ];
 
     /** Indicative budget => reporting-currency equivalent (finding M3). */
@@ -44,6 +44,7 @@ class FundingCall extends Model
         'dg_due' => 'date',
         'announced_at' => 'datetime',
         'interest_reminded_days' => 'integer',
+        'required_documents' => 'array',
     ];
 
     public function donor() { return $this->belongsTo(Donor::class); }
@@ -97,6 +98,17 @@ class FundingCall extends Model
         }
 
         return $steps + ['deadline' => ["Donor's deadline", $this->deadline]];
+    }
+
+    /** The documents the donor asks for, which every proposal on the call must have before it goes to GMU. */
+    public const DEFAULT_REQUIRED_DOCUMENTS = ['full_proposal', 'budget'];
+
+    /** @return array<string, string> type => plain name */
+    public function requiredDocuments(): array
+    {
+        $types = \App\Http\Controllers\ProposalDocumentsController::TYPES;
+
+        return collect($this->required_documents ?? [])->mapWithKeys(fn ($t) => isset($types[$t]) ? [$t => $types[$t]] : [])->all();
     }
 
     public function getDaysUntilDeadlineAttribute(): int

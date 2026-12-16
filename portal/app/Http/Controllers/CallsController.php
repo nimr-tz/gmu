@@ -79,6 +79,7 @@ class CallsController extends Controller
         if ($error = $this->datesError($data)) {
             return back()->withInput()->withErrors($error);
         }
+        $data['required_documents'] = array_values($data['required_documents'] ?? []);
 
         $data['posted_by'] = auth()->id();
 
@@ -134,6 +135,8 @@ class CallsController extends Controller
             'call_document'       => UploadRules::office(),
             'proposals_allowed'   => 'required|integer|min:1|max:20',
             'junior_max_years'    => 'nullable|integer|min:1|max:40',
+            'required_documents'  => 'nullable|array',
+            'required_documents.*' => 'in:' . implode(',', array_keys(ProposalDocumentsController::TYPES)),
         ];
     }
 
@@ -191,6 +194,7 @@ class CallsController extends Controller
         if ($error = $this->datesError($data)) {
             return back()->withInput()->withErrors($error);
         }
+        $data['required_documents'] = array_values($data['required_documents'] ?? []);
 
         // Once staff have been told, the interest deadline can only move later (the owner, 15 Dec 2026).
         if ($call->announced_at && $call->interest_deadline && $data['interest_deadline'] < $call->interest_deadline->toDateString()) {

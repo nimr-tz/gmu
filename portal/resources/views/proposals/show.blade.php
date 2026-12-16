@@ -39,7 +39,11 @@
         'in_progress'    => ['In progress', 'neutral'],
         'pending'        => ['Not started', 'neutral'],
     ];
-    $roles = ['lead_pi' => 'Lead PI', 'co_investigator' => 'Co-investigator', 'collaborator' => 'Collaborator'];
+    $roleOptions = App\Models\ProposalTeamMember::ROLES;
+    $outsiders = $proposal->teamMembers->filter->isOutside()->values();
+    $myRow = $proposal->teamMembers->firstWhere('user_id', $user->id);
+    $checklist = $proposal->checklist();
+    $missing = $proposal->missingForGmu();
     $size = fn ($bytes) => $bytes >= 1048576 ? round($bytes / 1048576, 1) . ' MB' : max(1, round($bytes / 1024)) . ' KB';
     $years = fn ($u) => ($s = $u?->serviceLength()) ? $s['years'] . ' ' . Str::plural('year', $s['years']) . ' at NIMR' : 'Years at NIMR not recorded';
     $pi = $proposal->leadPi?->name ?? 'the lead PI';
@@ -164,7 +168,7 @@
             <p class="text-[13px] text-muted-foreground">
                 The GMU coordinator is told by email and sends it to the technical, compliance and budget reviewers. You can't change it while GMU and the reviewers have it.
                 @if($junior['required'] && ! $junior['met']) <span class="font-medium text-warn-ink">First add a junior member: the call needs one with fewer than {{ $junior['years'] }} years at NIMR.</span>@endif
-                @if($proposal->documents->isEmpty()) <span class="font-medium text-warn-ink">First upload the proposal.</span>@endif
+                @if($missing) <span class="font-medium text-warn-ink">First upload {{ strtolower(collect($missing)->join(', ', ' and ')) }}.</span>@endif
             </p>
         @elseif($turn === 'gmu')
             <p class="text-[13px] text-muted-foreground">
@@ -258,7 +262,7 @@
 
             <div class="overflow-x-auto">
                 <table class="data-table min-w-[560px]">
-                    <thead><tr><th class="w-[44%]">Colleague</th><th class="w-[20%]">Role</th><th class="w-[30%]">At NIMR</th>@if($canTeam)<th class="w-10"><span class="sr-only">Remove</span></th>@endif</tr></thead>
+                    <thead><tr><th class="w-[44%]">Member</th><th class="w-[20%]">Role</th><th class="w-[30%]">At NIMR</th>@if($canTeam)<th class="w-10"><span class="sr-only">Remove</span></th>@endif</tr></thead>
                     <tbody>
                         @if($proposal->leadPi)
                             <tr>
@@ -268,17 +272,27 @@
                                 @if($canTeam)<td></td>@endif
                             </tr>
                         @endif
-                        @foreach($proposal->teamMembers as $member)
-                            @php $isJunior = $junior['juniors']->contains('id', $member->id); @endphp
+                        @foreach($proposal->teamMembers->sortBy(fn ($m) => [array_search($m->role, array_keys($roleOptions)), $m->isOutside() ? 1 : 0]) as $member)
+                            @php $isJunior = $junior['juniors']->contains('id', $member->id); $papers = $proposal->documents->where('proposal_team_member_id', $member->id); @endphp
                             <tr>
-                                <td><div class="flex min-w-0 flex-col"><span class="font-medium">{{ $member->user?->name ?? 'Former staff member' }}</span><span class="text-[12.5px] text-muted-foreground">{{ collect([$member->user?->designation, $member->user?->research_center])->filter()->implode(' · ') ?: $member->user?->email }}</span></div></td>
-                                <td>{{ $roles[$member->role] ?? ucfirst($member->role) }}</td>
-                                <td class="text-[13px] text-gray-700">{{ $years($member->user) }}@if($isJunior) <x-badge tone="neutral">Junior</x-badge>@endif</td>
+                                <td><div class="flex min-w-0 flex-col">
+                                    <span class="font-medium">{{ $member->name() }}</span>
+                                    @if($member->isOutside())
+                                        <span class="text-[12.5px] text-muted-foreground">{{ collect([$member->outside_institution, $member->outside_country, $member->outside_email])->filter()->implode(' · ') }}</span>
+                                        <span class="text-[12.5px] {{ $papers->isEmpty() ? 'text-muted-foreground' : 'text-gray-700' }}">{{ $papers->isEmpty() ? 'No papers yet: the PI uploads their CV and letter of commitment' : $papers->unique('document_type')->map(fn ($d) => $documentTypes[$d->document_type] ?? 'Document')->implode(', ') . ' on file' }}</span>
+                                    @else
+                                        <span class="text-[12.5px] text-muted-foreground">{{ collect([$member->user?->designation, $member->user?->research_center])->filter()->implode(' · ') ?: $member->user?->email }}</span>
+                                    @endif
+                                </div></td>
+                                <td>{{ $member->roleLabel() }}</td>
+                                <td class="text-[13px] text-gray-700">
+                                    @if($member->isOutside())<x-badge tone="neutral">Outside NIMR</x-badge>@else{{ $years($member->user) }}@if($isJunior) <x-badge tone="neutral">Junior</x-badge>@endif @endif
+                                </td>
                                 @if($canTeam)
                                     <td class="text-right">
-                                        <form method="POST" action="{{ route('proposals.team.destroy', [$proposal, $member]) }}" x-data x-on:submit="if (! confirm('Remove {{ e($member->user?->name) }} from the team?')) $event.preventDefault()">
+                                        <form method="POST" action="{{ route('proposals.team.destroy', [$proposal, $member]) }}" x-data x-on:submit="if (! confirm('Remove {{ e($member->name()) }} from the team?')) $event.preventDefault()">
                                             @csrf @method('DELETE')
-                                            <x-button type="submit" variant="ghost" size="icon-sm" icon="x" aria-label="Remove {{ $member->user?->name }}" />
+                                            <x-button type="submit" variant="ghost" size="icon-sm" icon="x" aria-label="Remove {{ $member->name() }}" />
                                         </form>
                                     </td>
                                 @endif
@@ -288,9 +302,23 @@
                 </table>
             </div>
 
+            {{-- A member can step off while the team is writing; the PI and the coordinator are told. --}}
+            @if($myRow && $withTeam && ! $canTeam)
+                <div class="border-t border-border px-4 py-3" x-data="{ open: false }">
+                    <button type="button" class="text-[13px] font-medium text-primary hover:underline" x-on:click="open = ! open">I can't take part: step off this team</button>
+                    <form x-cloak x-show="open" method="POST" action="{{ route('proposals.team.leave', $proposal) }}" class="mt-3 space-y-3">
+                        @csrf
+                        <x-field label="Why (optional)" name="reason" help="Goes to {{ $pi }} and the GMU coordinator">
+                            <textarea id="reason" name="reason" rows="2" class="textarea" maxlength="1000"></textarea>
+                        </x-field>
+                        <div class="flex justify-end"><x-button type="submit" icon="x">Step off the team</x-button></div>
+                    </form>
+                </div>
+            @endif
+
             @if($canTeam)
                 @php $interested = $candidates->filter(fn ($c) => $c['interest']); $others = $candidates->reject(fn ($c) => $c['interest']); @endphp
-                <div x-data="{ open: {{ $errors->has('user_id') || $errors->has('role') || $proposal->teamMembers->isEmpty() ? 'true' : 'false' }} }" x-on:toggle-add-team.window="open = ! open" x-show="open" x-cloak class="border-t border-border bg-muted">
+                <div x-data="{ open: {{ $errors->has('user_id') || $errors->has('role') || $errors->has('outside_name') || $proposal->teamMembers->isEmpty() ? 'true' : 'false' }} }" x-on:toggle-add-team.window="open = ! open" x-show="open" x-cloak class="border-t border-border bg-muted">
                     <p class="px-4 pt-3 text-[13px] font-semibold">Interested in this call</p>
                     @forelse($interested as $c)
                         <form method="POST" action="{{ route('proposals.team.store', $proposal) }}" class="flex flex-wrap items-start gap-3 border-b border-gray-100 px-4 py-2.5">
@@ -299,11 +327,10 @@
                             <div class="flex min-w-0 flex-[1_1_320px] flex-col">
                                 <span class="font-medium">{{ $c['user']->name }}@if($c['junior'] === true) <x-badge tone="neutral">Junior</x-badge>@endif</span>
                                 <span class="text-[12.5px] text-muted-foreground">{{ collect([$c['user']->designation, $c['user']->research_center, $years($c['user']), $c['load'] ? 'on ' . $c['load'] . ' other live ' . Str::plural('proposal', $c['load']) : 'on no other live proposal'])->filter()->implode(' · ') }}</span>
-                                <span class="mt-1 text-[13px] text-gray-700"><span class="text-muted-foreground">Why it fits:</span> {{ $c['interest']->motivation }}</span>
+                                <span class="mt-1 text-[13px] text-gray-700"><span class="text-muted-foreground">{{ $c['interest']->wouldLead() ? 'Wanted to lead it.' : 'Would join a team' . ($c['interest']->bringsText() ? ', bringing ' . strtolower($c['interest']->bringsText()) : '') . '.' }}</span> {{ $c['interest']->motivation }}</span>
                             </div>
                             <select name="role" class="select h-8 w-40 text-[13px]" aria-label="Role for {{ $c['user']->name }}">
-                                <option value="co_investigator">Co-investigator</option>
-                                <option value="collaborator">Collaborator</option>
+                                @foreach($roleOptions as $key => $label)<option value="{{ $key }}" @selected($key === 'co_investigator')>{{ $label }}</option>@endforeach
                             </select>
                             <x-button type="submit" icon="plus">Add</x-button>
                         </form>
@@ -313,23 +340,43 @@
                     @if($others->isNotEmpty())
                         <form method="POST" action="{{ route('proposals.team.store', $proposal) }}" class="flex flex-wrap items-end gap-3 px-4 py-3">
                             @csrf
-                            <x-field label="Any other staff" name="user_id" class="min-w-0 flex-[1_1_320px]">
+                            <x-field label="Any other staff" name="user_id" class="min-w-0 flex-[1_1_320px]" help="Finance and other office staff can join too">
                                 <select id="user_id" name="user_id" class="select" required>
                                     @foreach($others as $c)
-                                        <option value="{{ $c['user']->id }}">{{ collect([$c['user']->name, $c['user']->designation, $c['junior'] === true ? 'junior' : null, $c['load'] ? 'on ' . $c['load'] . ' other ' . Str::plural('proposal', $c['load']) : null])->filter()->implode(' · ') }}</option>
+                                        <option value="{{ $c['user']->id }}">{{ collect([$c['user']->name, $c['user']->designation ?: $c['user']->role?->display_name, $c['junior'] === true ? 'junior' : null, $c['load'] ? 'on ' . $c['load'] . ' other ' . Str::plural('proposal', $c['load']) : null])->filter()->implode(' · ') }}</option>
                                     @endforeach
                                 </select>
                             </x-field>
                             <x-field label="Role" name="role" class="w-44">
                                 <select id="role" name="role" class="select" required>
-                                    <option value="co_investigator">Co-investigator</option>
-                                    <option value="collaborator">Collaborator</option>
+                                    @foreach($roleOptions as $key => $label)<option value="{{ $key }}" @selected($key === 'co_investigator')>{{ $label }}</option>@endforeach
                                 </select>
                             </x-field>
                             <x-button type="submit" icon="plus">Add to the team</x-button>
                         </form>
                     @endif
-                    <p class="px-4 pb-3 text-[12.5px] text-muted-foreground">Each colleague you add is told by email, and the GMU coordinator sees the change.</p>
+                    <p class="px-4 pb-3 text-[12.5px] text-muted-foreground">Each colleague you add is told by email and can step off; the GMU coordinator sees the change. A Co-PI leads with you: nobody can be PI or Co-PI on two proposals for the same call.</p>
+
+                    {{-- Outside NIMR: listed only, no sign-in for now (the owner, 16 Dec 2026). --}}
+                    <form method="POST" action="{{ route('proposals.team.outside', $proposal) }}" class="border-t border-border px-4 py-3" x-data="{ open: {{ $errors->has('outside_name') || $errors->has('outside_institution') || $errors->has('outside_country') ? 'true' : 'false' }} }">
+                        @csrf
+                        <button type="button" class="text-[13px] font-semibold" x-on:click="open = ! open" x-bind:aria-expanded="open">Someone outside NIMR <span class="font-normal text-primary" x-text="open ? 'Hide' : 'List them'">List them</span></button>
+                        <div x-cloak x-show="open" class="mt-3 grid gap-3 sm:grid-cols-2">
+                            <x-field label="Name" name="outside_name" required><input id="outside_name" name="outside_name" class="input" maxlength="255" value="{{ old('outside_name') }}"></x-field>
+                            <x-field label="Institution" name="outside_institution" required><input id="outside_institution" name="outside_institution" class="input" maxlength="255" value="{{ old('outside_institution') }}"></x-field>
+                            <x-field label="Country" name="outside_country" required><input id="outside_country" name="outside_country" class="input" maxlength="100" value="{{ old('outside_country') }}"></x-field>
+                            <x-field label="Email" name="outside_email"><input id="outside_email" type="email" name="outside_email" class="input" maxlength="255" value="{{ old('outside_email') }}"></x-field>
+                            <x-field label="Role" name="role">
+                                <select name="role" class="select">
+                                    @foreach(collect($roleOptions)->except('co_pi') as $key => $label)<option value="{{ $key }}">{{ $label }}</option>@endforeach
+                                </select>
+                            </x-field>
+                            <div class="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+                                <p class="text-[12.5px] text-muted-foreground">They don't sign in. You upload their CV and letter of commitment under Proposal documents.</p>
+                                <x-button type="submit" icon="plus">List on the team</x-button>
+                            </div>
+                        </div>
+                    </form>
                 </div>
             @endif
         </x-card>
@@ -349,6 +396,14 @@
                                     @foreach($documentTypes as $key => $label)<option value="{{ $key }}" @selected(old('document_type') === $key)>{{ $label }}</option>@endforeach
                                 </select>
                             </x-field>
+                            @if($outsiders->isNotEmpty())
+                                <x-field label="Whose paper" name="proposal_team_member_id" help="For someone outside NIMR: their CV, letter of commitment or budget part">
+                                    <select id="proposal_team_member_id" name="proposal_team_member_id" class="select">
+                                        <option value="">The proposal itself</option>
+                                        @foreach($outsiders as $o)<option value="{{ $o->id }}" @selected((string) old('proposal_team_member_id') === (string) $o->id)>{{ $o->outside_name }}, {{ $o->outside_institution }}</option>@endforeach
+                                    </select>
+                                </x-field>
+                            @endif
                             <x-field label="What changed" name="change_note" help="Needed from version 2: what you changed, and in answer to which comments">
                                 <textarea id="change_note" name="change_note" rows="2" class="textarea" maxlength="2000">{{ old('change_note') }}</textarea>
                             </x-field>
@@ -358,8 +413,19 @@
                     </div>
                 </x-slot:actions>
             @endif
+            {{-- The documents the donor asks for (the owner, 16 Dec 2026): all are needed before the PI sends it to GMU. --}}
+            @if($checklist)
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5 text-[13px]">
+                    <span class="text-muted-foreground">The donor asks for</span>
+                    @foreach($checklist as [$label, $have])
+                        <span class="inline-flex items-center gap-1.5 {{ $have ? 'text-gray-700' : 'text-muted-foreground' }}">
+                            <x-icon :name="$have ? 'check-circle' : 'circle'" class="size-3.5 {{ $have ? 'text-pass' : '' }}" />{{ $label }}
+                        </span>
+                    @endforeach
+                </div>
+            @endif
             @if($proposal->documents->isEmpty())
-                <x-empty icon="file" compact>The proposal narrative, budget and letters appear here as the team uploads them, each with its version.</x-empty>
+                <x-empty icon="file" compact>The proposal narrative, budget and letters appear here as the team uploads them, each with its version. Anyone on the team can upload.</x-empty>
             @else
                 <div class="overflow-x-auto">
                     <table class="data-table min-w-[640px]">
@@ -369,7 +435,7 @@
                                 <tr>
                                     <td><div class="flex min-w-0 flex-col">
                                         <a href="{{ route('proposals.documents.download', [$proposal, $document]) }}" class="font-medium text-foreground hover:text-primary">{{ $document->title }}</a>
-                                        <span class="text-[12.5px] text-muted-foreground">{{ $documentTypes[$document->document_type] ?? 'Document' }} · {{ strtoupper(pathinfo((string) $document->file_name, PATHINFO_EXTENSION)) }}{{ $document->file_size ? ' · ' . $size($document->file_size) : '' }}</span>
+                                        <span class="text-[12.5px] text-muted-foreground">{{ $documentTypes[$document->document_type] ?? 'Document' }}{{ $document->teamMember ? ' for ' . $document->teamMember->name() : '' }} · {{ strtoupper(pathinfo((string) $document->file_name, PATHINFO_EXTENSION)) }}{{ $document->file_size ? ' · ' . $size($document->file_size) : '' }}</span>
                                         @if($document->change_note)<span class="mt-1 text-[13px] text-gray-700"><span class="text-muted-foreground">What changed:</span> {{ $document->change_note }}</span>@endif
                                     </div></td>
                                     <td class="font-mono text-[12.5px]">v{{ $document->version }}</td>
@@ -377,12 +443,12 @@
                                     <td>@if($document->wentToReview())<x-badge tone="review">Round {{ $document->review_round }}</x-badge>@else<x-badge tone="neutral">Draft, not sent</x-badge>@endif</td>
                                     @if($canManage)
                                         <td class="text-right">
-                                            @unless($document->wentToReview())
+                                            @can('deleteDocument', [$proposal, $document])
                                                 <form method="POST" action="{{ route('proposals.documents.destroy', [$proposal, $document]) }}" x-data x-on:submit="if (! confirm('Delete this draft version?')) $event.preventDefault()">
                                                     @csrf @method('DELETE')
                                                     <x-button type="submit" variant="ghost" size="icon-sm" icon="trash" aria-label="Delete {{ $document->title }} v{{ $document->version }}" />
                                                 </form>
-                                            @endunless
+                                            @endcan
                                         </td>
                                     @endif
                                 </tr>
@@ -593,7 +659,13 @@
         <x-card title="Key dates">
             <dl class="grid gap-y-3.5">
                 <div><dt class="text-[12.5px] text-muted-foreground">Registered</dt><dd class="text-sm font-medium">{{ DonorLook::date($proposal->created_at) }}</dd></div>
-                <div><dt class="text-[12.5px] text-muted-foreground">Call deadline</dt><dd class="text-sm font-medium">{{ DonorLook::date($call?->deadline) }}</dd></div>
+                {{-- The call's targets for the team's steps; a late first draft turns red. --}}
+                @if($call?->team_due)<div><dt class="text-[12.5px] text-muted-foreground">Team chosen by</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->team_due) }}</dd></div>@endif
+                @if($call?->draft_due)
+                    <div><dt class="text-[12.5px] text-muted-foreground">Draft with GMU by</dt>
+                        <dd class="text-sm font-medium {{ $proposal->draftIsLate() ? 'text-danger' : '' }}">{{ DonorLook::date($call->draft_due) }}@if($proposal->draftIsLate()) · late @elseif($withTeam && $proposal->review_round == 0) <span class="font-normal text-muted-foreground">({{ App\Support\Days::describe($call->draft_due) }})</span>@endif</dd></div>
+                @endif
+                <div><dt class="text-[12.5px] text-muted-foreground">Donor's deadline</dt><dd class="text-sm font-medium">{{ DonorLook::date($call?->deadline) }}</dd></div>
                 @if($proposal->sent_to_drcp_at)<div><dt class="text-[12.5px] text-muted-foreground">Sent to the DRCP</dt><dd class="text-sm font-medium">{{ DonorLook::date($proposal->sent_to_drcp_at) }}</dd></div>@endif
                 <div><dt class="text-[12.5px] text-muted-foreground">Last activity</dt><dd class="text-sm font-medium">{{ DonorLook::date($proposal->updated_at, true) }}</dd></div>
             </dl>

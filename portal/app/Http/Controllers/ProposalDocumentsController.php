@@ -26,6 +26,7 @@ class ProposalDocumentsController extends Controller
         'letter_of_support'  => 'Letter of support',
         'ethics'             => 'Ethics / protocol',
         'cv'                 => 'CV / biosketch',
+        'commitment_letter'  => 'Letter of commitment',
         'donor_form'         => 'Donor form',
         'other'              => 'Other',
     ];
@@ -39,7 +40,10 @@ class ProposalDocumentsController extends Controller
             'document_type' => 'required|in:' . implode(',', array_keys(self::TYPES)),
             'file'          => UploadRules::repositoryRequired(),
             'change_note'   => 'nullable|string|max:2000',
+            // An outside member's paper (their CV, letter of commitment or budget part), uploaded by the team.
+            'proposal_team_member_id' => ['nullable', \Illuminate\Validation\Rule::exists('proposal_team_members', 'id')->where('proposal_id', $proposal->id)->whereNull('user_id')],
         ]);
+        $memberId = $data['proposal_team_member_id'] ?? null;
 
         $file = $request->file('file');
 
@@ -47,6 +51,7 @@ class ProposalDocumentsController extends Controller
         // same artefact read as v1, v2, v3 rather than all looking current.
         $version = $proposal->documents()
             ->where('document_type', $data['document_type'])
+            ->where('proposal_team_member_id', $memberId)
             ->max('version') + 1;
 
         // Every new version says what changed, so reviewers read the difference.
@@ -54,7 +59,8 @@ class ProposalDocumentsController extends Controller
             return back()->withInput()->withErrors(['change_note' => 'Say what changed since version ' . ($version - 1) . '.']);
         }
 
-        $proposal->documents()->create([
+        $document = $proposal->documents()->create([
+            'proposal_team_member_id' => $memberId,
             'uploaded_by'   => auth()->id(),
             'document_type' => $data['document_type'],
             'title'         => $data['title'],
@@ -65,7 +71,9 @@ class ProposalDocumentsController extends Controller
             'change_note'   => $version > 1 ? $data['change_note'] : null,
         ]);
 
-        return back()->with('success', 'Version ' . $version . ' uploaded.');
+        app(\App\Services\DonorProposals::class)->versionUploaded($proposal->load('leadPi'), $document, auth()->user());
+
+        return back()->with('success', 'Version ' . $version . ' uploaded. The rest of the team can see it.');
     }
 
     public function download(Proposal $proposal, ProposalDocument $document)
@@ -77,12 +85,14 @@ class ProposalDocumentsController extends Controller
 
     public function destroy(Proposal $proposal, ProposalDocument $document)
     {
+        abort_unless($document->proposal_id === $proposal->id, 404);
         $this->authorize('manageDocuments', $proposal);
 
         // A version that went to review is part of the record and is never deleted.
         if ($document->wentToReview()) {
             return back()->with('error', 'Version ' . $document->version . ' went to review in round ' . $document->review_round . ', so it stays for the record. Upload a new version instead.');
         }
+        $this->authorize('deleteDocument', [$proposal, $document]);
 
         GrantFiles::delete($document->file_path);
         $document->delete();

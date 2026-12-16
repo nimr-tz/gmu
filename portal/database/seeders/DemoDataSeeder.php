@@ -693,7 +693,8 @@ class DemoDataSeeder extends Seeder
         foreach ($calls as $call) {
             $call->refresh();
             if ($call->deadline && ($dates = \App\Support\CallDates::suggest($call->open_date ?? now(), $call->deadline))) {
-                $call->update($dates + ['announced_at' => $call->isLive() ? ($call->open_date ?? now()) : null, 'interest_reminded_days' => null]);
+                $call->update($dates + ['announced_at' => $call->isLive() ? ($call->open_date ?? now()) : null, 'interest_reminded_days' => null,
+                    'required_documents' => \App\Models\FundingCall::DEFAULT_REQUIRED_DOCUMENTS]);
             }
         }
 
@@ -720,7 +721,12 @@ class DemoDataSeeder extends Seeder
             ->update(['capacity' => 'join', 'contributions' => json_encode(['field', 'data']), 'motivation' => $why['junior_a'][0], 'relevant_experience' => $why['junior_a'][1]]);
 
         // 2. Selected and starting: Dr Fatuma Mchome builds her team (the call needs a junior member).
-        $this->resetProposal($proposals['concept'], $people, ['lead_pi_id' => $people['pi_malaria']->id, 'status' => 'concept']);
+        //    Finance has joined, a partner from outside NIMR is listed, the first draft is up
+        //    but the budget the call asks for is not yet.
+        $concept = $this->resetProposal($proposals['concept'], $people, ['lead_pi_id' => $people['pi_malaria']->id, 'status' => 'concept', 'draft_late_told_at' => null]);
+        $concept->teamMembers()->create(['user_id' => $people['finance']->id, 'role' => 'finance']);
+        $concept->teamMembers()->create(['outside_name' => 'Prof Grace Otieno', 'outside_institution' => 'KEMRI', 'outside_country' => 'Kenya', 'outside_email' => 'g.otieno@kemri.example', 'role' => 'co_investigator']);
+        $this->demoDocument($concept, $people['pi_malaria'], 'full_proposal', 'Full proposal narrative', 1, null, 2);
 
         // 3. With GMU: the PI sent it; the coordinator sends it to the reviewers.
         $one = $this->resetProposal($proposals['onehealth'], $people, ['lead_pi_id' => $people['pi_tb']->id, 'status' => 'under_development', 'ready_for_review_at' => now()->subHours(3)]);
