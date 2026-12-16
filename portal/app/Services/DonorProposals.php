@@ -17,7 +17,7 @@ use RuntimeException;
 /**
  * The donor funding proposal, from the coordinator's selection of a PI to the Director
  * General's approval (the owner, 14 Dec 2026). The GMU coordinator is the hub: she
- * selects the PIs, sends a proposal to the three reviewers, reads their comments first
+ * selects the PIs, sends a proposal to its two named reviewers, reads their comments first
  * and forwards them to the PI with her own note, sends a fully reviewed proposal to the
  * DRCP, and receives the DRCP's and the DG's returns. The DRCP's clearance goes straight
  * to the DG. Every step goes through here, and here people are told, in the portal and
@@ -246,40 +246,45 @@ class DonorProposals
 
         $this->notifier->tell($this->notifier->coordinators(), 'proposal_ready', 'Ready for review: ' . $proposal->reference(),
             sprintf('%s has sent "%s" to GMU. Read it, then send it to the reviewers%s.', $by->name, $proposal->title,
-                $proposal->isReviewComplete() ? ' or, as all three tracks already support it, to the DRCP' : ''),
+                $proposal->isReviewComplete() ? ' or, as both reviews already support it, to the DRCP' : ''),
             $proposal, 'gmu');
     }
 
     /**
-     * The coordinator sends the proposal to the reviewers: a new round. Every version
-     * uploaded so far is stamped with the round and can no longer be deleted. Tracks that
-     * already support it stay done; the others are asked again.
+     * The coordinator sends the proposal to the reviewers: a new round. She names a reviewer
+     * for every track that doesn't yet support it (the owner, 16 Dec 2026): a scientist for
+     * the technical review, a finance officer for the budget, never someone on the team.
+     * Every version uploaded so far is stamped with the round and can no longer be deleted.
+     *
+     * @param  array<string, int>  $named  track => user id
      */
-    public function sendToReviewers(Proposal $proposal, User $by): void
+    public function sendToReviewers(Proposal $proposal, User $by, array $named = []): void
     {
         if (! $proposal->isWithGmu() || $proposal->unforwardedEntries()->exists()) {
             throw new RuntimeException('This proposal is not waiting on GMU to send it to review.');
         }
 
-        $round = (int) $proposal->review_round + 1;
+        $this->openTracks($proposal);
+        $open = $proposal->reviews()->whereIn('review_type', array_keys(Proposal::TRACKS))->where('status', '!=', 'approved')->get();
+        $people = [];
+        foreach ($open as $review) {
+            $people[$review->review_type] = $this->checkReviewer($proposal, $review->review_type, $named[$review->review_type] ?? null);
+        }
 
-        DB::transaction(function () use ($proposal, $round) {
+        $round = (int) $proposal->review_round + 1;
+        $due = $this->reviewDueDate($proposal);
+
+        DB::transaction(function () use ($proposal, $round, $open, $people, $due) {
             $proposal->update(['status' => 'internal_review', 'review_round' => $round, 'ready_for_review_at' => null, 'returned_at' => null]);
             $proposal->documents()->whereNull('review_round')->update(['review_round' => $round]);
-            $this->openTracks($proposal);
-            $proposal->reviews()->where('status', '!=', 'approved')
-                ->update(['status' => 'pending', 'reviewer_id' => null, 'comments' => null, 'score' => null, 'reviewed_at' => null]);
+            foreach ($open as $review) {
+                $review->update(['reviewer_id' => $people[$review->review_type]->id, 'status' => 'pending', 'comments' => null, 'score' => null,
+                    'reviewed_at' => null, 'due_on' => $due, 'assigned_at' => now(), 'declined_reason' => null, 'late_told_at' => null]);
+            }
         });
 
-        foreach (User::REVIEW_TRACKS as $role => $track) {
-            if ($proposal->reviews()->where('review_type', $track)->where('status', 'approved')->exists()) {
-                continue;
-            }
-            foreach ($this->notifier->withRole($role) as $reviewer) {
-                if ($reviewer->id !== $proposal->lead_pi_id && ! $proposal->teamMembers()->where('user_id', $reviewer->id)->exists()) {
-                    $this->notifier->reviewRequested($proposal, $reviewer, $track);
-                }
-            }
+        foreach ($open as $review) {
+            $this->notifier->reviewRequested($proposal, $people[$review->review_type], $review->fresh());
         }
 
         $this->notifier->tell($proposal->leadPi, 'proposal_status', 'Your proposal is in internal review',
@@ -287,33 +292,129 @@ class DonorProposals
             $proposal);
     }
 
-    /**
-     * A reviewer files their track's review. It is kept for good against the round, and
-     * goes to the coordinator, not the PI.
-     */
-    public function recordReview(Proposal $proposal, User $reviewer, string $track, string $decision, string $comments, ?int $score): void
+    /** The coordinator names a reviewer for a track during the review, for example after someone said they can't. */
+    public function assignReviewer(Proposal $proposal, string $track, ?int $userId, User $by): ProposalReview
     {
         if ($proposal->status !== 'internal_review') {
-            throw new RuntimeException('This proposal is not in internal review.');
+            throw new RuntimeException('Reviewers are named while the proposal is in internal review.');
+        }
+        $review = $proposal->reviews()->where('review_type', $track)->firstOrFail();
+        if ($review->status === 'approved') {
+            throw new RuntimeException('That review already supports the proposal.');
+        }
+        $person = $this->checkReviewer($proposal, $track, $userId);
+
+        $review->update(['reviewer_id' => $person->id, 'status' => 'pending', 'assigned_at' => now(), 'late_told_at' => null,
+            'due_on' => $review->due_on && ! $review->due_on->isPast() ? $review->due_on : $this->reviewDueDate($proposal)]);
+        $this->notifier->reviewRequested($proposal, $person, $review->fresh());
+
+        return $review;
+    }
+
+    /** A reviewer can't review it: the track waits for the coordinator to name someone else. */
+    public function declineReview(Proposal $proposal, User $reviewer, string $reason): void
+    {
+        $review = $proposal->trackFor($reviewer);
+        if (! $review || ! $review->isOpen() || $proposal->status !== 'internal_review') {
+            throw new RuntimeException('You have no open review on this proposal.');
         }
 
-        ProposalReview::updateOrCreate(
-            ['proposal_id' => $proposal->id, 'review_type' => $track],
-            ['reviewer_id' => $reviewer->id, 'status' => $decision, 'comments' => $comments, 'score' => $score, 'reviewed_at' => now()]
-        );
+        $review->update(['reviewer_id' => null, 'declined_reason' => $reviewer->name . ': ' . $reason, 'late_told_at' => null]);
+
+        $this->notifier->tell($this->notifier->coordinators(), 'review_declined', $reviewer->name . ' can\'t review ' . $proposal->reference(),
+            sprintf('%s can\'t do the %s of "%s". Their reason: %s Name another reviewer.', $reviewer->name, strtolower($review->trackName()), $proposal->title, $reason),
+            $proposal, 'gmu', 'Name another reviewer');
+    }
+
+    /** Tell the coordinator and the reviewer, once, when a review is past its due day. */
+    public function tellIfReviewLate(ProposalReview $review): bool
+    {
+        if ($review->late_told_at !== null || ! $review->isLate() || $review->proposal?->status !== 'internal_review') {
+            return false;
+        }
+
+        $review->forceFill(['late_told_at' => now()])->saveQuietly();
+        $proposal = $review->proposal;
+
+        $this->notifier->tell(collect([$review->reviewer])->concat($this->notifier->coordinators()), 'review_late', 'Review late: ' . $proposal->reference(),
+            sprintf('The %s of "%s" by %s was due on %s. File it as soon as you can, or say you can\'t review it so GMU can name someone else.',
+                strtolower($review->trackName()), $proposal->title, $review->reviewer?->name ?? 'the reviewer', $review->due_on->format('j M Y')),
+            $proposal, 'review', 'Open the review');
+
+        return true;
+    }
+
+    /**
+     * The reviewers' due date (the owner, 16 Dec 2026): the first 60% of the time left to the
+     * call's date for reviews and revision, the rest kept for the revision; at least three
+     * working days. Without a call date, five working days.
+     */
+    public function reviewDueDate(Proposal $proposal): string
+    {
+        $target = $proposal->fundingCall?->review_due;
+        $least = now()->startOfDay()->addWeekdays(3);
+        if (! $target || ! $target->isFuture()) {
+            return now()->startOfDay()->addWeekdays(5)->toDateString();
+        }
+
+        $days = (int) now()->startOfDay()->diffInDays($target->copy()->startOfDay());
+
+        return now()->startOfDay()->addDays((int) ceil($days * 0.6))->max($least)->toDateString();
+    }
+
+    /** Who may be named to a track: active, of the track's roles, not on the team. */
+    public function reviewerCandidates(Proposal $proposal, string $track)
+    {
+        $team = $proposal->teamMembers()->pluck('user_id')->push($proposal->lead_pi_id)->filter()->all();
+
+        return User::whereHas('role', fn ($q) => $q->whereIn('name', User::TRACK_ROLES[$track] ?? []))
+            ->where('is_active', true)->whereNotIn('id', $team)->orderBy('name')->get();
+    }
+
+    private function checkReviewer(Proposal $proposal, string $track, ?int $userId): User
+    {
+        $label = strtolower(Proposal::TRACKS[$track] ?? $track);
+        if (! $userId) {
+            throw new RuntimeException('Name a reviewer for the ' . $label . '.');
+        }
+        $person = $this->reviewerCandidates($proposal, $track)->firstWhere('id', $userId);
+        if (! $person) {
+            throw new RuntimeException('That person can\'t do the ' . $label . ': ' . ($track === 'budget' ? 'it needs a finance officer' : 'it needs a scientist') . ' who is not on the team.');
+        }
+
+        return $person;
+    }
+
+    /**
+     * The named reviewer files their review: Supports, Needs changes or Doesn't support.
+     * It is kept against the round and goes to the coordinator, not the PI. They can change
+     * it until the coordinator forwards it.
+     */
+    public function recordReview(Proposal $proposal, User $reviewer, string $decision, ?string $comments): void
+    {
+        $review = $proposal->trackFor($reviewer);
+        if ($proposal->status !== 'internal_review' || ! $review) {
+            throw new RuntimeException('This proposal is not waiting on your review.');
+        }
+        $round = max(1, (int) $proposal->review_round);
+        if ($proposal->reviewEntries()->where(['round' => $round, 'source' => $review->review_type])->whereNotNull('proposal_forward_id')->exists()) {
+            throw new RuntimeException('The GMU coordinator has already forwarded your review, so it can no longer be changed.');
+        }
+
+        $review->update(['status' => $decision, 'comments' => $comments, 'score' => null, 'reviewed_at' => now()]);
 
         // A second filing in the same round replaces the first, until the coordinator forwards it.
-        $proposal->reviewEntries()->where(['round' => $proposal->review_round, 'source' => $track])->whereNull('proposal_forward_id')->delete();
+        $proposal->reviewEntries()->where(['round' => $round, 'source' => $review->review_type])->whereNull('proposal_forward_id')->delete();
         $proposal->reviewEntries()->create([
-            'round' => max(1, (int) $proposal->review_round), 'source' => $track, 'author_id' => $reviewer->id,
-            'decision' => $decision, 'comments' => $comments, 'score' => $score,
+            'round' => $round, 'source' => $review->review_type, 'author_id' => $reviewer->id,
+            'decision' => $decision, 'comments' => $comments,
         ]);
 
         [$said] = ProposalReviewEntry::DECISIONS[$decision];
         $complete = $proposal->fresh()->isReviewComplete();
-        $this->notifier->tell($this->notifier->coordinators(), 'review_in', ucfirst($track) . ' review in: ' . $proposal->reference(),
-            sprintf('%s filed the %s review of "%s": %s.%s', $reviewer->name, $track, $proposal->title, strtolower($said),
-                $complete ? ' All three tracks now support it: you can send it to the DRCP.' : ' Read the comments and forward them to the PI when you choose.'),
+        $this->notifier->tell($this->notifier->coordinators(), 'review_in', $review->trackName() . ' in: ' . $proposal->reference(),
+            sprintf('%s filed the %s of "%s": %s.%s', $reviewer->name, strtolower($review->trackName()), $proposal->title, strtolower($said),
+                $complete ? ' Both reviews now support it: you can send it to the DRCP.' : ' Read the comments and forward them to the PI when you choose.'),
             $proposal, 'gmu', 'Read the review');
     }
 
@@ -375,11 +476,11 @@ class DonorProposals
         }
     }
 
-    /** All three tracks support it: the coordinator sends it to the DRCP. */
+    /** Both reviews support it: the coordinator sends it to the DRCP. */
     public function sendToDrcp(Proposal $proposal, User $by): void
     {
         if (! $proposal->isReviewComplete() || ! ($proposal->status === 'internal_review' || $proposal->isWithGmu())) {
-            throw new RuntimeException('Only a proposal that all three reviews support, and that is with GMU, can go to the DRCP.');
+            throw new RuntimeException('Only a proposal that both reviews support, and that is with GMU, can go to the DRCP.');
         }
 
         DB::transaction(function () use ($proposal) {
@@ -390,10 +491,10 @@ class DonorProposals
         });
 
         $this->notifier->tell($this->notifier->withRole('drcp'), 'proposal_to_clear', 'Proposal to clear: ' . $proposal->reference(),
-            sprintf('The GMU coordinator has sent "%s" for institutional clearance. All three internal reviews support it. Clear it for the Director General, or return it with your comments.', $proposal->title),
+            sprintf('The GMU coordinator has sent "%s" for institutional clearance. Both internal reviews support it. Clear it for the Director General, or return it with your comments.', $proposal->title),
             $proposal, 'approval', 'Open and decide');
         $this->notifier->tell($proposal->leadPi, 'proposal_status', 'Your proposal is with the DRCP',
-            sprintf('All three internal reviews support "%s". GMU has sent it to the DRCP for clearance.', $proposal->title), $proposal);
+            sprintf('Both internal reviews support "%s". GMU has sent it to the DRCP for clearance.', $proposal->title), $proposal);
     }
 
     // ── The DRCP and the Director General ───────────────────────────────────
@@ -446,10 +547,10 @@ class DonorProposals
         return $approval;
     }
 
-    /** The three review tracks, open and unclaimed. */
+    /** The review tracks, open and not yet named. */
     public function openTracks(Proposal $proposal): void
     {
-        foreach (array_values(User::REVIEW_TRACKS) as $type) {
+        foreach (array_keys(Proposal::TRACKS) as $type) {
             ProposalReview::firstOrCreate(['proposal_id' => $proposal->id, 'review_type' => $type], ['reviewer_id' => null, 'status' => 'pending']);
         }
     }

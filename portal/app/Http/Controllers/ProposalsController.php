@@ -28,14 +28,14 @@ class ProposalsController extends Controller
 
         $user = auth()->user();
 
-        // GMU officers and technical reviewers see the whole pipeline;
-        // researchers see the proposals they are actually on (finding C4).
+        // GMU officers see the whole pipeline; researchers see the proposals they are
+        // actually on (finding C4). Reviewers find theirs under "Reviews for you".
         $visible = function () use ($user) {
             $q = Proposal::query();
             if ($user->isLegalOfficer()) {
                 return $q->where('status', 'awarded'); // Legal comes in once the grant is won
             }
-            if (! $user->isGmuStaff() && ! $user->hasRole('research_scientist')) {
+            if (! $user->isGmuStaff()) {
                 $q->where(function ($q) use ($user) {
                     $q->where('lead_pi_id', $user->id)
                       ->orWhere('assigned_officer_id', $user->id)
@@ -54,7 +54,7 @@ class ProposalsController extends Controller
         $query = $visible()->with('fundingCall.donor', 'leadPi', 'assignedOfficer', 'approvals')
             ->withCount([
                 'reviews',
-                'reviews as approved_reviews_count' => fn($q) => $q->where('status', 'approved'),
+                'reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')->whereIn('review_type', array_keys(\App\Models\Proposal::TRACKS)),
             ]);
 
         if (isset(self::STAGES[$request->stage])) {
@@ -126,6 +126,15 @@ class ProposalsController extends Controller
     {
         $this->authorize('view', $proposal);
 
+        // A named reviewer reads their own page, where they see only their own review
+        // (the owner, 16 Dec 2026), unless they run the pipeline or approve.
+        $viewer = auth()->user();
+        $onTheTeam = $proposal->lead_pi_id === $viewer->id || $proposal->teamMembers()->where('user_id', $viewer->id)->exists();
+        if (! $onTheTeam && ! $viewer->hasAnyRole(['coordinator', 'planning_officer', 'drcp', 'dg'])
+            && ($proposal->trackFor($viewer) || $proposal->reviewEntries()->where('author_id', $viewer->id)->exists())) {
+            return redirect()->route('proposal-reviews.show', $proposal);
+        }
+
         $proposal->load([
             'fundingCall.donor', 'leadPi', 'assignedOfficer', 'teamMembers.user', 'teamNoteBy', 'forwardDraftBy',
             'reviews.reviewer', 'documents.uploadedBy', 'documents.teamMember', 'award', 'approvals.decidedBy',
@@ -137,13 +146,14 @@ class ProposalsController extends Controller
         // The team reads only what the coordinator forwarded; GMU, the reviewers and the
         // approvers read the reviews as written.
         $onTeam = $proposal->lead_pi_id === $user->id || $proposal->teamMembers->contains('user_id', $user->id);
-        $seesReviews = ! $onTeam || $user->isGmuStaff();
+        // Both reviews as written: the coordinator, the planning officer, the DRCP and the DG.
+        $seesReviews = $user->hasAnyRole(['coordinator', 'planning_officer', 'drcp', 'dg']);
 
-        // Only the officer who owns a review track may file it, and never on a
-        // proposal they are part of (finding H2).
-        $canReview  = $user->can('review', $proposal);
-        $reviewType = $user->reviewTrack();
-        $userReview = ($canReview && $reviewType) ? $proposal->reviews->firstWhere('review_type', $reviewType) : null;
+        // The coordinator names the reviewers: a scientist and a finance officer, never the team.
+        $reviewerChoices = $user->can('coordinate', $proposal)
+            ? collect(array_keys(Proposal::TRACKS))->mapWithKeys(fn ($t) => [$t => app(DonorProposals::class)->reviewerCandidates($proposal, $t)])
+            : collect();
+        $reviewDue = $proposal->isWithGmu() ? app(DonorProposals::class)->reviewDueDate($proposal) : null;
 
         $awaitingApproval = $proposal->awaitingApprovalAt();
         $canApproveDrcp   = $user->can('approveAt', [$proposal, 'drcp']);
@@ -182,7 +192,7 @@ class ProposalsController extends Controller
         }
 
         return view('proposals.show', compact(
-            'proposal', 'canReview', 'userReview', 'canManage', 'canTeam', 'documentTypes', 'candidates',
+            'proposal', 'reviewerChoices', 'reviewDue', 'canManage', 'canTeam', 'documentTypes', 'candidates',
             'awaitingApproval', 'canApproveDrcp', 'canApproveDg', 'onTeam', 'seesReviews'
         ));
     }
@@ -247,24 +257,4 @@ class ProposalsController extends Controller
             ->with('success', 'Proposal removed.');
     }
 
-    public function submitReview(Request $request, Proposal $proposal)
-    {
-        $this->authorize('review', $proposal);
-
-        $data = $request->validate([
-            'status'   => 'required|in:approved,rejected,needs_revision',
-            'comments' => 'required|string|min:20',
-            'score'    => 'nullable|integer|min:1|max:10',
-        ]);
-
-        try {
-            app(DonorProposals::class)->recordReview($proposal, auth()->user(), auth()->user()->reviewTrack(),
-                $data['status'], $data['comments'], isset($data['score']) ? (int) $data['score'] : null);
-        } catch (RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        return redirect()->route('proposals.show', $proposal)
-            ->with('success', 'Your review is filed. It has gone to the GMU coordinator, who passes the comments to the team.');
-    }
 }

@@ -86,8 +86,7 @@ final class DonorNotice
                 $user->hasRole('coordinator')                             => 'You are receiving this as the GMU coordinator: every proposal passes through you.',
                 $user->hasRole('planning_officer')                        => 'You are receiving this as GMU planning officer.',
                 $user->hasAnyRole(['drcp', 'dg'])                         => $user->hasRole('dg') ? 'You are receiving this as the Director General.' : 'You are receiving this as the DRCP.',
-                $user->reviewTrack() !== null && ! $related->teamMembers()->where('user_id', $user->id)->exists()
-                                                                          => 'You are receiving this because you hold the ' . $user->reviewTrack() . ' review.',
+                ($track = $related->trackFor($user)) !== null              => 'You are receiving this because GMU named you for its ' . strtolower($track->trackName()) . '.',
                 default                                                   => 'You are receiving this as a member of the proposal team.',
             };
         }

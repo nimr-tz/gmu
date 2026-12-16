@@ -10,6 +10,12 @@ class Proposal extends Model
 {
     use \Illuminate\Database\Eloquent\SoftDeletes, LogsActivity, ConvertsToBaseCurrency;
 
+    /**
+     * The internal review tracks (the owner, 16 Dec 2026): a scientist reviews the science,
+     * the finance officer the budget. The legal officer comes in only after the award.
+     */
+    public const TRACKS = ['technical' => 'Technical review', 'budget' => 'Budget review'];
+
     public function auditLabel(): string
     {
         return 'Proposal: ' . ($this->title ?? '#' . $this->getKey());
@@ -213,6 +219,25 @@ class Proposal extends Model
 
     public function isReviewComplete(): bool
     {
-        return ($this->relationLoaded('reviews') ? $this->reviews->where('status', 'approved')->count() : $this->reviews()->where('status', 'approved')->count()) === 3;
+        $tracks = array_keys(self::TRACKS);
+        $supported = $this->relationLoaded('reviews')
+            ? $this->reviews->whereIn('review_type', $tracks)->where('status', 'approved')->count()
+            : $this->reviews()->whereIn('review_type', $tracks)->where('status', 'approved')->count();
+
+        return $supported === count($tracks);
+    }
+
+    /** The review tracks, technical then budget (no compliance before the award). */
+    public function trackReviews()
+    {
+        $reviews = $this->relationLoaded('reviews') ? $this->reviews : $this->reviews()->with('reviewer')->get();
+
+        return collect(array_keys(self::TRACKS))->map(fn ($t) => $reviews->firstWhere('review_type', $t))->filter()->values();
+    }
+
+    /** The track this person is named to review, if any. */
+    public function trackFor(User $user): ?ProposalReview
+    {
+        return $this->reviews()->whereIn('review_type', array_keys(self::TRACKS))->where('reviewer_id', $user->id)->first();
     }
 }

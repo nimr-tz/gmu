@@ -8,6 +8,7 @@ use App\Http\Controllers\ProposalApprovalsController;
 use App\Http\Controllers\ProposalFlowController;
 use App\Http\Controllers\ProposalDocumentsController;
 use App\Http\Controllers\ProposalTeamController;
+use App\Http\Controllers\ProposalReviewsController;
 use App\Http\Controllers\ProposalsController;
 use App\Http\Controllers\AwardsController;
 use App\Http\Controllers\AwardBudgetsController;
@@ -129,8 +130,13 @@ Route::middleware(['auth'])->group(function () {
         Route::get('calls/{call}/document',       [CallsController::class, 'downloadDocument'])->name('calls.document');
         Route::post('calls/{call}/interest',     [CallsController::class, 'expressInterest'])->name('calls.interest');
         Route::post('calls/{call}/select-team',  [CallsController::class, 'selectTeam'])->name('calls.select-team');
+        // The reviewers' own pages (the owner, 16 Dec 2026), before the resource so the list isn't read as a proposal.
+        Route::get('proposal-reviews',                       [ProposalReviewsController::class, 'index'])->name('proposal-reviews.index');
+        Route::get('proposal-reviews/{proposal}',            [ProposalReviewsController::class, 'show'])->name('proposal-reviews.show');
+        Route::post('proposal-reviews/{proposal}',           [ProposalReviewsController::class, 'store'])->name('proposal-reviews.store');
+        Route::post('proposal-reviews/{proposal}/decline',   [ProposalReviewsController::class, 'decline'])->name('proposal-reviews.decline');
+        Route::post('proposals/{proposal}/reviewer',         [ProposalReviewsController::class, 'assign'])->name('proposals.assign-reviewer');
         Route::resource('proposals', ProposalsController::class);
-        Route::post('proposals/{proposal}/review', [ProposalsController::class, 'submitReview'])->name('proposals.review');
         Route::post('proposals/{proposal}/approval', [ProposalApprovalsController::class, 'store'])->name('proposals.approval');
         Route::post('proposals/{proposal}/ready',            [ProposalFlowController::class, 'ready'])->name('proposals.ready');
         Route::post('proposals/{proposal}/send-to-reviewers', [ProposalFlowController::class, 'sendToReviewers'])->name('proposals.send-to-reviewers');

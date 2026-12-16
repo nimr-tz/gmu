@@ -25,13 +25,16 @@ class ProposalFlowController extends Controller
             'Sent to GMU. The coordinator sends it to the reviewers; you can no longer change it until it comes back.');
     }
 
-    /** The coordinator: "Send to the reviewers". */
-    public function sendToReviewers(Proposal $proposal)
+    /** The coordinator: "Send to the reviewers", naming one for each track still to support it. */
+    public function sendToReviewers(Request $request, Proposal $proposal)
     {
         $this->authorize('coordinate', $proposal);
 
-        return $this->run(fn () => $this->flow->sendToReviewers($proposal, auth()->user()),
-            'Sent to the reviewers. Each track has been told by email.');
+        $data = $request->validate(['reviewers' => 'array', 'reviewers.*' => 'nullable|integer']);
+        $named = array_map('intval', array_filter($data['reviewers'] ?? []));
+
+        return $this->run(fn () => $this->flow->sendToReviewers($proposal, auth()->user(), $named),
+            'Sent to the reviewers. Each has been told by email, with the due date.');
     }
 
     /** The coordinator forwards comments to the PI with her note. */

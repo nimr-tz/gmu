@@ -32,6 +32,8 @@ class NotificationLook
             // Donor funding proposals (the coordinator hub).
             'proposal_to_clear', 'proposal_cleared' => ['check-circle', 'bg-indigo-50 text-indigo-700'],
             'review_assigned', 'review_in'         => ['clipboard-check', 'bg-review-soft text-review-ink'],
+            'review_declined'                      => ['user-plus', 'bg-warn-soft text-warn-ink'],
+            'review_late'                          => ['clock', 'bg-danger-soft text-danger-ink'],
             'comments_forwarded', 'proposal_returned', 'forward_draft' => ['message-square', 'bg-warn-soft text-warn-ink'],
             'proposal_ready', 'call_interest'      => ['send', 'bg-gray-100 text-gray-700'],
             'selection_result', 'team_added', 'team_changed', 'team_note' => ['user-plus', 'bg-blue-50 text-ok-ink'],

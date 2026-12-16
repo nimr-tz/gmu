@@ -98,10 +98,10 @@
                             <td class="num">{{ $proposal->requested_budget !== null ? DonorLook::money($proposal->requested_budget, $proposal->currency) : '—' }}</td>
                             <td>
                                 <div class="flex items-center gap-2">
-                                    <span class="flex gap-[3px]" role="img" aria-label="{{ $done }} of 3 reviews done">
-                                        @for($i = 0; $i < 3; $i++)<span class="h-1.5 w-3.5 rounded-sm {{ $i < $done ? 'bg-review' : 'bg-gray-200' }}"></span>@endfor
+                                    <span class="flex gap-[3px]" role="img" aria-label="{{ $done }} of 2 reviews support it">
+                                        @for($i = 0; $i < 2; $i++)<span class="h-1.5 w-3.5 rounded-sm {{ $i < $done ? 'bg-review' : 'bg-gray-200' }}"></span>@endfor
                                     </span>
-                                    <span class="text-[12.5px] text-gray-700">{{ $done }} of 3</span>
+                                    <span class="text-[12.5px] text-gray-700">{{ $done }} of 2</span>
                                 </div>
                             </td>
                         </tr>

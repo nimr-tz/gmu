@@ -51,10 +51,17 @@ class ProposalWorkflowTest extends TestCase
         return $proposal->fresh();
     }
 
-    /** @return array<string, User> one officer per review track */
+    /** @return array<string, User> one reviewer per track: a scientist and a finance officer (16 Dec 2026) */
     private function reviewers(): array
     {
-        return ['technical' => $this->user('research_scientist'), 'compliance' => $this->user('legal_officer'), 'budget' => $this->user('finance_officer')];
+        return ['technical' => $this->user('research_scientist'), 'budget' => $this->user('finance_officer')];
+    }
+
+    /** The coordinator names the reviewers and sends it. */
+    private function sendToReviewers(Proposal $proposal, array $reviewers)
+    {
+        return $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal),
+            ['reviewers' => array_map(fn (User $u) => $u->id, $reviewers)]);
     }
 
     // ── Selecting the PI ────────────────────────────────────────────────────
@@ -84,7 +91,7 @@ class ProposalWorkflowTest extends TestCase
         $proposal = Proposal::sole();
         $this->assertSame($a->id, $proposal->lead_pi_id);
         $this->assertSame('concept', $proposal->status);
-        $this->assertSame(3, $proposal->reviews()->count());
+        $this->assertSame(2, $proposal->reviews()->count());
         $this->assertTrue(GmuNotification::where('user_id', $a->id)->where('type', 'selection_result')->exists());
         Mail::assertSent(SeedGrantNotice::class, fn ($m) => $m->hasTo($a->email));
 
@@ -186,7 +193,7 @@ class ProposalWorkflowTest extends TestCase
 
         // Once sent to review, a version stays for the record.
         $this->actingAs($pi)->post(route('proposals.ready', $proposal));
-        $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal))->assertSessionHas('success');
+        $this->sendToReviewers($proposal, $this->reviewers())->assertSessionHas('success');
         $this->assertSame([1, 1], ProposalDocument::pluck('review_round')->all());
 
         $proposal->update(['status' => 'under_development', 'returned_at' => now()]);
@@ -217,7 +224,15 @@ class ProposalWorkflowTest extends TestCase
         $proposal = $this->readyProposal($pi);
 
         $this->actingAs($this->user('planning_officer'))->post(route('proposals.send-to-reviewers', $proposal))->assertForbidden();
-        $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal))->assertSessionHas('success');
+
+        // A reviewer for each track is needed, of the right kind, and not on the team.
+        $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal), ['reviewers' => ['technical' => $reviewers['technical']->id]])->assertSessionHas('error');
+        $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal), ['reviewers' => ['technical' => $reviewers['technical']->id, 'budget' => $this->user('research_scientist')->id]])->assertSessionHas('error');
+        $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal), ['reviewers' => ['technical' => $pi->id, 'budget' => $reviewers['budget']->id]])->assertSessionHas('error');
+        $this->assertSame('under_development', $proposal->fresh()->status);
+
+        $bystander = $this->user('research_scientist');
+        $this->sendToReviewers($proposal, $reviewers)->assertSessionHas('success');
 
         $proposal->refresh();
         $this->assertSame('internal_review', $proposal->status);
@@ -226,8 +241,10 @@ class ProposalWorkflowTest extends TestCase
             $this->assertTrue(GmuNotification::where('user_id', $reviewer->id)->where('type', 'review_assigned')->exists(), 'expected a review request for ' . $reviewer->role->name);
             Mail::assertSent(SeedGrantNotice::class, fn ($m) => $m->hasTo($reviewer->email));
         }
-        // The PI is not asked to review their own proposal.
+        // Only those named are asked, each with a due date.
+        $this->assertFalse(GmuNotification::where('user_id', $bystander->id)->where('type', 'review_assigned')->exists());
         $this->assertFalse(GmuNotification::where('user_id', $pi->id)->where('type', 'review_assigned')->exists());
+        $this->assertSame(2, $proposal->reviews()->whereNotNull('due_on')->whereNotNull('reviewer_id')->count());
     }
 
     public function test_review_comments_reach_the_coordinator_first_and_the_pi_only_when_forwarded(): void
@@ -235,10 +252,10 @@ class ProposalWorkflowTest extends TestCase
         $pi = $this->user('pi');
         $reviewers = $this->reviewers();
         $proposal = $this->readyProposal($pi);
-        $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal));
+        $this->sendToReviewers($proposal, $reviewers);
 
-        $this->actingAs($reviewers['budget'])->post(route('proposals.review', $proposal), [
-            'status' => 'needs_revision', 'comments' => 'Personnel costs exceed the donor ceiling of 30 percent.',
+        $this->actingAs($reviewers['budget'])->post(route('proposal-reviews.store', $proposal), [
+            'decision' => 'needs_revision', 'comments' => 'Personnel costs exceed the donor ceiling of 30 percent.',
         ])->assertRedirect();
 
         // Still in review; the coordinator has it, the PI does not.
@@ -271,10 +288,10 @@ class ProposalWorkflowTest extends TestCase
         $pi = $this->user('pi');
         $reviewers = $this->reviewers();
         $proposal = $this->readyProposal($pi);
-        $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal));
+        $this->sendToReviewers($proposal, $reviewers);
 
-        $this->actingAs($reviewers['technical'])->post(route('proposals.review', $proposal), ['status' => 'approved', 'comments' => 'Sound design and a feasible sample size.']);
-        $this->actingAs($reviewers['budget'])->post(route('proposals.review', $proposal), ['status' => 'needs_revision', 'comments' => 'Personnel costs exceed the donor ceiling.']);
+        $this->actingAs($reviewers['technical'])->post(route('proposal-reviews.store', $proposal), ['decision' => 'approved', 'comments' => 'Sound design and a feasible sample size.']);
+        $this->actingAs($reviewers['budget'])->post(route('proposal-reviews.store', $proposal), ['decision' => 'needs_revision', 'comments' => 'Personnel costs exceed the donor ceiling.']);
         $this->actingAs($this->coordinator)->post(route('proposals.forward', $proposal), ['entries' => ProposalReviewEntry::pluck('id')->all()]);
 
         // The PI uploads v2 with what changed and sends it back.
@@ -285,14 +302,14 @@ class ProposalWorkflowTest extends TestCase
         $this->actingAs($pi)->post(route('proposals.ready', $proposal))->assertSessionHas('success');
 
         GmuNotification::query()->delete();
-        $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal));
+        $this->sendToReviewers($proposal, $reviewers);
 
         $this->assertSame(2, $proposal->fresh()->review_round);
         $this->assertSame(2, ProposalDocument::where('version', 2)->value('review_round'));
         $this->assertFalse(GmuNotification::where('user_id', $reviewers['technical']->id)->where('type', 'review_assigned')->exists());
         $this->assertTrue(GmuNotification::where('user_id', $reviewers['budget']->id)->where('type', 'review_assigned')->exists());
 
-        $this->actingAs($reviewers['budget'])->post(route('proposals.review', $proposal), ['status' => 'approved', 'comments' => 'Personnel now within the ceiling.']);
+        $this->actingAs($reviewers['budget'])->post(route('proposal-reviews.store', $proposal), ['decision' => 'approved', 'comments' => 'Personnel now within the ceiling.']);
 
         // Round 1's budget review is still there beside round 2's.
         $this->assertSame(['needs_revision', 'approved'], ProposalReviewEntry::where('source', 'budget')->orderBy('id')->pluck('decision')->all());
@@ -306,9 +323,9 @@ class ProposalWorkflowTest extends TestCase
         $dg       = $this->user('dg');
         $reviewers = $this->reviewers();
         $proposal = $this->readyProposal($pi);
-        $this->actingAs($this->coordinator)->post(route('proposals.send-to-reviewers', $proposal));
+        $this->sendToReviewers($proposal, $reviewers);
         foreach ($reviewers as $reviewer) {
-            $this->actingAs($reviewer)->post(route('proposals.review', $proposal), ['status' => 'approved', 'comments' => 'No concerns from this track at all.']);
+            $this->actingAs($reviewer)->post(route('proposal-reviews.store', $proposal), ['decision' => 'approved', 'comments' => 'No concerns from this track at all.']);
         }
 
         // The DRCP can't act before the coordinator sends it.

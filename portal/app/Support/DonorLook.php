@@ -133,17 +133,18 @@ final class DonorLook
         };
     }
 
-    /** Internal reviews done, of the three tracks. */
+    /** Internal reviews that support it, of the two (technical and budget). */
     public static function reviewsDone(Proposal $proposal): int
     {
         return (int) ($proposal->approved_reviews_count
-            ?? ($proposal->relationLoaded('reviews') ? $proposal->reviews->where('status', 'approved')->count() : $proposal->reviews()->where('status', 'approved')->count()));
+            ?? ($proposal->relationLoaded('reviews') ? $proposal->reviews->whereIn('review_type', array_keys(Proposal::TRACKS))->where('status', 'approved')->count()
+                : $proposal->reviews()->whereIn('review_type', array_keys(Proposal::TRACKS))->where('status', 'approved')->count()));
     }
 
     /** Which sign-off holds the proposal ('drcp', 'dg') once its reviews are done, if any. */
     public static function awaiting(Proposal $proposal): ?string
     {
-        if (self::reviewsDone($proposal) < 3) {
+        if (self::reviewsDone($proposal) < count(Proposal::TRACKS)) {
             return null;
         }
         if (! $proposal->hasApprovalAt('drcp')) {

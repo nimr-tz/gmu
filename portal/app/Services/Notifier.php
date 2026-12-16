@@ -180,19 +180,20 @@ class Notifier
     }
 
     /** A review track is waiting on someone. */
-    public function reviewRequested(Proposal $proposal, User $reviewer, string $track): int
+    /** The coordinator named someone for a review track: what to read, by when, and where it goes. */
+    public function reviewRequested(Proposal $proposal, User $reviewer, \App\Models\ProposalReview $review): int
     {
         return $this->tell(
             $reviewer,
             'review_assigned',
-            ucfirst($track) . ' review requested',
+            $review->trackName() . ' requested: ' . $proposal->reference(),
             sprintf(
-                'The GMU coordinator has sent "%s" for internal review (round %d). Please read the current version and file your %s review. Your comments go to the coordinator, who passes them to the team.',
-                $proposal->title, max(1, (int) $proposal->review_round), $track
+                'The GMU coordinator has named you for the %s of "%s" (round %d), due by the end of %s. Read the latest versions and say whether you support it. Your comments go to the coordinator, who passes them to the team without your name. If you can\'t review it, say so on the page so she can name someone else.',
+                strtolower($review->trackName()), $proposal->title, max(1, (int) $proposal->review_round), $review->due_on?->format('j M Y') ?? 'this week'
             ),
             $proposal,
             'review',
-            'Open and review'
+            'Open your review'
         );
     }
 

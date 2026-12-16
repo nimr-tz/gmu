@@ -42,11 +42,21 @@ final class DonorNav
         }
         if ($approver) {
             $toClear = Proposal::where('status', 'approved')->with('approvals')
-                ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])
+                ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')->whereIn('review_type', array_keys(\App\Models\Proposal::TRACKS))])
                 ->get()->filter(fn ($p) => DonorLook::awaiting($p) === $role)->count();
             $donor[] = ['Proposals to clear', route('proposals.index', ['stage' => 'clearance']), 'file-text', 'proposals.*', $toClear ?: null];
         } elseif (! $atAward) {
             $donor[] = [$staff ? 'My proposals' : 'Proposals', route('proposals.index'), 'file-text', 'proposals.*', null];
+        }
+        // Named for a proposal's technical or budget review, now or before (the owner, 16 Dec 2026).
+        if (in_array($role, array_merge(...array_values(User::TRACK_ROLES)), true)) {
+            $tracks = array_keys(Proposal::TRACKS);
+            $open = \App\Models\ProposalReview::where('reviewer_id', $user->id)->whereIn('review_type', $tracks)->where('status', 'pending')
+                ->whereHas('proposal', fn ($q) => $q->where('status', 'internal_review'))->count();
+            if ($open || \App\Models\ProposalReview::where('reviewer_id', $user->id)->whereIn('review_type', $tracks)->exists()
+                || \App\Models\ProposalReviewEntry::where('author_id', $user->id)->whereIn('source', $tracks)->exists()) {
+                $donor[] = ['Reviews for you', route('proposal-reviews.index'), 'clipboard-check', 'proposal-reviews.*', $open ?: null];
+            }
         }
         $donor[] = [$staff ? 'My awards' : 'Awards', route('awards.index'), 'award', 'awards.*', null];
         if (! $approver) {

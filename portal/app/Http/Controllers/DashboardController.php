@@ -74,7 +74,7 @@ class DashboardController extends Controller
 
         $inProgress = Proposal::whereNotIn('status', ['awarded', 'declined', 'withdrawn'])
             ->with('approvals')
-            ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])
+            ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')->whereIn('review_type', array_keys(\App\Models\Proposal::TRACKS))])
             ->get();
         $holding = $inProgress->where('status', 'approved')->countBy(fn ($p) => DonorLook::awaiting($p));
 
@@ -198,7 +198,7 @@ class DashboardController extends Controller
                     'nextUrl' => $task ? route($task[4] === 'agreement' ? 'seed.applications.agreement' : 'seed.applications.edit', $a) : ($a->submissionClosed() ? route('seed.applications.show', $a) : null)];
             });
         $donor = Proposal::with('fundingCall.donor:id,name,acronym', 'approvals')
-            ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])
+            ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')->whereIn('review_type', array_keys(\App\Models\Proposal::TRACKS))])
             ->where('lead_pi_id', $user->id)->where('status', '!=', 'withdrawn')->latest('id')->get()
             ->map(function (Proposal $p) {
                 $next = match (true) {

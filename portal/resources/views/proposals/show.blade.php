@@ -3,7 +3,7 @@
 {{--
     A proposal to a donor, from the owner's external grant pages design ("Proposal"), with the
     coordinator-hub flow the owner set on 14 Dec 2026. The lead PI chooses the team, uploads
-    versions and sends the proposal to GMU. The GMU coordinator sends it to the three reviewers,
+    versions and sends the proposal to GMU. The GMU coordinator names two reviewers (16 Dec 2026),
     reads their comments first and forwards them to the PI with her note, and sends a fully
     reviewed proposal to the DRCP; the DRCP's clearance goes straight to the Director General;
     a return from either comes back to the coordinator. The team reads only what she forwarded.
@@ -18,7 +18,7 @@
     [$stLabel, $stTone] = DonorLook::proposalStage($proposal);
     $done = DonorLook::reviewsDone($proposal);
     $awaiting = $awaitingApproval;
-    $complete = $done === 3;
+    $complete = $done === count(App\Models\Proposal::TRACKS);
     $isLead = $proposal->lead_pi_id === $user->id;
     $isCoordinator = $user->can('coordinate', $proposal);
     $canPrepare = $user->can('prepare', $proposal);
@@ -31,7 +31,6 @@
     $action = 'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[13px] font-medium text-white shadow-xs disabled:opacity-50 ' . DonorLook::action($user);
     $amount = $proposal->requested_budget !== null ? DonorLook::money($proposal->requested_budget, $proposal->currency) : null;
     $approval = fn ($level) => $proposal->approvals->firstWhere('level', $level);
-    $tracks = ['technical' => 'Technical', 'budget' => 'Budget', 'compliance' => 'Compliance'];
     $decisions = [
         'approved'       => ['Supports', 'ok'],
         'needs_revision' => ['Asks for changes', 'warn'],
@@ -52,7 +51,6 @@
     $turn = match (true) {
         $withTeam && $isLead => 'team',
         $isCoordinator && ($unforwarded->isNotEmpty() || $withGmu || ($proposal->status === 'internal_review' && $complete)) => 'gmu',
-        $proposal->status === 'internal_review' && $canReview && $userReview?->status !== 'approved' => 'review',
         $awaiting === 'drcp' && $proposal->status === 'approved' && $canApproveDrcp => 'drcp',
         $awaiting === 'dg' && $proposal->status === 'approved' && $canApproveDg => 'dg',
         $proposal->status === 'approved' && $awaiting === null && $canPrepare => 'cleared',
@@ -64,8 +62,8 @@
         $withTeam => 'The team is writing. Waiting on the lead PI, ' . $pi . ', to send it to GMU for review.',
         $withGmu && $unforwarded->isNotEmpty() => 'Returned by the ' . ($unforwarded->last()->source === 'dg' ? 'Director General' : 'DRCP') . '. Waiting on the GMU coordinator to forward the comments to the team.',
         $withGmu => 'With GMU. Waiting on the GMU coordinator to send it to the reviewers.',
-        $proposal->status === 'internal_review' && $complete => 'All three tracks support it. Waiting on the GMU coordinator to send it to the DRCP.',
-        $proposal->status === 'internal_review' => 'With the internal reviewers (round ' . max(1, $round) . '). ' . $done . ' of 3 tracks support it. Their comments go to the GMU coordinator first.',
+        $proposal->status === 'internal_review' && $complete => 'Both reviews support it. Waiting on the GMU coordinator to send it to the DRCP.',
+        $proposal->status === 'internal_review' => 'With the internal reviewers (round ' . max(1, $round) . '). ' . $done . ' of 2 support it. Their comments go to the GMU coordinator first.',
         $awaiting === 'drcp' => 'Waiting on the DRCP to clear it.',
         $awaiting === 'dg' => 'Cleared by the DRCP. Waiting on the Director General to approve it and sign the letter of support.',
         $proposal->status === 'approved' => 'Approved by the Director General. GMU records the date it goes to the donor.',
@@ -80,7 +78,7 @@
     $past = in_array($proposal->status, ['approved', 'submitted', 'awarded', 'declined'], true);
     $steps = [
         ['Team writes and sends to GMU', $withTeam ? ($proposal->returned_at ? 'Revising after comments' : 'Writing now') : ($round > 0 || $past ? 'Sent' : 'Waiting on GMU'), $withTeam ? 'now' : 'done'],
-        ['Internal review', $complete ? 'All 3 tracks support it' : ($round ? 'Round ' . $round . ': ' . $done . ' of 3 support it' : 'The coordinator sends it'), $complete ? 'done' : ($proposal->status === 'internal_review' || $withGmu ? 'now' : 'later')],
+        ['Internal review', $complete ? 'Both reviews support it' : ($round ? 'Round ' . $round . ': ' . $done . ' of 2 support it' : 'The coordinator sends it'), $complete ? 'done' : ($proposal->status === 'internal_review' || $withGmu ? 'now' : 'later')],
         ['DRCP clearance', $approval('drcp')?->status === 'approved' ? 'Cleared ' . DonorLook::date($approval('drcp')->decided_at) : ($proposal->sent_to_drcp_at ? 'Sent by GMU ' . DonorLook::date($proposal->sent_to_drcp_at) : 'The coordinator sends it after review'), $approval('drcp')?->status === 'approved' ? 'done' : ($awaiting === 'drcp' && $proposal->status === 'approved' ? 'now' : 'later')],
         ['Director General approval and letter of support', $approval('dg')?->status === 'approved' ? 'Approved ' . DonorLook::date($approval('dg')->decided_at) . ($approval('dg')->letter_of_support_issued ? ' · letter signed' : '') : 'Straight after the DRCP clears it', $approval('dg')?->status === 'approved' ? 'done' : ($awaiting === 'dg' && $proposal->status === 'approved' ? 'now' : 'later')],
     ];
@@ -122,10 +120,7 @@
                         <a href="#forward" class="{{ $action }}"><x-icon name="message-square" />Forward comments to the PI</a>
                     @endif
                     @if($withGmu && $unforwarded->isEmpty())
-                        <form method="POST" action="{{ route('proposals.send-to-reviewers', $proposal) }}">
-                            @csrf
-                            <button type="submit" class="{{ $action }}"><x-icon name="send" />Send to the reviewers</button>
-                        </form>
+                        <a href="#reviewers" class="{{ $action }}"><x-icon name="users" />Name the reviewers</a>
                     @endif
                     @if($complete && ($proposal->status === 'internal_review' || $withGmu))
                         <form method="POST" action="{{ route('proposals.send-to-drcp', $proposal) }}">
@@ -140,9 +135,6 @@
                     @if($withGmu && $unforwarded->isEmpty())
                         <x-button href="#forward" icon="rotate-ccw">Send back to the PI</x-button>
                     @endif
-                    @break
-                @case('review')
-                    <a href="#my-review" class="{{ $action }}">Submit my review</a>
                     @break
                 @case('drcp')
                     <button type="submit" form="approval-form" name="status" value="approved" class="{{ $action }}">Clear for the Director General</button>
@@ -166,14 +158,14 @@
         </div>
         @if($turn === 'team')
             <p class="text-[13px] text-muted-foreground">
-                The GMU coordinator is told by email and sends it to the technical, compliance and budget reviewers. You can't change it while GMU and the reviewers have it.
+                The GMU coordinator is told by email and names two reviewers: a scientist for the science and a finance officer for the budget. You can't change it while GMU and the reviewers have it.
                 @if($junior['required'] && ! $junior['met']) <span class="font-medium text-warn-ink">First add a junior member: the call needs one with fewer than {{ $junior['years'] }} years at NIMR.</span>@endif
                 @if($missing) <span class="font-medium text-warn-ink">First upload {{ strtolower(collect($missing)->join(', ', ' and ')) }}.</span>@endif
             </p>
         @elseif($turn === 'gmu')
             <p class="text-[13px] text-muted-foreground">
                 {{ $wait }}
-                @if($withGmu && $unforwarded->isEmpty()) Sending it to the reviewers starts round {{ $round + 1 }}: every version uploaded so far is kept for the record, and the tracks that don't yet support it are asked by email. @endif
+                @if($withGmu && $unforwarded->isEmpty()) Name a reviewer for each review still to support it, below. @endif
                 @if($complete) Sending it to the DRCP asks them by email to clear it; their clearance goes straight to the Director General. @endif
             </p>
         @endif
@@ -459,52 +451,86 @@
             @endif
         </x-card>
 
-        @if($seesReviews)
-            <x-card title="Internal review" :description="'Three tracks run side by side' . ($round ? ', round ' . $round : '') . '. Their comments reach the GMU coordinator first; she forwards them to the team.'" flush>
-                <div class="overflow-x-auto">
-                    <table class="data-table min-w-[700px]">
-                        <thead><tr><th class="w-[14%]">Track</th><th class="w-[20%]">Reviewer</th><th class="w-[18%]">Decision</th><th class="w-[10%]">Score</th><th>Comments</th></tr></thead>
-                        <tbody>
-                            @foreach($tracks as $key => $label)
-                                @php $review = $proposal->reviews->firstWhere('review_type', $key); [$dLabel, $dTone] = $decisions[$review?->status ?? 'pending'] ?? $decisions['pending']; @endphp
-                                <tr>
-                                    <td>{{ $label }}</td>
-                                    <td>{!! $review?->reviewer ? e($review->reviewer->name) : '<span class="text-muted-foreground">Not filed</span>' !!}</td>
-                                    <td><x-badge :tone="$dTone" dot>{{ $dLabel }}</x-badge></td>
-                                    <td class="font-mono text-[12.5px]">{{ $review?->score ? $review->score . ' / 10' : 'n/a' }}</td>
-                                    <td class="text-gray-700">{{ $review?->comments ?: '—' }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-                @if($canReview && $userReview !== null)
-                    <form method="POST" action="{{ route('proposals.review', $proposal) }}" id="my-review" class="space-y-4 border-t border-border p-4">
+        @if($seesReviews && ($round > 0 || $withGmu))
+            <x-card title="Internal review" id="reviewers" flush
+                :description="$withGmu && $unforwarded->isEmpty() ? 'Name one reviewer for each review still to support it: a scientist for the technical review, a finance officer for the budget. Nobody on the team.' : 'Two reviews' . ($round ? ', round ' . $round : '') . '. Each reviewer sees only their own; their comments reach the GMU coordinator first.'">
+                @if($isCoordinator && $withGmu && $unforwarded->isEmpty())
+                    @php $toAsk = collect(App\Models\Proposal::TRACKS)->reject(fn ($l, $t) => $proposal->reviews->firstWhere('review_type', $t)?->status === 'approved'); @endphp
+                    <form method="POST" action="{{ route('proposals.send-to-reviewers', $proposal) }}" class="space-y-4 p-4">
                         @csrf
-                        <p class="text-sm font-semibold">Your {{ strtolower($tracks[$userReview->review_type] ?? '') }} review, round {{ max(1, $round) }}</p>
-                        <div class="grid gap-4 sm:grid-cols-[1fr_140px]">
-                            <x-field label="Decision" name="status" required>
-                                <select id="status" name="status" class="select" required>
-                                    @foreach(['approved' => 'Supports it', 'needs_revision' => 'Asks for changes', 'rejected' => 'Does not support it'] as $value => $label)
-                                        <option value="{{ $value }}" @selected(old('status', $userReview->status) === $value)>{{ $label }}</option>
-                                    @endforeach
-                                </select>
-                            </x-field>
-                            <x-field label="Score" name="score" optional help="1 to 10">
-                                <input id="score" type="number" name="score" min="1" max="10" class="input font-mono" value="{{ old('score', $userReview->score) }}">
-                            </x-field>
+                        <div class="grid gap-4 sm:grid-cols-2">
+                            @foreach(App\Models\Proposal::TRACKS as $t => $label)
+                                @php $was = $proposal->reviews->firstWhere('review_type', $t); @endphp
+                                @if($toAsk->has($t))
+                                    <x-field :label="$label" :name="'reviewers.' . $t" required :help="$t === 'budget' ? 'Finance officers' : 'Staff and research scientists'">
+                                        <select id="reviewers-{{ $t }}" name="reviewers[{{ $t }}]" class="select" required>
+                                            <option value="">Choose a reviewer</option>
+                                            @foreach($reviewerChoices[$t] ?? [] as $person)
+                                                <option value="{{ $person->id }}" @selected((int) old('reviewers.' . $t, $was?->reviewer_id) === $person->id)>{{ collect([$person->name, $person->research_center])->filter()->implode(' · ') }}</option>
+                                            @endforeach
+                                        </select>
+                                    </x-field>
+                                @else
+                                    <div class="flex flex-col gap-1">
+                                        <span class="label">{{ $label }}</span>
+                                        <p class="flex items-center gap-1.5 text-[13.5px]"><x-icon name="check-circle" class="size-4 text-pass" />Supports it{{ $was?->reviewer ? ': ' . $was->reviewer->name : '' }}. Not asked again.</p>
+                                    </div>
+                                @endif
+                            @endforeach
                         </div>
-                        <x-field label="Comments" name="comments" required help="At least 20 characters. Write them for the team: the coordinator forwards them as you wrote them.">
-                            <textarea id="comments" name="comments" rows="3" class="textarea" required minlength="20">{{ old('comments', $userReview->comments) }}</textarea>
-                        </x-field>
                         <div class="flex flex-wrap items-center justify-between gap-3">
-                            <p class="text-[13px] text-muted-foreground">Your review goes to the GMU coordinator by email. She decides when the team reads it. When all three tracks support it, she sends it to the DRCP.</p>
-                            <button type="submit" class="{{ $action }}">Submit my review</button>
+                            <p class="text-[13px] text-muted-foreground">Due by the end of <span class="font-medium text-foreground">{{ \Illuminate\Support\Carbon::parse($reviewDue)->format('j M Y') }}</span>: the first 60% of the time to the call's review date, the rest for the team's revision. Each reviewer is told by email. This starts round {{ $round + 1 }}, and every version uploaded so far is kept for the record.</p>
+                            <button type="submit" class="{{ $action }}"><x-icon name="send" />Send to the reviewers</button>
                         </div>
                     </form>
                 @endif
+                @if($round > 0)
+                    <div class="overflow-x-auto {{ $isCoordinator && $withGmu && $unforwarded->isEmpty() ? 'border-t border-border' : '' }}">
+                        <table class="data-table min-w-[640px]">
+                            <thead><tr><th class="w-[18%]">Review</th><th class="w-[24%]">Reviewer</th><th class="w-[16%]">Due</th><th class="w-[16%]">Decision</th><th>Comments</th></tr></thead>
+                            <tbody>
+                                @foreach(App\Models\Proposal::TRACKS as $t => $label)
+                                    @php $review = $proposal->reviews->firstWhere('review_type', $t); [$dLabel, $dTone] = $decisions[$review?->status ?? 'pending'] ?? $decisions['pending']; $late = $review?->isLate(); @endphp
+                                    <tr>
+                                        <td>{{ $label }}</td>
+                                        <td>
+                                            @if($review?->reviewer)
+                                                {{ $review->reviewer->name }}
+                                            @else
+                                                <span class="font-medium text-warn-ink">No reviewer</span>
+                                                @if($review?->declined_reason)<span class="block text-[12.5px] text-muted-foreground">Can't review · {{ $review->declined_reason }}</span>@endif
+                                            @endif
+                                            @if($isCoordinator && $proposal->status === 'internal_review' && $review && $review->status !== 'approved')
+                                                <form method="POST" action="{{ route('proposals.assign-reviewer', $proposal) }}" x-data="{ open: {{ $review->reviewer ? 'false' : 'true' }} }" class="mt-1.5">
+                                                    @csrf
+                                                    <input type="hidden" name="track" value="{{ $t }}">
+                                                    <button type="button" x-show="! open" x-on:click="open = true" class="text-[12.5px] text-primary hover:underline">Change</button>
+                                                    <div x-show="open" x-cloak class="flex items-center gap-1.5">
+                                                        <select name="reviewer_id" class="select h-8 text-[13px]" required aria-label="Reviewer for the {{ strtolower($label) }}">
+                                                            <option value="">Choose</option>
+                                                            @foreach($reviewerChoices[$t] ?? [] as $person)
+                                                                @continue($person->id === $review->reviewer_id)
+                                                                <option value="{{ $person->id }}">{{ collect([$person->name, $person->research_center])->filter()->implode(' · ') }}</option>
+                                                            @endforeach
+                                                        </select>
+                                                        <x-button type="submit" size="sm">Name</x-button>
+                                                    </div>
+                                                </form>
+                                            @endif
+                                        </td>
+                                        <td class="{{ $late ? 'font-medium text-danger-ink' : '' }}">{{ $review?->due_on ? DonorLook::date($review->due_on) . ($late ? ' · late' : '') : '—' }}</td>
+                                        <td><x-badge :tone="$dTone" dot>{{ $dLabel }}</x-badge></td>
+                                        <td class="whitespace-pre-line text-gray-700">{{ $review?->comments ?: '—' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
             </x-card>
+        @endif
 
+        @if($seesReviews)
             {{-- The coordinator forwards comments, as written, with her cover note. --}}
             @if(($isCoordinator || $canPrepare) && ($unforwarded->isNotEmpty() || $withGmu))
                 <x-card title="Forward to the PI" id="forward"
@@ -652,7 +678,7 @@
                     </p>
                 </form>
             @else
-                <p class="pt-1.5 text-[13px] text-muted-foreground">The GMU coordinator sends it to the DRCP once all three reviews support it. The DG signs the letter of support when approving.</p>
+                <p class="pt-1.5 text-[13px] text-muted-foreground">The GMU coordinator sends it to the DRCP once both reviews support it. The DG signs the letter of support when approving.</p>
             @endif
         </x-card>
 

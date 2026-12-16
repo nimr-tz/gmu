@@ -20,11 +20,10 @@ class User extends Authenticatable
     /** Roles that lead or contribute to research. */
     public const RESEARCH_ROLES = ['pi', 'research_scientist'];
 
-    /** Which review track each role owns in the internal review workflow. */
-    public const REVIEW_TRACKS = [
-        'research_scientist' => 'technical',
-        'legal_officer'      => 'compliance',
-        'finance_officer'    => 'budget',
+    /** The roles that may be named to each track. */
+    public const TRACK_ROLES = [
+        'technical' => ['pi', 'research_scientist'],
+        'budget'    => ['finance_officer'],
     ];
 
     /**
@@ -161,12 +160,6 @@ class User extends Authenticatable
     public function isResearcher(): bool
     {
         return $this->hasAnyRole(self::RESEARCH_ROLES);
-    }
-
-    /** The review track this user owns, or null if they review nothing. */
-    public function reviewTrack(): ?string
-    {
-        return self::REVIEW_TRACKS[$this->role?->name] ?? null;
     }
 
     public function proposals()

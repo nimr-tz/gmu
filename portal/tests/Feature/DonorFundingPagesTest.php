@@ -87,9 +87,15 @@ class DonorFundingPagesTest extends TestCase
             }
             foreach (Proposal::all() as $proposal) {
                 if ($user->can('view', $proposal)) {
-                    $this->actingAs($user)->get(route('proposals.show', $proposal))->assertOk()->assertSee($proposal->reference());
+                    // A named reviewer is taken to their own review page.
+                    $this->actingAs($user)->followingRedirects()->get(route('proposals.show', $proposal))->assertOk()->assertSee($proposal->reference());
                 }
             }
+        }
+
+        // The reviewers' own list (the owner, 16 Dec 2026).
+        foreach (['scientist@nimr.or.tz', 'finance@nimr.or.tz'] as $email) {
+            $this->actingAs($this->as($email))->get(route('proposal-reviews.index'))->assertOk()->assertSee('Reviews for you');
         }
 
         $gmu = $this->coordinator();

@@ -15,7 +15,7 @@ class SendDonorCallNotices extends Command
 {
     protected $signature = 'gmu:donor-call-notices';
 
-    protected $description = 'Announce donor calls on their opening date, remind staff before the interest deadline, flag late drafts';
+    protected $description = 'Announce donor calls on their opening date, remind staff before the interest deadline, flag late drafts and late reviews';
 
     public function handle(DonorCalls $calls, \App\Services\DonorProposals $proposals): int
     {
@@ -34,7 +34,15 @@ class SendDonorCallNotices extends Command
                 $late += (int) $proposals->tellIfDraftLate($proposal);
             });
 
-        $this->info(sprintf('%s: %d %s announced, %d reminders sent, %d late %s flagged.', now()->format('j M Y H:i'), $opened, $opened === 1 ? 'call' : 'calls', $reminded, $late, $late === 1 ? 'draft' : 'drafts'));
+        // A review past its due day: the reviewer and the coordinator are told once (the owner, 16 Dec 2026).
+        $lateReviews = 0;
+        \App\Models\ProposalReview::with('proposal', 'reviewer')->whereNull('late_told_at')->whereNotNull('reviewer_id')->where('status', 'pending')
+            ->whereIn('review_type', array_keys(\App\Models\Proposal::TRACKS))->whereDate('due_on', '<', today())
+            ->each(function (\App\Models\ProposalReview $review) use ($proposals, &$lateReviews) {
+                $lateReviews += (int) $proposals->tellIfReviewLate($review);
+            });
+
+        $this->info(sprintf('%s: %d %s announced, %d reminders sent, %d late %s and %d late %s flagged.', now()->format('j M Y H:i'), $opened, $opened === 1 ? 'call' : 'calls', $reminded, $late, $late === 1 ? 'draft' : 'drafts', $lateReviews, $lateReviews === 1 ? 'review' : 'reviews'));
 
         return self::SUCCESS;
     }

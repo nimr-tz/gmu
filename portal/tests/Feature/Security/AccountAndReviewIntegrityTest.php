@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Security;
 
+use App\Models\Proposal;
 use App\Models\ProposalReview;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -75,16 +76,23 @@ class AccountAndReviewIntegrityTest extends TestCase
 
     // ── H2: nobody reviews their own proposal ───────────────────────────────
 
+    /** The coordinator names a reviewer for a track (the owner, 16 Dec 2026). */
+    private function named(Proposal $proposal, User $reviewer, string $track = 'technical'): void
+    {
+        ProposalReview::updateOrCreate(['proposal_id' => $proposal->id, 'review_type' => $track],
+            ['reviewer_id' => $reviewer->id, 'status' => 'pending', 'due_on' => now()->addDays(5)->toDateString()]);
+    }
+
     public function test_a_reviewer_cannot_review_their_own_proposal(): void
     {
         $scientist = $this->user('research_scientist');
         $proposal  = $this->proposal($scientist, null, ['status' => 'internal_review']);
+        $this->named($proposal, $scientist); // even if named by mistake
 
         $this->actingAs($scientist)
-            ->post(route('proposals.review', $proposal), [
-                'status'   => 'approved',
+            ->post(route('proposal-reviews.store', $proposal), [
+                'decision' => 'approved',
                 'comments' => 'This proposal is excellent and I approve it fully.',
-                'score'    => 10,
             ])
             ->assertForbidden();
 
@@ -97,12 +105,12 @@ class AccountAndReviewIntegrityTest extends TestCase
     {
         $scientist = $this->user('research_scientist');
         $proposal  = $this->proposal($this->user('pi'), null, ['status' => 'internal_review']);
+        $this->named($proposal, $scientist);
 
         $this->actingAs($scientist)
-            ->post(route('proposals.review', $proposal), [
-                'status'   => 'approved',
+            ->post(route('proposal-reviews.store', $proposal), [
+                'decision' => 'approved',
                 'comments' => 'Methodology is sound and the team has the right expertise.',
-                'score'    => 8,
             ])
             ->assertRedirect();
 
@@ -111,19 +119,20 @@ class AccountAndReviewIntegrityTest extends TestCase
         $this->assertSame($scientist->id, $review->reviewer_id);
     }
 
-    public function test_a_role_without_a_review_track_cannot_review(): void
+    public function test_only_the_named_reviewer_can_review(): void
     {
-        $secretary = $this->user('secretary');
-        $proposal  = $this->proposal($this->user('pi'), null, ['status' => 'internal_review']);
+        $proposal = $this->proposal($this->user('pi'), null, ['status' => 'internal_review']);
+        $this->named($proposal, $this->user('research_scientist'));
 
-        $this->actingAs($secretary)
-            ->post(route('proposals.review', $proposal), [
-                'status'   => 'approved',
-                'comments' => 'Looks good to me, approving on behalf of the office.',
-            ])
-            ->assertForbidden();
+        foreach (['secretary', 'research_scientist', 'finance_officer', 'legal_officer'] as $role) {
+            $this->actingAs($this->user($role))
+                ->post(route('proposal-reviews.store', $proposal), [
+                    'decision' => 'approved',
+                    'comments' => 'Looks good to me, approving on behalf of the office.',
+                ])
+                ->assertForbidden();
+        }
     }
-
     // ── H3: FCOI confidentiality ────────────────────────────────────────────
 
     public function test_conflict_disclosures_are_hidden_from_other_staff(): void

@@ -282,8 +282,8 @@ class DemoDataSeeder extends Seeder
             $proposals[$key] = $proposal;
         }
 
-        // The proposal in review has two of three tracks done — a realistic
-        // half-finished state for the reviewer screens.
+        // The proposal in review has its technical review done and the budget still
+        // with the finance officer: a half-finished state for the reviewer screens.
         return $proposals;
     }
 
@@ -301,10 +301,10 @@ class DemoDataSeeder extends Seeder
 
     private function reviews(Proposal $proposal, array $people, string $status): void
     {
+        // Two reviews (the owner, 16 Dec 2026): a scientist and the finance officer.
         $tracks = [
-            'technical'  => $people['scientist'],
-            'compliance' => $people['legal'],
-            'budget'     => $people['finance'],
+            'technical' => $people['scientist'],
+            'budget'    => $people['finance'],
         ];
 
         $complete = in_array($status, ['awarded', 'declined', 'approved', 'submitted'], true);
@@ -316,8 +316,10 @@ class DemoDataSeeder extends Seeder
             ProposalReview::firstOrCreate(
                 ['proposal_id' => $proposal->id, 'review_type' => $track],
                 [
-                    'reviewer_id' => $done ? $reviewer->id : null,
+                    'reviewer_id' => $reviewer->id,
                     'status'      => $done ? 'approved' : 'pending',
+                    'assigned_at' => $done ? now()->subMonths(5) : now()->subDays(3),
+                    'due_on'      => $done ? now()->subMonths(5)->toDateString() : now()->addDays(4)->toDateString(),
                     'comments'    => $done ? 'Reviewed against the donor guidelines and NIMR research priorities. No blocking concerns.' : null,
                     'score'       => $done ? 8 : null,
                     'reviewed_at' => $done ? now()->subMonths(5) : null,
@@ -736,7 +738,8 @@ class DemoDataSeeder extends Seeder
         $this->demoDocument($one, $people['pi_tb'], 'budget', 'Budget and justification', 1, null, 4);
 
         // 4. In review, round 2: round 1's budget review asked for changes, the coordinator
-        //    forwarded it, the PI uploaded v2; technical and compliance already support it.
+        //    forwarded it, the PI uploaded v2; the technical review already supports it, and the
+        //    finance officer has the budget again, due in five days.
         $adol = $this->resetProposal($proposals['adol_review'], $people, ['lead_pi_id' => $people['pi_hiv']->id, 'status' => 'internal_review', 'review_round' => 2]);
         $adol->teamMembers()->create(['user_id' => $people['junior_a']->id, 'role' => 'co_investigator']);
         $adol->teamMembers()->create(['user_id' => $people['pi_tb']->id, 'role' => 'collaborator']);
@@ -748,12 +751,11 @@ class DemoDataSeeder extends Seeder
 
         $round1 = [
             ['technical', 'scientist', 'approved', 8, 'The design is sound and the retention outcome is well defined. 600 adolescents across 12 clinics gives enough power for the primary outcome.'],
-            ['compliance', 'legal', 'approved', 8, 'Meets the foundation\'s eligibility and indirect cost rules. The data sharing plan matches NIMR policy; ethics approval is planned before enrolment.'],
             ['budget', 'finance', 'needs_revision', 5, 'Personnel is 41% of direct costs; the call caps it at 30%. Field allowances in year 2 are counted twice. Please revise the budget and its justification.'],
         ];
         $forward = $adol->forwards()->create([
             'sent_by' => $people['coordinator']->id, 'sends_back' => true,
-            'note' => 'Dear Zawadi, the technical and compliance reviews support the proposal. The budget review asks for two changes, below. Please upload the revised budget by Friday and send it back to GMU.',
+            'note' => 'Dear Zawadi, the technical review supports the proposal. The budget review asks for two changes, below. Please upload the revised budget by Friday and send it back to GMU.',
         ]);
         $forward->forceFill(['created_at' => now()->subDays(12), 'updated_at' => now()->subDays(12)])->save();
         foreach ($round1 as [$track, $who, $decision, $score, $comments]) {
@@ -765,6 +767,8 @@ class DemoDataSeeder extends Seeder
                     'comments' => $comments, 'score' => $score, 'reviewed_at' => now()->subDays(16)]);
             }
         }
+        $adol->reviews()->where('review_type', 'budget')->update(['reviewer_id' => $people['finance']->id, 'status' => 'pending', 'comments' => null,
+            'score' => null, 'reviewed_at' => null, 'assigned_at' => now()->subDays(6), 'due_on' => now()->addDays(5)->toDateString()]);
     }
 
     /** Put a walkthrough proposal back to a clean start: no team, files, reviews or history. */
@@ -776,7 +780,8 @@ class DemoDataSeeder extends Seeder
         $proposal->reviewEntries()->delete();
         $proposal->forwards()->delete();
         $proposal->approvals()->delete();
-        $proposal->reviews()->update(['reviewer_id' => null, 'status' => 'pending', 'comments' => null, 'score' => null, 'reviewed_at' => null]);
+        $proposal->reviews()->whereNotIn('review_type', array_keys(Proposal::TRACKS))->delete();
+        $proposal->reviews()->update(['reviewer_id' => null, 'status' => 'pending', 'comments' => null, 'score' => null, 'reviewed_at' => null, 'due_on' => null, 'assigned_at' => null, 'declined_reason' => null, 'late_told_at' => null]);
 
         $proposal->update($state + [
             'assigned_officer_id' => $people['coordinator']->id,
