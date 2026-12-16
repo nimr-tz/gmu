@@ -46,6 +46,9 @@
     $size = fn ($bytes) => $bytes >= 1048576 ? round($bytes / 1048576, 1) . ' MB' : max(1, round($bytes / 1024)) . ' KB';
     $years = fn ($u) => ($s = $u?->serviceLength()) ? $s['years'] . ' ' . Str::plural('year', $s['years']) . ' at NIMR' : 'Years at NIMR not recorded';
     $pi = $proposal->leadPi?->name ?? 'the lead PI';
+    $frozen = $proposal->isFrozen();
+    $approver = $user->hasAnyRole(['drcp', 'dg']);
+    $hasLetter = $proposal->documents->contains('document_type', 'letter_of_support');
 
     // Whose turn it is, and the line everyone else reads.
     $turn = match (true) {
@@ -53,20 +56,21 @@
         $isCoordinator && ($unforwarded->isNotEmpty() || $withGmu || ($proposal->status === 'internal_review' && $complete)) => 'gmu',
         $awaiting === 'drcp' && $proposal->status === 'approved' && $canApproveDrcp => 'drcp',
         $awaiting === 'dg' && $proposal->status === 'approved' && $canApproveDg => 'dg',
-        $proposal->status === 'approved' && $awaiting === null && $canPrepare => 'cleared',
+        $frozen && ! $proposal->sent_to_pi_at && $canPrepare => 'handover',
         $proposal->status === 'awarded' && $user->can('create', App\Models\Award::class) => 'awarded',
         default => null,
     };
     $wait = match (true) {
         $withTeam && $proposal->returned_at !== null => 'GMU has sent comments back. Waiting on the lead PI, ' . $pi . ', to revise and send it back to GMU.',
         $withTeam => 'The team is writing. Waiting on the lead PI, ' . $pi . ', to send it to GMU for review.',
-        $withGmu && $unforwarded->isNotEmpty() => 'Returned by the ' . ($unforwarded->last()->source === 'dg' ? 'Director General' : 'DRCP') . '. Waiting on the GMU coordinator to forward the comments to the team.',
+        $withGmu && $unforwarded->isNotEmpty() => (in_array($unforwarded->last()->source, ['drcp', 'dg'], true) ? 'Taken back from the ' . ($unforwarded->last()->source === 'dg' ? 'Director General' : 'DRCP') . ' with their concerns' : 'Reviews are in') . '. Waiting on the GMU coordinator to forward the comments to the team.',
         $withGmu => 'With GMU. Waiting on the GMU coordinator to send it to the reviewers.',
         $proposal->status === 'internal_review' && $complete => 'Both reviews support it. Waiting on the GMU coordinator to send it to the DRCP.',
         $proposal->status === 'internal_review' => 'With the internal reviewers (round ' . max(1, $round) . '). ' . $done . ' of 2 support it. Their comments go to the GMU coordinator first.',
-        $awaiting === 'drcp' => 'Waiting on the DRCP to clear it.',
-        $awaiting === 'dg' => 'Cleared by the DRCP. Waiting on the Director General to approve it and sign the letter of support.',
-        $proposal->status === 'approved' => 'Approved by the Director General. GMU records the date it goes to the donor.',
+        $awaiting === 'drcp' => 'Waiting on the DRCP to approve it.',
+        $awaiting === 'dg' => 'Approved by the DRCP. Waiting on the Director General to approve it, which signs NIMR’s letter of support.',
+        $proposal->status === 'approved' && $proposal->sent_to_pi_at => 'Sent to ' . $pi . ' on ' . DonorLook::date($proposal->sent_to_pi_at) . ' with everything to apply. The PI applies to ' . ($call?->donor?->name ?? 'the donor') . ($call?->deadline ? ' by ' . DonorLook::date($call->deadline) : '') . ', outside the portal.',
+        $proposal->status === 'approved' => 'Approved by the Director General; the versions are final. Waiting on the planning officer to upload the signed letter of support and send everything to ' . $pi . '.',
         $proposal->status === 'submitted' => 'Sent to ' . ($call?->donor?->name ?? 'the donor') . ($proposal->submitted_at ? ' on ' . DonorLook::date($proposal->submitted_at) : '') . '. Waiting on the donor’s decision; GMU records the outcome.',
         $proposal->status === 'awarded' => 'Awarded' . ($proposal->outcome_date ? ' on ' . DonorLook::date($proposal->outcome_date) : '') . '. ' . ($proposal->award ? 'The award is set up.' : 'GMU is setting up the award.'),
         $proposal->status === 'declined' => 'The donor did not fund this proposal' . ($proposal->outcome_date ? ' (decision ' . DonorLook::date($proposal->outcome_date) . ')' : '') . '. Donor feedback is in the outcome notes.',
@@ -79,8 +83,9 @@
     $steps = [
         ['Team writes and sends to GMU', $withTeam ? ($proposal->returned_at ? 'Revising after comments' : 'Writing now') : ($round > 0 || $past ? 'Sent' : 'Waiting on GMU'), $withTeam ? 'now' : 'done'],
         ['Internal review', $complete ? 'Both reviews support it' : ($round ? 'Round ' . $round . ': ' . $done . ' of 2 support it' : 'The coordinator sends it'), $complete ? 'done' : ($proposal->status === 'internal_review' || $withGmu ? 'now' : 'later')],
-        ['DRCP clearance', $approval('drcp')?->status === 'approved' ? 'Cleared ' . DonorLook::date($approval('drcp')->decided_at) : ($proposal->sent_to_drcp_at ? 'Sent by GMU ' . DonorLook::date($proposal->sent_to_drcp_at) : 'The coordinator sends it after review'), $approval('drcp')?->status === 'approved' ? 'done' : ($awaiting === 'drcp' && $proposal->status === 'approved' ? 'now' : 'later')],
-        ['Director General approval and letter of support', $approval('dg')?->status === 'approved' ? 'Approved ' . DonorLook::date($approval('dg')->decided_at) . ($approval('dg')->letter_of_support_issued ? ' · letter signed' : '') : 'Straight after the DRCP clears it', $approval('dg')?->status === 'approved' ? 'done' : ($awaiting === 'dg' && $proposal->status === 'approved' ? 'now' : 'later')],
+        ['DRCP approval', $approval('drcp')?->status === 'approved' ? 'Approved ' . DonorLook::date($approval('drcp')->decided_at) : ($proposal->sent_to_drcp_at ? 'Sent by GMU ' . DonorLook::date($proposal->sent_to_drcp_at) : 'The coordinator sends it after review'), $approval('drcp')?->status === 'approved' ? 'done' : ($awaiting === 'drcp' && $proposal->status === 'approved' ? 'now' : 'later')],
+        ['Director General approval and letter of support', $approval('dg')?->status === 'approved' ? 'Approved ' . DonorLook::date($approval('dg')->decided_at) . ($approval('dg')->letter_of_support_issued ? ' · letter signed' : '') : 'Straight after the DRCP approves it', $approval('dg')?->status === 'approved' ? 'done' : ($awaiting === 'dg' && $proposal->status === 'approved' ? 'now' : 'later')],
+        ['Sent to the PI', $proposal->sent_to_pi_at ? DonorLook::date($proposal->sent_to_pi_at) . ' · the PI applies to the donor' : 'With the signed letter of support', $proposal->sent_to_pi_at ? 'done' : ($frozen ? 'now' : 'later')],
     ];
     $dot = ['done' => 'border-primary bg-primary', 'now' => 'border-warn bg-warn', 'later' => 'border-gray-300 bg-card'];
 @endphp
@@ -137,15 +142,24 @@
                     @endif
                     @break
                 @case('drcp')
-                    <button type="submit" form="approval-form" name="status" value="approved" class="{{ $action }}">Clear for the Director General</button>
-                    <x-button type="submit" form="approval-form" name="status" value="returned">Return to GMU</x-button>
-                    @break
                 @case('dg')
-                    <button type="submit" form="approval-form" name="status" value="approved" class="{{ $action }}">Approve and sign letter of support</button>
-                    <x-button type="submit" form="approval-form" name="status" value="returned">Return to GMU</x-button>
+                    <form method="POST" action="{{ route('proposals.approval', $proposal) }}" x-data x-on:submit="if (! confirm(@js($turn === 'dg' ? 'Approve this proposal? This signs NIMR’s letter of support, and the versions become final.' : 'Approve this proposal? It goes straight to the Director General.'))) $event.preventDefault()">
+                        @csrf
+                        <input type="hidden" name="level" value="{{ $turn }}">
+                        <x-button type="submit" variant="pass" icon="check">Approve</x-button>
+                    </form>
+                    <x-button :href="route('proposal-approvals.index')" icon="layers">The whole call</x-button>
                     @break
-                @case('cleared')
-                    <a href="{{ route('proposals.edit', $proposal) }}" class="{{ $action }}">Record submission to donor</a>
+                @case('handover')
+                    @if($hasLetter)
+                        <form method="POST" action="{{ route('proposals.send-to-pi', $proposal) }}" x-data x-on:submit="if (! confirm(@js('Send ' . $pi . ' everything to apply with? They get an email with the pack.'))) $event.preventDefault()">
+                            @csrf
+                            <button type="submit" class="{{ $action }}"><x-icon name="send" />Send to the PI</button>
+                        </form>
+                    @else
+                        <a href="#documents" class="{{ $action }}"><x-icon name="upload" />Upload the signed letter of support</a>
+                    @endif
+                    <x-button :href="route('proposals.pack', $proposal)" icon="download">Download the pack</x-button>
                     @break
                 @case('awarded')
                     @if($proposal->award)
@@ -162,6 +176,10 @@
                 @if($junior['required'] && ! $junior['met']) <span class="font-medium text-warn-ink">First add a junior member: the call needs one with fewer than {{ $junior['years'] }} years at NIMR.</span>@endif
                 @if($missing) <span class="font-medium text-warn-ink">First upload {{ strtolower(collect($missing)->join(', ', ' and ')) }}.</span>@endif
             </p>
+        @elseif(in_array($turn, ['drcp', 'dg'], true))
+            <p class="text-[13px] text-muted-foreground">{{ $turn === 'dg' ? 'Approving signs NIMR’s letter of support. The versions become final, and GMU sends the PI everything to apply with.' : 'Approving sends it straight to the Director General, who is told by email.' }} If you have concerns, raise them with the GMU coordinator: she can take it back and pass them to the team.</p>
+        @elseif($turn === 'handover')
+            <p class="text-[13px] text-muted-foreground">{{ $hasLetter ? 'The signed letter of support is uploaded.' : 'First upload the signed letter of support under Proposal documents.' }} Sending tells {{ $pi }} by email that it is approved, with the pack to download: the final version of each document and the letter. Pre-award ends there; the PI applies to the donor outside the portal.</p>
         @elseif($turn === 'gmu')
             <p class="text-[13px] text-muted-foreground">
                 {{ $wait }}
@@ -198,7 +216,12 @@
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Amount requested</dt><dd class="font-mono text-sm">{{ $amount ?? '—' }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">GMU officer</dt><dd class="text-sm font-medium">{{ $proposal->assignedOfficer?->name ?? 'Not assigned' }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Target submission</dt><dd class="text-sm font-medium">{{ DonorLook::date($proposal->target_submission_date) }}</dd></div>
-                <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Submitted to donor</dt><dd class="text-sm font-medium">{!! $proposal->submitted_at ? e(DonorLook::date($proposal->submitted_at)) : '<span class="text-muted-foreground">Not yet</span>' !!}</dd></div>
+                @if($proposal->submitted_at)
+                    <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Submitted to donor</dt><dd class="text-sm font-medium">{{ DonorLook::date($proposal->submitted_at) }}</dd></div>
+                @else
+                    {{-- Pre-award ends when GMU sends the PI everything; the PI applies outside the portal. --}}
+                    <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Sent to the PI</dt><dd class="text-sm font-medium">{!! $proposal->sent_to_pi_at ? e(DonorLook::date($proposal->sent_to_pi_at)) : '<span class="text-muted-foreground">Not yet</span>' !!}</dd></div>
+                @endif
             </dl>
             @if($proposal->outcome_notes)
                 <div class="mt-3.5 rounded-lg bg-muted px-3 py-2.5 text-[13.5px]"><span class="text-muted-foreground">Outcome notes:</span> {{ $proposal->outcome_notes }}</div>
@@ -385,7 +408,7 @@
                             <x-field label="Title" name="title"><input id="title" name="title" class="input" required maxlength="255" value="{{ old('title') }}"></x-field>
                             <x-field label="Type" name="document_type" help="A file of the same type becomes its next version">
                                 <select id="document_type" name="document_type" class="select" required>
-                                    @foreach($documentTypes as $key => $label)<option value="{{ $key }}" @selected(old('document_type') === $key)>{{ $label }}</option>@endforeach
+                                    @foreach($frozen ? ['letter_of_support' => $documentTypes['letter_of_support']] : $documentTypes as $key => $label)<option value="{{ $key }}" @selected(old('document_type') === $key)>{{ $label }}</option>@endforeach
                                 </select>
                             </x-field>
                             @if($outsiders->isNotEmpty())
@@ -405,8 +428,16 @@
                     </div>
                 </x-slot:actions>
             @endif
+            @if($frozen)
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2.5 text-[13px]">
+                    <span class="inline-flex items-center gap-1.5 text-gray-700"><x-icon name="lock" class="size-3.5" />Final: the versions the Director General approved{{ $proposal->sent_to_pi_at ? ', sent to the PI' : '' }}.</span>
+                    <a href="{{ route('proposals.pack', $proposal) }}" class="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"><x-icon name="download" class="size-3.5" />Download the pack</a>
+                </div>
+            @elseif($approver)
+                <p class="border-b border-border px-4 py-2.5 text-[13px] text-muted-foreground">The latest version of each document.</p>
+            @endif
             {{-- The documents the donor asks for (the owner, 16 Dec 2026): all are needed before the PI sends it to GMU. --}}
-            @if($checklist)
+            @if($checklist && ! $frozen)
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5 text-[13px]">
                     <span class="text-muted-foreground">The donor asks for</span>
                     @foreach($checklist as [$label, $have])
@@ -423,7 +454,7 @@
                     <table class="data-table min-w-[640px]">
                         <thead><tr><th class="w-[44%]">Document</th><th class="w-[10%]">Version</th><th class="w-[20%]">Uploaded</th><th class="w-[20%]">Review</th>@if($canManage)<th class="w-10"><span class="sr-only">Delete</span></th>@endif</tr></thead>
                         <tbody>
-                            @foreach($proposal->documents->sortBy([['document_type', 'asc'], ['version', 'desc']]) as $document)
+                            @foreach(($approver || $frozen ? $proposal->finalDocuments() : $proposal->documents)->sortBy([['document_type', 'asc'], ['version', 'desc']]) as $document)
                                 <tr>
                                     <td><div class="flex min-w-0 flex-col">
                                         <a href="{{ route('proposals.documents.download', [$proposal, $document]) }}" class="font-medium text-foreground hover:text-primary">{{ $document->title }}</a>
@@ -619,7 +650,7 @@
 
         {{-- What the coordinator sent the team: the only way comments reach them. --}}
         @if($onTeam || $user->isGmuStaff())
-            <x-card :title="$onTeam && ! $user->isGmuStaff() ? 'Comments from GMU' : 'Sent to the PI'" flush
+            <x-card :title="$onTeam && ! $user->isGmuStaff() ? 'Comments from GMU' : 'Comments sent to the PI'" flush
                 description="Comments from the reviewers, the DRCP and the Director General reach the team through the GMU coordinator">
                 @forelse($proposal->forwards->sortByDesc('id') as $forward)
                     <div class="border-b border-gray-100 px-4 py-3.5 last:border-b-0">
@@ -666,19 +697,22 @@
                     @endif
                 @endforeach
             @endif
-            @if(in_array($turn, ['drcp', 'dg'], true))
-                <form method="POST" action="{{ route('proposals.approval', $proposal) }}" id="approval-form" class="mt-3 space-y-3 border-t border-border pt-3">
-                    @csrf
-                    <input type="hidden" name="level" value="{{ $turn }}">
-                    <x-field label="Comments" name="comments" help="Needed if you return it: say what should change. They go to the GMU coordinator, who forwards them to the team.">
-                        <textarea id="comments-approval" name="comments" rows="2" class="textarea">{{ old('comments') }}</textarea>
-                    </x-field>
-                    <p class="text-[13px] text-muted-foreground">
-                        {{ $turn === 'drcp' ? 'Clearing sends it straight to the Director General, who is told by email. Returning sends it to the GMU coordinator.' : 'Approving signs the letter of support; the PI and GMU are told by email. Returning sends it to the GMU coordinator.' }}
-                    </p>
-                </form>
+            @if($isCoordinator && $proposal->status === 'approved' && $awaiting)
+                {{-- The DRCP and the DG raise concerns with her directly; she takes it back and forwards their words. --}}
+                <div class="mt-2 border-t border-border pt-3" x-data="{ open: @js($errors->has('concerns')) }">
+                    <button type="button" class="flex w-full items-center justify-between gap-2 text-left text-[13px] font-medium text-muted-foreground hover:text-foreground" x-on:click="open = ! open" :aria-expanded="open">
+                        <span>Take it back from the {{ $awaiting === 'dg' ? 'Director General' : 'DRCP' }}</span><x-icon name="chevron-down" class="size-4 transition-transform" ::class="open && 'rotate-180'" />
+                    </button>
+                    <form method="POST" action="{{ route('proposals.take-back', $proposal) }}" class="mt-2.5 space-y-2.5" x-show="open" x-cloak>
+                        @csrf
+                        <x-field label="Their concerns" name="concerns" help="In their words. You forward them to the PI next, like a review.">
+                            <textarea id="concerns" name="concerns" rows="3" class="textarea" required>{{ old('concerns') }}</textarea>
+                        </x-field>
+                        <div class="flex justify-end"><x-button type="submit" variant="caution" icon="rotate-ccw">Take it back</x-button></div>
+                    </form>
+                </div>
             @else
-                <p class="pt-1.5 text-[13px] text-muted-foreground">The GMU coordinator sends it to the DRCP once both reviews support it. The DG signs the letter of support when approving.</p>
+                <p class="pt-1.5 text-[13px] text-muted-foreground">The GMU coordinator sends it to the DRCP once both reviews support it. The DG’s approval signs NIMR’s letter of support; then GMU sends the PI everything to apply with.</p>
             @endif
         </x-card>
 
@@ -693,6 +727,13 @@
                 @endif
                 <div><dt class="text-[12.5px] text-muted-foreground">Donor's deadline</dt><dd class="text-sm font-medium">{{ DonorLook::date($call?->deadline) }}</dd></div>
                 @if($proposal->sent_to_drcp_at)<div><dt class="text-[12.5px] text-muted-foreground">Sent to the DRCP</dt><dd class="text-sm font-medium">{{ DonorLook::date($proposal->sent_to_drcp_at) }}</dd></div>@endif
+                @foreach(['drcp' => [$call?->drcp_due, 'DRCP approves by'], 'dg' => [$call?->dg_due, 'DG approves by']] as $lvl => [$when, $label])
+                    @if($when)
+                        @php $stepLate = $awaiting === $lvl && $proposal->status === 'approved' && now()->gt($when->copy()->endOfDay()); @endphp
+                        <div><dt class="text-[12.5px] text-muted-foreground">{{ $label }}</dt><dd class="text-sm font-medium {{ $stepLate ? 'text-danger' : '' }}">{{ DonorLook::date($when) }}{{ $stepLate ? ' · late' : '' }}</dd></div>
+                    @endif
+                @endforeach
+                @if($proposal->sent_to_pi_at)<div><dt class="text-[12.5px] text-muted-foreground">Sent to the PI</dt><dd class="text-sm font-medium">{{ DonorLook::date($proposal->sent_to_pi_at) }}{{ $proposal->sentToPiBy ? ' by ' . $proposal->sentToPiBy->name : '' }}</dd></div>@endif
                 <div><dt class="text-[12.5px] text-muted-foreground">Last activity</dt><dd class="text-sm font-medium">{{ DonorLook::date($proposal->updated_at, true) }}</dd></div>
             </dl>
         </x-card>

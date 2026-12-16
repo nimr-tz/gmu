@@ -358,26 +358,28 @@ class ProposalWorkflowTest extends TestCase
         }
     }
 
-    public function test_a_return_from_the_drcp_comes_to_the_coordinator_who_forwards_it(): void
+    public function test_the_coordinator_takes_it_back_from_the_drcp_and_forwards_their_concerns(): void
     {
         $pi       = $this->user('pi');
         $drcp     = $this->user('drcp');
         $proposal = $this->proposal($pi, null, ['status' => 'approved', 'review_round' => 1, 'sent_to_drcp_at' => now()]);
-        foreach (['technical', 'compliance', 'budget'] as $track) {
+        foreach (['technical', 'budget'] as $track) {
             $proposal->reviews()->create(['review_type' => $track, 'status' => 'approved', 'reviewer_id' => $this->coordinator->id, 'reviewed_at' => now()]);
         }
 
-        // Returning needs a reason.
-        $this->actingAs($drcp)->post(route('proposals.approval', $proposal), ['level' => 'drcp', 'status' => 'returned'])->assertSessionHasErrors('comments');
+        // The DRCP has one button: a return is no longer theirs to make (the owner, 16 Dec 2026).
+        $this->actingAs($drcp)->post(route('proposals.approval', $proposal), ['level' => 'drcp', 'status' => 'returned', 'comments' => 'Too costly.'])->assertSessionHas('success');
+        $this->assertTrue($proposal->fresh()->load('approvals')->hasApprovalAt('drcp'));
 
-        $this->actingAs($drcp)->post(route('proposals.approval', $proposal), [
-            'level' => 'drcp', 'status' => 'returned', 'comments' => 'Budget exceeds the ceiling in the call.',
-        ])->assertRedirect();
+        // Concerns reach the coordinator directly; she takes it back from the DG, in their words.
+        $this->actingAs($this->user('planning_officer'))->post(route('proposals.take-back', $proposal), ['concerns' => 'x'])->assertForbidden();
+        $this->actingAs($this->coordinator)->post(route('proposals.take-back', $proposal), [])->assertSessionHasErrors('concerns');
+        $this->actingAs($this->coordinator)->post(route('proposals.take-back', $proposal), ['concerns' => 'Budget exceeds the ceiling in the call.'])->assertRedirect();
 
         $proposal->refresh();
         $this->assertSame('under_development', $proposal->status);
         $this->assertTrue($proposal->isWithGmu());
-        $this->assertTrue(GmuNotification::where('user_id', $this->coordinator->id)->where('type', 'proposal_returned')->exists());
+        $this->assertSame('dg', ProposalReviewEntry::sole()->source);
         $this->assertFalse(GmuNotification::where('user_id', $pi->id)->where('type', 'comments_forwarded')->exists());
 
         $this->actingAs($this->coordinator)->post(route('proposals.forward', $proposal), [

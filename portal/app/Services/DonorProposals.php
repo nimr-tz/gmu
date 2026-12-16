@@ -490,61 +490,129 @@ class DonorProposals
             $proposal->update(['status' => 'approved', 'sent_to_drcp_at' => now(), 'ready_for_review_at' => null, 'returned_at' => null]);
         });
 
-        $this->notifier->tell($this->notifier->withRole('drcp'), 'proposal_to_clear', 'Proposal to clear: ' . $proposal->reference(),
-            sprintf('The GMU coordinator has sent "%s" for institutional clearance. Both internal reviews support it. Clear it for the Director General, or return it with your comments.', $proposal->title),
-            $proposal, 'approval', 'Open and decide');
+        $this->notifier->tell($this->notifier->withRole('drcp'), 'proposal_to_clear', 'Proposal to approve: ' . $proposal->reference(),
+            trim(sprintf('The GMU coordinator has sent "%s", %s\'s proposal to %s, for your approval. Both internal reviews support it. Open it to see the call, the team and the final documents, then approve it for the Director General. %s',
+                $proposal->title, $proposal->leadPi?->name ?? 'the PI', $proposal->fundingCall?->donor?->name ?? 'the donor', $this->othersInCall($proposal))),
+            $proposal, 'approval', 'Open and approve');
         $this->notifier->tell($proposal->leadPi, 'proposal_status', 'Your proposal is with the DRCP',
-            sprintf('Both internal reviews support "%s". GMU has sent it to the DRCP for clearance.', $proposal->title), $proposal);
+            sprintf('Both internal reviews support "%s". GMU has sent it to the DRCP for approval.', $proposal->title), $proposal);
     }
 
     // ── The DRCP and the Director General ───────────────────────────────────
 
-    public function decide(Proposal $proposal, string $level, string $status, ?string $comments, User $by): ProposalApproval
+    /**
+     * The DRCP or the Director General approves (the owner, 16 Dec 2026): one button each.
+     * The DRCP's approval goes straight to the DG; the DG's signs NIMR's letter of support
+     * and freezes the versions. Concerns go to the coordinator directly, who can take it back.
+     */
+    public function decide(Proposal $proposal, string $level, User $by): ProposalApproval
     {
         if ($proposal->status !== 'approved' || $proposal->awaitingApprovalAt() !== $level) {
             throw new RuntimeException($level === 'dg' && ! $proposal->hasApprovalAt('drcp')
-                ? 'The DRCP has not cleared this proposal yet.'
-                : 'This proposal is not waiting on this decision.');
+                ? 'The DRCP has not approved this proposal yet.'
+                : 'This proposal is not waiting on your approval.');
         }
 
         $approval = ProposalApproval::updateOrCreate(
             ['proposal_id' => $proposal->id, 'level' => $level],
-            ['status' => $status, 'decided_by' => $by->id, 'decided_at' => now(), 'comments' => $comments ?: null,
-                'letter_of_support_issued' => $level === 'dg' && $status === 'approved']
+            ['status' => 'approved', 'decided_by' => $by->id, 'decided_at' => now(), 'comments' => null,
+                'letter_of_support_issued' => $level === 'dg']
         );
         $proposal->load('approvals');
-        $who = $level === 'dg' ? 'The Director General' : 'The DRCP';
-
-        if ($status === 'returned') {
-            // It comes back to the coordinator, who forwards the comments to the PI.
-            $proposal->reviewEntries()->create(['round' => max(1, (int) $proposal->review_round), 'source' => $level,
-                'author_id' => $by->id, 'decision' => 'returned', 'comments' => $comments ?: null]);
-            $proposal->update(['status' => 'under_development', 'ready_for_review_at' => now(), 'sent_to_drcp_at' => null]);
-
-            $this->notifier->tell($this->notifier->coordinators(), 'proposal_returned', $who . ' returned ' . $proposal->reference(),
-                sprintf('%s returned "%s"%s. Read the comments and forward them to the PI.', $who, $proposal->title, $comments ? ' with comments' : ''),
-                $proposal, 'gmu', 'Read and forward');
-
-            return $approval;
-        }
 
         if ($level === 'drcp') {
             $this->notifier->tell($this->notifier->withRole('dg'), 'proposal_to_clear', 'Proposal to approve: ' . $proposal->reference(),
-                sprintf('The DRCP has cleared "%s". Approve it and sign the letter of support, or return it with your comments.', $proposal->title),
-                $proposal, 'approval', 'Open and decide');
+                trim(sprintf('The DRCP has approved "%s", %s\'s proposal to %s. Approving it signs NIMR\'s letter of support. %s',
+                    $proposal->title, $proposal->leadPi?->name ?? 'the PI', $proposal->fundingCall?->donor?->name ?? 'the donor', $this->othersInCall($proposal))),
+                $proposal, 'approval', 'Open and approve');
             $this->notifier->tell(collect([$proposal->leadPi])->concat($this->notifier->coordinators()), 'proposal_status',
-                'Cleared by the DRCP: ' . $proposal->reference(),
-                sprintf('The DRCP has cleared "%s". It is now with the Director General.', $proposal->title), $proposal);
+                'Approved by the DRCP: ' . $proposal->reference(),
+                sprintf('The DRCP has approved "%s". It is now with the Director General.', $proposal->title), $proposal);
 
             return $approval;
         }
 
-        $this->notifier->tell(collect([$proposal->leadPi, $proposal->assignedOfficer])->filter()->concat($this->notifier->coordinators()),
-            'proposal_cleared', 'Approved by the Director General: ' . $proposal->reference(),
-            sprintf('The Director General has approved "%s" and signed the letter of support. GMU prepares the submission to the donor.', $proposal->title),
+        $this->notifier->tell($this->notifier->withRole('planning_officer'), 'letter_to_upload', 'Upload the letter of support: ' . $proposal->reference(),
+            sprintf('The Director General has approved "%s". Upload the signed letter of support, then send everything to %s so they can apply.', $proposal->title, $proposal->leadPi?->name ?? 'the PI'),
+            $proposal, 'gmu', 'Upload and send');
+        $this->notifier->tell(collect([$proposal->leadPi])->concat($this->notifier->coordinators()), 'proposal_cleared',
+            'Approved by the Director General: ' . $proposal->reference(),
+            sprintf('The Director General has approved "%s". The versions are now final. GMU sends you the signed letter of support and the pack to apply with.', $proposal->title),
             $proposal, 'outcome');
 
         return $approval;
+    }
+
+    /**
+     * The coordinator takes a proposal back from the DRCP or the DG, with their concerns in
+     * their words. It comes back to her, to forward to the PI like a review.
+     */
+    public function takeBack(Proposal $proposal, string $concerns, User $by): void
+    {
+        $level = $proposal->status === 'approved' ? $proposal->awaitingApprovalAt() : null;
+        if (! $level) {
+            throw new RuntimeException('Only a proposal waiting on the DRCP or the Director General can be taken back.');
+        }
+
+        DB::transaction(function () use ($proposal, $level, $concerns, $by) {
+            $proposal->reviewEntries()->create(['round' => max(1, (int) $proposal->review_round), 'source' => $level,
+                'author_id' => $by->id, 'decision' => 'returned', 'comments' => $concerns]);
+            $proposal->update(['status' => 'under_development', 'ready_for_review_at' => now(), 'sent_to_drcp_at' => null]);
+        });
+
+        $who = $level === 'dg' ? 'Director General' : 'DRCP';
+        $this->notifier->send($this->notifier->withRole($level), 'proposal_returned', 'Taken back: ' . $proposal->reference(),
+            sprintf('The GMU coordinator has taken back "%s" to pass your concerns to the team. It comes back to you when it is ready.', $proposal->title),
+            $proposal);
+        $this->notifier->tell($this->notifier->coordinators()->reject(fn ($c) => $c->id === $by->id), 'proposal_returned', 'Taken back from the ' . $who . ': ' . $proposal->reference(),
+            sprintf('%s took "%s" back from the %s. Forward the concerns to the PI.', $by->name, $proposal->title, $who), $proposal, 'gmu');
+    }
+
+    /**
+     * The planning officer sends the PI everything to apply with (the owner, 16 Dec 2026):
+     * the DG has approved, and the signed letter of support is uploaded. Pre-award ends
+     * here; the PI applies to the donor outside the portal.
+     */
+    public function sendToPi(Proposal $proposal, User $by): void
+    {
+        if (! $proposal->isFrozen()) {
+            throw new RuntimeException('Only a proposal the Director General has approved can go to the PI.');
+        }
+        if ($proposal->sent_to_pi_at) {
+            throw new RuntimeException('It was already sent to the PI on ' . $proposal->sent_to_pi_at->format('j M Y') . '.');
+        }
+        if (! $proposal->documents()->where('document_type', 'letter_of_support')->exists()) {
+            throw new RuntimeException('Upload the signed letter of support first.');
+        }
+
+        $proposal->update(['sent_to_pi_at' => now(), 'sent_to_pi_by' => $by->id]);
+        $call = $proposal->fundingCall;
+
+        $this->notifier->tell($proposal->leadPi, 'proposal_sent_to_pi', 'Approved: everything is ready to apply',
+            trim(sprintf('The Director General has approved "%s" and NIMR has signed the letter of support. Download the pack (the final version of each document and the letter) from the proposal page and apply to %s%s, on the donor\'s own site or by email. Good luck.',
+                $proposal->title, $call?->donor?->name ?? 'the donor', $call?->deadline ? ' by ' . $call->deadline->format('j M Y') : '')),
+            $proposal, 'outcome', 'Download the pack');
+
+        $team = $proposal->teamMembers()->whereNotNull('user_id')->with('user')->get()->pluck('user')->filter();
+        $this->notifier->send($team, 'proposal_sent_to_pi', 'Ready to apply: ' . $proposal->reference(),
+            sprintf('GMU has sent %s the approved pack for "%s", with NIMR\'s letter of support. They apply to the donor.', $proposal->leadPi?->name ?? 'the PI', $proposal->title),
+            $proposal);
+        $this->notifier->tell($this->notifier->coordinators()->reject(fn ($c) => $c->id === $by->id), 'proposal_sent_to_pi', 'Sent to the PI: ' . $proposal->reference(),
+            sprintf('%s sent %s the approved pack for "%s". Pre-award ends here; the PI applies to the donor.', $by->name, $proposal->leadPi?->name ?? 'the PI', $proposal->title),
+            $proposal, 'gmu');
+    }
+
+    /** Where the call's other proposals are, for the DRCP and the DG: "2 more in this call: …". */
+    public function othersInCall(Proposal $proposal): string
+    {
+        $others = Proposal::with('leadPi', 'approvals')->where('funding_call_id', $proposal->funding_call_id)->where('id', '!=', $proposal->id)
+            ->whereNotIn('status', ['withdrawn', 'declined'])->get();
+        if ($others->isEmpty()) {
+            return '';
+        }
+
+        return sprintf('%d more %s in this call: %s.', $others->count(), $others->count() === 1 ? 'proposal' : 'proposals',
+            $others->map(fn ($p) => ($p->leadPi?->name ?? 'a PI') . '\'s team, ' . strtolower(\App\Support\DonorLook::whereItIs($p)))->implode('; '));
     }
 
     /** The review tracks, open and not yet named. */

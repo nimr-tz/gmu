@@ -45,6 +45,9 @@ class ProposalPolicy
      */
     public function update(User $user, Proposal $proposal): bool
     {
+        if ($proposal->isFrozen()) {
+            return false; // The Director General approved this version.
+        }
         if ($this->runsThePipeline($user)) {
             return true;
         }
@@ -52,7 +55,7 @@ class ProposalPolicy
         return $proposal->lead_pi_id === $user->id && $proposal->isWithTeam();
     }
 
-    /** Choose the team: the lead PI while writing, and GMU. */
+    /** Choose the team: the lead PI while writing, and GMU, until the Director General approves it. */
     public function manageTeam(User $user, Proposal $proposal): bool
     {
         return $this->update($user, $proposal);
@@ -141,6 +144,11 @@ class ProposalPolicy
     /** Delete a draft version: whoever uploaded it, the lead PI, or GMU. A reviewed version stays. */
     public function deleteDocument(User $user, Proposal $proposal, \App\Models\ProposalDocument $document): bool
     {
+        if ($proposal->isFrozen()) {
+            // Only a letter of support uploaded by mistake, before it goes to the PI.
+            return $this->runsThePipeline($user) && ! $proposal->sent_to_pi_at && $document->document_type === 'letter_of_support';
+        }
+
         return $this->manageDocuments($user, $proposal) && ! $document->wentToReview()
             && ($document->uploaded_by === $user->id || $this->update($user, $proposal));
     }

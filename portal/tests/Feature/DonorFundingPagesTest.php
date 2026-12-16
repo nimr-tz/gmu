@@ -101,7 +101,15 @@ class DonorFundingPagesTest extends TestCase
         $gmu = $this->coordinator();
         $this->actingAs($gmu)->get(route('proposals.create'))->assertOk()->assertSee('Register a proposal');
         foreach (Proposal::all() as $proposal) {
-            $this->actingAs($gmu)->get(route('proposals.edit', $proposal))->assertOk()->assertSee('Save proposal');
+            // The Director General approved it: the details are final (the owner, 16 Dec 2026).
+            $proposal->isFrozen()
+                ? $this->actingAs($gmu)->get(route('proposals.edit', $proposal))->assertForbidden()
+                : $this->actingAs($gmu)->get(route('proposals.edit', $proposal))->assertOk()->assertSee('Save proposal');
+        }
+
+        // The DRCP and the DG see the calls, with the proposals sent up under them.
+        foreach (['drcp@nimr.or.tz', 'dg@nimr.or.tz'] as $email) {
+            $this->actingAs($this->as($email))->get(route('proposal-approvals.index'))->assertOk()->assertSee('Viral load monitoring by SMS');
         }
     }
 

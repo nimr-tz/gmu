@@ -34,6 +34,8 @@ class NotificationLook
             'review_assigned', 'review_in'         => ['clipboard-check', 'bg-review-soft text-review-ink'],
             'review_declined'                      => ['user-plus', 'bg-warn-soft text-warn-ink'],
             'review_late'                          => ['clock', 'bg-danger-soft text-danger-ink'],
+            'letter_to_upload'                     => ['upload', 'bg-warn-soft text-warn-ink'],
+            'proposal_sent_to_pi'                  => ['send', 'bg-blue-50 text-ok-ink'],
             'comments_forwarded', 'proposal_returned', 'forward_draft' => ['message-square', 'bg-warn-soft text-warn-ink'],
             'proposal_ready', 'call_interest'      => ['send', 'bg-gray-100 text-gray-700'],
             'selection_result', 'team_added', 'team_changed', 'team_note' => ['user-plus', 'bg-blue-50 text-ok-ink'],

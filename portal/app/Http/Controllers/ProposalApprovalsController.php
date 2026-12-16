@@ -2,40 +2,57 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\FundingCall;
 use App\Models\Proposal;
-use App\Models\ProposalApproval;
 use App\Services\DonorProposals;
 use Illuminate\Http\Request;
 use RuntimeException;
 
 /**
- * Institutional sign-off after internal review (audit finding M9): the DRCP clears the
- * proposal and it goes straight to the Director General, who approves it and signs the
- * letter of support. A return goes to the GMU coordinator, who forwards the comments to
- * the PI (the owner, 14 Dec 2026).
+ * The DRCP and the Director General (the owner, 16 Dec 2026): they see the calls that
+ * have proposals sent up, each proposal under its call, and approve with one button.
+ * The DRCP's approval goes straight to the DG; the DG's signs NIMR's letter of support.
+ * Concerns go to the GMU coordinator directly, who can take a proposal back.
  */
 class ProposalApprovalsController extends Controller
 {
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        abort_unless($user->hasAnyRole(['drcp', 'dg']), 403);
+        $level = $user->hasRole('dg') ? 'dg' : 'drcp';
+
+        // Calls with at least one proposal that has reached the DRCP, now or before.
+        $calls = FundingCall::with(['donor', 'interests' => fn ($q) => $q->whereNotNull('pick_reason')->with('user'),
+            'proposals' => fn ($q) => $q->whereNotIn('status', ['withdrawn'])->with(['leadPi', 'approvals', 'teamMembers.user'])])
+            ->whereHas('proposals', fn ($q) => $q->where(fn ($q) => $q->whereNotNull('sent_to_drcp_at')->orWhereHas('approvals')))
+            ->get();
+
+        $waiting = $calls->flatMap->proposals->filter(fn ($p) => $p->status === 'approved' && $p->awaitingApprovalAt() === $level);
+        $calls = $calls->sortBy(fn ($c) => [$c->proposals->contains(fn ($p) => $waiting->contains($p)) ? 0 : 1, $c->deadline?->timestamp ?? PHP_INT_MAX])->values();
+        $approvedByMe = \App\Models\ProposalApproval::where('level', $level)->where('status', 'approved')->count();
+
+        // Once the donor's deadline has passed and nothing waits on you, a call folds into "Earlier calls".
+        [$calls, $earlier] = $calls->partition(fn ($c) => $c->proposals->contains(fn ($p) => $waiting->contains($p))
+            || ! $c->deadline || now()->lte($c->deadline->copy()->endOfDay()));
+
+        return view('proposals.approvals', ['calls' => $calls->values(), 'earlier' => $earlier->sortByDesc(fn ($c) => $c->deadline)->values()] + compact('level', 'waiting', 'approvedByMe'));
+    }
+
     public function store(Request $request, Proposal $proposal)
     {
-        $data = $request->validate([
-            'level'    => 'required|in:drcp,dg',
-            'status'   => 'required|in:approved,returned',
-            'comments' => 'nullable|string|max:2000|required_if:status,returned',
-        ], ['comments.required_if' => 'Say what should change, so the coordinator can pass it to the team.']);
+        $data = $request->validate(['level' => 'required|in:drcp,dg']);
 
         $this->authorize('approveAt', [$proposal, $data['level']]);
 
         try {
-            app(DonorProposals::class)->decide($proposal, $data['level'], $data['status'], $data['comments'] ?? null, auth()->user());
+            app(DonorProposals::class)->decide($proposal, $data['level'], auth()->user());
         } catch (RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
 
-        return back()->with('success', match (true) {
-            $data['status'] === 'returned' => 'Returned. Your comments have gone to the GMU coordinator, who forwards them to the team.',
-            $data['level'] === 'drcp'      => 'Cleared. The proposal is now with the Director General.',
-            default                        => 'Approved, and the letter of support is signed. GMU prepares the submission to the donor.',
-        });
+        return back()->with('success', $data['level'] === 'drcp'
+            ? 'Approved. "' . $proposal->title . '" is now with the Director General.'
+            : 'Approved, and NIMR\'s letter of support is signed. GMU sends the PI everything to apply with.');
     }
 }

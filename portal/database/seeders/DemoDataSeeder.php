@@ -66,11 +66,13 @@ class DemoDataSeeder extends Seeder
         }
 
         $this->command?->newLine();
-        $this->command?->line('  The walkthrough (donor funding up to the DG) starts from these; run this seeder again to reset them:');
+        $this->command?->line('  The walkthrough (donor funding, call to hand-over) starts from these; run this seeder again to reset them:');
         $this->command?->line('    Call "Maternal and newborn health": 4 staff interested, the coordinator selects up to 2 PIs.');
         $this->command?->line('    "Community perceptions of malaria prevention": Dr Fatuma Mchome builds her team.');
         $this->command?->line('    "Zoonotic spillover surveillance": with GMU, ready to send to the reviewers.');
         $this->command?->line('    "Peer-led retention in adolescent HIV care": round 2, waiting on the budget review.');
+        $this->command?->line('    "Viral load monitoring by SMS": with the DRCP to approve (drcp@).');
+        $this->command?->line('    "Rabies elimination": approved by the DG; planning uploads the letter and sends it to the PI.');
         $this->command?->newLine();
     }
 
@@ -255,6 +257,8 @@ class DemoDataSeeder extends Seeder
             'onehealth'    => ['onehealth','pi_tb',      'under_development',420000,  'GBP'],
             'systems_dec'  => ['systems',  'pi_hiv',     'declined',         1500000, 'USD'],
             'concept'      => ['adol',     'pi_malaria', 'concept',          300000,  'USD'],
+            'adol_drcp'    => ['adol',     'scientist',  'approved',         450000,  'USD'],
+            'one_dg'       => ['onehealth','pi_hiv',     'approved',         380000,  'GBP'],
         ];
 
         $proposals = [];
@@ -295,6 +299,8 @@ class DemoDataSeeder extends Seeder
             'adol_review'  => 'Peer-led retention in adolescent HIV care in Mwanza',
             'onehealth'    => 'Zoonotic spillover surveillance at livestock-wildlife interfaces',
             'systems_dec'  => 'District health information systems strengthening',
+            'adol_drcp'    => 'Viral load monitoring by SMS for adolescents in Dodoma',
+            'one_dg'       => 'Rabies elimination through community dog vaccination in Mara',
             default        => 'Community perceptions of malaria prevention in coastal districts',
         };
     }
@@ -685,8 +691,8 @@ class DemoDataSeeder extends Seeder
      */
     private function walkthrough(array $calls, array $proposals, array $people): void
     {
-        $calls['adol']->update(['deadline' => now()->addDays(55), 'status' => 'open', 'proposals_allowed' => 2, 'junior_max_years' => 5]);
-        $calls['onehealth']->update(['deadline' => now()->addDays(21), 'status' => 'open', 'junior_max_years' => 5]);
+        $calls['adol']->update(['deadline' => now()->addDays(55), 'status' => 'open', 'proposals_allowed' => 3, 'junior_max_years' => 5]);
+        $calls['onehealth']->update(['deadline' => now()->addDays(21), 'status' => 'open', 'proposals_allowed' => 2, 'junior_max_years' => 5]);
         $calls['mnh']->update(['deadline' => now()->addDays(45), 'status' => 'open', 'proposals_allowed' => 2, 'junior_max_years' => 5, 'open_date' => now()->subDay()]);
         // A call posted with a later opening date: held, GMU sees it, staff are told that day.
         $calls['climate']->update(['deadline' => now()->addDays(90), 'status' => 'open', 'open_date' => now()->addDays(4)]);
@@ -769,6 +775,42 @@ class DemoDataSeeder extends Seeder
         }
         $adol->reviews()->where('review_type', 'budget')->update(['reviewer_id' => $people['finance']->id, 'status' => 'pending', 'comments' => null,
             'score' => null, 'reviewed_at' => null, 'assigned_at' => now()->subDays(6), 'due_on' => now()->addDays(5)->toDateString()]);
+
+        // 5. With the DRCP: both reviews support it and the coordinator sent it up yesterday. Its
+        //    call has two more proposals (Dr Zawadi Lyimo's in review, Dr Fatuma Mchome's writing).
+        $drcp = $this->resetProposal($proposals['adol_drcp'], $people, ['lead_pi_id' => $people['scientist']->id, 'status' => 'approved']);
+        $drcp->update(['review_round' => 1, 'sent_to_drcp_at' => now()->subDay()]);
+        $drcp->teamMembers()->create(['user_id' => $people['junior_b']->id, 'role' => 'co_investigator']);
+        $drcp->teamMembers()->create(['outside_name' => 'Dr Joseph Mwangi', 'outside_institution' => 'Aga Khan University', 'outside_country' => 'Kenya', 'role' => 'collaborator']);
+        $this->demoDocument($drcp, $people['scientist'], 'full_proposal', 'Full proposal narrative', 1, 1, 9);
+        $this->demoDocument($drcp, $people['scientist'], 'budget', 'Budget and justification', 1, 1, 9);
+        $this->supported($drcp, $people, 4);
+        CallInterest::updateOrCreate(['funding_call_id' => $calls['adol']->id, 'user_id' => $people['scientist']->id],
+            ['capacity' => 'lead', 'motivation' => 'SMS viral load results reach adolescents faster than clinic visits.', 'relevant_experience' => 'Built the national One Health survey sampling.',
+                'status' => 'selected', 'decided_at' => now()->subDays(30), 'decided_by' => $people['coordinator']->id,
+                'pick_reason' => 'Three wanted to lead and the call allows three: each brings a different clinic network, so all three were chosen.']);
+
+        // 6. Approved by the Director General yesterday: the planning officer uploads the signed
+        //    letter of support and sends it to the PI.
+        $dg = $this->resetProposal($proposals['one_dg'], $people, ['lead_pi_id' => $people['pi_hiv']->id, 'status' => 'approved']);
+        $dg->update(['review_round' => 1, 'sent_to_drcp_at' => now()->subDays(6)]);
+        $dg->teamMembers()->create(['user_id' => $people['junior_a']->id, 'role' => 'co_investigator']);
+        $this->demoDocument($dg, $people['pi_hiv'], 'full_proposal', 'Full proposal narrative', 1, 1, 14);
+        $this->demoDocument($dg, $people['pi_hiv'], 'budget', 'Budget and justification', 1, 1, 14);
+        $this->supported($dg, $people, 8);
+        foreach (['drcp' => 3, 'dg' => 1] as $level => $daysAgo) {
+            ProposalApproval::create(['proposal_id' => $dg->id, 'level' => $level, 'status' => 'approved', 'decided_by' => $people[$level]->id,
+                'decided_at' => now()->subDays($daysAgo), 'letter_of_support_issued' => $level === 'dg']);
+        }
+    }
+
+    /** Both reviews support it: Dr Fatuma Mchome on the science, the finance officer on the budget. */
+    private function supported(Proposal $proposal, array $people, int $daysAgo): void
+    {
+        foreach (['technical' => 'pi_malaria', 'budget' => 'finance'] as $track => $who) {
+            $proposal->reviews()->updateOrCreate(['review_type' => $track], ['reviewer_id' => $people[$who]->id, 'status' => 'approved',
+                'comments' => 'Supports it.', 'assigned_at' => now()->subDays($daysAgo + 5), 'due_on' => now()->subDays($daysAgo)->toDateString(), 'reviewed_at' => now()->subDays($daysAgo)]);
+        }
     }
 
     /** Put a walkthrough proposal back to a clean start: no team, files, reviews or history. */
@@ -788,7 +830,7 @@ class DemoDataSeeder extends Seeder
             'target_submission_date' => $proposal->fundingCall?->fresh()->deadline,
             'review_round' => 0, 'ready_for_review_at' => null, 'returned_at' => null, 'sent_to_drcp_at' => null,
             'team_note' => null, 'team_note_by' => null, 'team_note_at' => null, 'forward_draft' => null, 'forward_draft_by' => null,
-            'submitted_at' => null, 'outcome_date' => null, 'outcome_notes' => null,
+            'submitted_at' => null, 'outcome_date' => null, 'outcome_notes' => null, 'sent_to_pi_at' => null, 'sent_to_pi_by' => null,
         ]);
 
         return $proposal->fresh();

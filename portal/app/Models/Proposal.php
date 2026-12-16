@@ -28,7 +28,7 @@ class Proposal extends Model
         'exchange_rate', 'base_requested_budget',
         'review_round', 'ready_for_review_at', 'returned_at', 'sent_to_drcp_at',
         'team_note', 'team_note_by', 'team_note_at', 'forward_draft', 'forward_draft_by',
-        'draft_late_told_at',
+        'draft_late_told_at', 'sent_to_pi_at', 'sent_to_pi_by',
     ];
 
     /** Requested amount => reporting-currency equivalent (finding M3). */
@@ -46,6 +46,7 @@ class Proposal extends Model
         'sent_to_drcp_at' => 'datetime',
         'team_note_at' => 'datetime',
         'draft_late_told_at' => 'datetime',
+        'sent_to_pi_at' => 'datetime',
     ];
 
     public function fundingCall() { return $this->belongsTo(FundingCall::class); }
@@ -58,6 +59,27 @@ class Proposal extends Model
     public function approvals() { return $this->hasMany(ProposalApproval::class); }
     public function reviewEntries() { return $this->hasMany(ProposalReviewEntry::class); }
     public function forwards() { return $this->hasMany(ProposalForward::class); }
+    public function sentToPiBy() { return $this->belongsTo(User::class, 'sent_to_pi_by'); }
+
+    /**
+     * The Director General has approved it: what goes to the donor is what the DG approved
+     * (the owner, 16 Dec 2026). Only the signed letter of support can still be added, until
+     * it is sent to the PI.
+     */
+    public function isFrozen(): bool
+    {
+        return $this->status === 'approved' && $this->hasApprovalAt('dg');
+    }
+
+    /** The latest version of each document, an outside member's papers each counted apart. */
+    public function finalDocuments()
+    {
+        $documents = $this->relationLoaded('documents') ? $this->documents : $this->documents()->get();
+
+        return $documents->sortByDesc('version')
+            ->unique(fn ($d) => $d->document_type . '|' . $d->proposal_team_member_id)
+            ->sortBy('id')->values();
+    }
     public function teamNoteBy() { return $this->belongsTo(User::class, 'team_note_by'); }
     public function forwardDraftBy() { return $this->belongsTo(User::class, 'forward_draft_by'); }
 

@@ -44,7 +44,8 @@ final class DonorNav
             $toClear = Proposal::where('status', 'approved')->with('approvals')
                 ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')->whereIn('review_type', array_keys(\App\Models\Proposal::TRACKS))])
                 ->get()->filter(fn ($p) => DonorLook::awaiting($p) === $role)->count();
-            $donor[] = ['Proposals to clear', route('proposals.index', ['stage' => 'clearance']), 'file-text', 'proposals.*', $toClear ?: null];
+            $donor[] = ['Proposals to approve', route('proposal-approvals.index'), 'check-circle', 'proposal-approvals.*', $toClear ?: null];
+            $donor[] = ['All proposals', route('proposals.index'), 'file-text', 'proposals.*', null];
         } elseif (! $atAward) {
             $donor[] = [$staff ? 'My proposals' : 'Proposals', route('proposals.index'), 'file-text', 'proposals.*', null];
         }

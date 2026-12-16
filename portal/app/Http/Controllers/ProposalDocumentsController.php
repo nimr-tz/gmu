@@ -45,6 +45,14 @@ class ProposalDocumentsController extends Controller
         ]);
         $memberId = $data['proposal_team_member_id'] ?? null;
 
+        // Once the DG approves, the versions are final: only the signed letter of support can
+        // still be added, until it goes to the PI (the owner, 16 Dec 2026).
+        if ($proposal->isFrozen() && ($proposal->sent_to_pi_at || $data['document_type'] !== 'letter_of_support')) {
+            return back()->withInput()->with('error', $proposal->sent_to_pi_at
+                ? 'It has gone to the PI, so its documents are final.'
+                : 'The Director General approved these versions, so they are final. Only the signed letter of support can be added.');
+        }
+
         $file = $request->file('file');
 
         // Version within this proposal and document type, so revisions of the

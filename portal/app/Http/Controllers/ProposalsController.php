@@ -136,7 +136,7 @@ class ProposalsController extends Controller
         }
 
         $proposal->load([
-            'fundingCall.donor', 'leadPi', 'assignedOfficer', 'teamMembers.user', 'teamNoteBy', 'forwardDraftBy',
+            'fundingCall.donor', 'leadPi', 'assignedOfficer', 'teamMembers.user', 'teamNoteBy', 'forwardDraftBy', 'sentToPiBy',
             'reviews.reviewer', 'documents.uploadedBy', 'documents.teamMember', 'award', 'approvals.decidedBy',
             'reviewEntries.author', 'forwards.sentBy', 'forwards.entries',
         ]);

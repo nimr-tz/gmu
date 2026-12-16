@@ -123,13 +123,28 @@ final class DonorLook
             'approved'          => match (self::awaiting($proposal)) {
                 'drcp'  => ['With the DRCP', 'warn'],
                 'dg'    => ['With the DG', 'warn'],
-                default => ['Cleared for the donor', 'ok'],
+                default => $proposal->sent_to_pi_at ? ['Sent to the PI', 'ok'] : ['Approved by the DG', 'ok'],
             },
             'submitted'         => ['Submitted to donor', 'ok'],
             'awarded'           => ['Awarded', 'award'],
             'declined'          => ['Not funded', 'danger'],
             'withdrawn'         => ['Withdrawn', 'neutral'],
             default             => [ucfirst(str_replace('_', ' ', (string) $proposal->status)), 'neutral'],
+        };
+    }
+
+    /** Where a proposal is, in a few words, for the DRCP and the DG: "writing", "in internal review". */
+    public static function whereItIs(Proposal $proposal): string
+    {
+        return match (true) {
+            $proposal->isWithTeam()                              => $proposal->returned_at ? 'Revising' : 'Writing',
+            $proposal->isWithGmu()                               => 'With GMU',
+            $proposal->status === 'internal_review'              => 'In internal review',
+            $proposal->status === 'approved' && ! $proposal->hasApprovalAt('drcp') => 'With the DRCP',
+            $proposal->status === 'approved' && ! $proposal->hasApprovalAt('dg')   => 'With the Director General',
+            $proposal->status === 'approved' && $proposal->sent_to_pi_at          => 'Sent to the PI',
+            $proposal->status === 'approved'                     => 'Approved by the Director General',
+            default                                              => self::proposalStage($proposal)[0],
         };
     }
 
