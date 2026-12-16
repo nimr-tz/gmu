@@ -7,6 +7,7 @@ use App\Models\Donor;
 use App\Models\CallInterest;
 use App\Support\UploadRules;
 use App\Support\GrantFiles;
+use App\Services\DonorProposals;
 use App\Services\Notifier;
 use Illuminate\Http\Request;
 
@@ -86,6 +87,8 @@ class CallsController extends Controller
             'initiation_type'     => 'required|in:gmu_posted,researcher_initiated',
             'status'              => 'required|in:draft,open,closed,archived',
             'call_document'       => UploadRules::office(),
+            'proposals_allowed'   => 'required|integer|min:1|max:20',
+            'junior_max_years'    => 'nullable|integer|min:1|max:40',
         ]);
 
         $data['posted_by'] = auth()->id();
@@ -109,7 +112,7 @@ class CallsController extends Controller
     {
         $this->authorize('view', $call);
 
-        $call->load('donor', 'postedBy', 'proposals');
+        $call->load('donor', 'postedBy', 'proposals.leadPi');
 
         // Expressions of interest name colleagues and their motivations; only
         // the GMU sees the full list, everyone else sees their own.
@@ -149,7 +152,15 @@ class CallsController extends Controller
             'initiation_type'     => 'required|in:gmu_posted,researcher_initiated',
             'status'              => 'required|in:draft,open,closed,archived',
             'call_document'       => UploadRules::office(),
+            'proposals_allowed'   => 'required|integer|min:1|max:20',
+            'junior_max_years'    => 'nullable|integer|min:1|max:40',
         ]);
+
+        // A call can't allow fewer proposals than PIs already selected.
+        $selected = $call->interests()->where('status', 'selected')->count();
+        if ($data['proposals_allowed'] < $selected) {
+            return back()->withInput()->withErrors(['proposals_allowed' => $selected . ' PIs are already selected on this call, so it must allow at least ' . $selected . '.']);
+        }
 
         if ($request->hasFile('call_document')) {
             $data['call_document'] = GrantFiles::replace($request->file('call_document'), 'call-documents', $call->call_document);
@@ -187,7 +198,12 @@ class CallsController extends Controller
             'relevant_experience'  => 'required|string|min:30',
         ]);
 
-        CallInterest::updateOrCreate(
+        $existing = CallInterest::where(['funding_call_id' => $call->id, 'user_id' => auth()->id()])->first();
+        if ($existing && $existing->status !== 'pending') {
+            return redirect()->route('calls.show', $call)->with('error', 'GMU has already selected you on this call.');
+        }
+
+        $interest = CallInterest::updateOrCreate(
             ['funding_call_id' => $call->id, 'user_id' => auth()->id()],
             [
                 'motivation'          => $request->motivation,
@@ -196,42 +212,32 @@ class CallsController extends Controller
             ]
         );
 
+        app(DonorProposals::class)->interestSent($interest->load('user', 'fundingCall'), $existing === null);
+
         return redirect()->route('calls.show', $call)
-            ->with('success', 'Your interest has been submitted. The GMU team will review and contact you.');
+            ->with('success', $existing ? 'Your interest is updated.' : 'Your interest has gone to GMU. The coordinator selects the PI; if a PI chooses you for their team, you will hear by email.');
     }
 
+    /** The coordinator selects the PIs: each leads a new proposal on the call. */
     public function selectTeam(Request $request, FundingCall $call)
     {
         $this->authorize('selectTeam', $call);
 
-        $request->validate([
+        $data = $request->validate([
             'selected_user_ids'   => 'required|array|min:1',
-            'selected_user_ids.*' => 'exists:users,id',
-            'gmu_notes'           => 'nullable|string',
-        ]);
+            'selected_user_ids.*' => 'integer|exists:users,id',
+            'gmu_notes'           => 'nullable|string|max:2000',
+        ], ['selected_user_ids.required' => 'Tick at least one person to lead a proposal.']);
 
-        $notifier = app(Notifier::class);
-        $notified = 0;
-
-        foreach ($call->interests as $interest) {
-            $interest->update(in_array($interest->user_id, $request->selected_user_ids)
-                ? [
-                    'status'     => 'selected',
-                    'gmu_notes'  => $request->gmu_notes,
-                    'decided_at' => now(),
-                    'decided_by' => auth()->id(),
-                ]
-                : [
-                    'status'     => 'not_selected',
-                    'decided_at' => now(),
-                    'decided_by' => auth()->id(),
-                ]);
-
-            $interest->setRelation('fundingCall', $call);
-            $notified += $notifier->interestDecision($interest);
+        try {
+            $proposals = app(DonorProposals::class)->selectPis($call, array_map('intval', $data['selected_user_ids']), $data['gmu_notes'] ?? null, auth()->user());
+        } catch (\RuntimeException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
         }
 
+        $n = count($proposals);
+
         return redirect()->route('calls.show', $call)
-            ->with('success', "Team selection saved. {$notified} researcher(s) notified.");
+            ->with('success', $n === 0 ? 'Nobody new was selected.' : ($n === 1 ? 'Selected. Their proposal is open and they have been told by email.' : $n . ' PIs selected. Each has a proposal open and has been told by email.'));
     }
 }

@@ -112,7 +112,7 @@ class AwardCloseoutController extends Controller
 
         $award->update(['status' => 'completed']);
 
-        app(Notifier::class)->send(
+        app(Notifier::class)->tell(
             array_filter([$award->proposal?->leadPi, $award->proposal?->assignedOfficer]),
             'award_closed',
             'Award closed out: ' . $award->contract_number,

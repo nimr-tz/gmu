@@ -1,0 +1,93 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Proposal;
+use App\Services\DonorProposals;
+use Illuminate\Http\Request;
+use RuntimeException;
+
+/**
+ * The buttons that move a donor proposal between the team, the GMU coordinator, the
+ * reviewers and the DRCP (the owner, 14 Dec 2026). Each one is a single step in
+ * Services\DonorProposals, which also tells the people concerned.
+ */
+class ProposalFlowController extends Controller
+{
+    public function __construct(private DonorProposals $flow) {}
+
+    /** The lead PI: "Send to GMU for review". */
+    public function ready(Proposal $proposal)
+    {
+        $this->authorize('markReady', $proposal);
+
+        return $this->run(fn () => $this->flow->markReady($proposal, auth()->user()),
+            'Sent to GMU. The coordinator sends it to the reviewers; you can no longer change it until it comes back.');
+    }
+
+    /** The coordinator: "Send to the reviewers". */
+    public function sendToReviewers(Proposal $proposal)
+    {
+        $this->authorize('coordinate', $proposal);
+
+        return $this->run(fn () => $this->flow->sendToReviewers($proposal, auth()->user()),
+            'Sent to the reviewers. Each track has been told by email.');
+    }
+
+    /** The coordinator forwards comments to the PI with her note. */
+    public function forward(Request $request, Proposal $proposal)
+    {
+        $this->authorize('coordinate', $proposal);
+
+        $data = $request->validate([
+            'entries'   => 'array',
+            'entries.*' => 'integer',
+            'note'      => 'nullable|string|max:3000',
+        ]);
+
+        return $this->run(fn () => $this->flow->forward($proposal, $data['entries'] ?? [], $data['note'] ?? null, auth()->user()),
+            'Sent to the lead PI, ' . ($proposal->leadPi?->name ?? 'the PI') . '.');
+    }
+
+    /** The planning officer drafts the cover note for the coordinator. */
+    public function draftNote(Request $request, Proposal $proposal)
+    {
+        $this->authorize('prepare', $proposal);
+
+        $data = $request->validate(['note' => 'nullable|string|max:3000']);
+
+        return $this->run(fn () => $this->flow->saveForwardDraft($proposal, $data['note'] ?? null, auth()->user()),
+            'Draft saved. The coordinator sees it when she forwards the comments.');
+    }
+
+    /** The coordinator: "Send to the DRCP". */
+    public function sendToDrcp(Proposal $proposal)
+    {
+        $this->authorize('coordinate', $proposal);
+
+        return $this->run(fn () => $this->flow->sendToDrcp($proposal, auth()->user()),
+            'Sent to the DRCP for clearance.');
+    }
+
+    /** The coordinator's note to the PI about the team. */
+    public function teamNote(Request $request, Proposal $proposal)
+    {
+        $this->authorize('coordinate', $proposal);
+
+        $data = $request->validate(['team_note' => 'nullable|string|max:2000']);
+
+        return $this->run(fn () => $this->flow->teamNote($proposal, $data['team_note'] ?? null, auth()->user()),
+            filled($data['team_note'] ?? null) ? 'Note sent to the lead PI.' : 'Note removed.');
+    }
+
+    private function run(callable $step, string $done)
+    {
+        try {
+            $step();
+        } catch (RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', $done);
+    }
+}

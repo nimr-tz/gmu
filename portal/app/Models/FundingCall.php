@@ -21,6 +21,7 @@ class FundingCall extends Model
         'solicitation_number', 'estimated_budget', 'currency', 'open_date', 'deadline',
         'initiation_type', 'status', 'call_document',
         'exchange_rate', 'base_estimated_budget',
+        'proposals_allowed', 'junior_max_years',
     ];
 
     /** Indicative budget => reporting-currency equivalent (finding M3). */
@@ -31,6 +32,8 @@ class FundingCall extends Model
         'open_date' => 'date',
         'estimated_budget' => 'decimal:2',
         'base_estimated_budget' => 'decimal:2',
+        'proposals_allowed' => 'integer',
+        'junior_max_years' => 'integer',
     ];
 
     public function donor() { return $this->belongsTo(Donor::class); }
@@ -42,6 +45,12 @@ class FundingCall extends Model
     public function reference(): string
     {
         return 'FC-' . ($this->created_at?->year ?? now()->year) . '-' . str_pad((string) $this->getKey(), 3, '0', STR_PAD_LEFT);
+    }
+
+    /** How many more PIs the coordinator may select: one proposal each, up to the call's number. */
+    public function placesLeft(): int
+    {
+        return max(0, (int) ($this->proposals_allowed ?: 1) - $this->interests()->where('status', 'selected')->count());
     }
 
     public function getDaysUntilDeadlineAttribute(): int

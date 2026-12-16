@@ -187,16 +187,18 @@ class DashboardController extends Controller
                     'nextUrl' => $task ? route($task[4] === 'agreement' ? 'seed.applications.agreement' : 'seed.applications.edit', $a) : ($a->submissionClosed() ? route('seed.applications.show', $a) : null)];
             });
         $donor = Proposal::with('fundingCall.donor:id,name,acronym', 'approvals')
-            ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved'),
-                'reviews as revision_reviews_count' => fn ($q) => $q->where('status', 'needs_revision'),
-                'approvals as returned_approvals_count' => fn ($q) => $q->where('status', 'returned')])
+            ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])
             ->where('lead_pi_id', $user->id)->where('status', '!=', 'withdrawn')->latest('id')->get()
             ->map(function (Proposal $p) {
-                $revise = DonorLook::proposalStage($p)[0] === 'Revision requested';
+                $next = match (true) {
+                    $p->isWithTeam() && $p->returned_at !== null => 'Revise and send it back to GMU',
+                    $p->isWithTeam()                             => 'Build the team and send it to GMU',
+                    default                                      => null,
+                };
 
                 return ['part' => 'donor', 'title' => $p->title, 'meta' => $p->reference() . ' · ' . ($p->fundingCall?->donor?->name ?? 'No donor'),
                     'url' => route('proposals.show', $p), 'application' => null, 'proposal' => $p,
-                    'next' => $revise ? 'Answer the review comments' : null, 'nextUrl' => $revise ? route('proposals.show', $p) : null];
+                    'next' => $next, 'nextUrl' => $next ? route('proposals.show', $p) : null];
             });
 
         $calls = SeedCall::where('status', 'open')->get()->filter->acceptingConceptNotes()

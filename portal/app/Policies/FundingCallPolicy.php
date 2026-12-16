@@ -46,10 +46,10 @@ class FundingCallPolicy
         return $user->isResearcher() && $call->status === 'open';
     }
 
-    /** Choosing the team from the expressions of interest is a GMU decision. */
+    /** Selecting the PIs from those interested is the GMU coordinator's decision. */
     public function selectTeam(User $user, FundingCall $call): bool
     {
-        return $this->runsThePipeline($user);
+        return $this->isCoordinator($user);
     }
 
     /** Motivations and experience submitted by colleagues are not public reading. */

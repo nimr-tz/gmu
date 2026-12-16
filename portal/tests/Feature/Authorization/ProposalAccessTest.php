@@ -66,7 +66,6 @@ class ProposalAccessTest extends TestCase
             'lead_pi_id'      => $owner->id,
             'title'           => 'Revised title',
             'initiation_type' => 'gmu_initiated',
-            'status'          => 'under_development',
             'currency'        => 'USD',
         ];
 

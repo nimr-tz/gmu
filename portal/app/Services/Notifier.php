@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\SeedGrantNotice;
 use App\Models\Award;
 use App\Models\CallInterest;
 use App\Models\ComplianceCalendar;
@@ -12,6 +13,10 @@ use App\Models\Proposal;
 use App\Models\Report;
 use App\Models\User;
 use App\Support\Days;
+use App\Support\DonorNotice;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Throwable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 
@@ -54,12 +59,87 @@ class Notifier
         return $sent;
     }
 
+    /**
+     * Donor funding: tell people in the portal and by email (the owner, 14 Dec 2026). The
+     * email carries the same headline and message, the key facts and one button to the
+     * page. $kind picks the email's band (SeedGrantNotice::KINDS). The person who did the
+     * step is never told about it.
+     */
+    public function tell(mixed $recipients, string $type, string $title, string $message, ?Model $related = null, string $kind = 'update', ?string $button = null): int
+    {
+        $actor = auth()->id();
+        $people = collect($recipients instanceof User ? [$recipients] : $recipients)
+            ->filter(fn ($u) => $u instanceof User && $u->is_active && $u->id !== $actor)
+            ->unique('id')->values();
+
+        $sent = $this->send($people, $type, $title, $message, $related);
+        $this->email($people, $title, $message, $related, $kind, $button);
+
+        return $sent;
+    }
+
+    /**
+     * On a web request the emails go once the page has been sent back, so the person who
+     * clicked doesn't wait on the mail server; commands and tests send them at once. A
+     * failure is logged and never undoes the step.
+     */
+    private function email(iterable $people, string $title, string $message, ?Model $related, string $kind, ?string $button): void
+    {
+        $style = SeedGrantNotice::KINDS[$kind] ?? SeedGrantNotice::KINDS['update'];
+        $mails = [];
+
+        foreach ($people as $user) {
+            if (! filled($user->email)) {
+                continue;
+            }
+            $mails[] = [$user, new SeedGrantNotice(
+                recipientName: $user->name,
+                headline: $title,
+                body: $message,
+                actionUrl: DonorNotice::url($related) ?? route('notifications.index'),
+                reference: DonorNotice::reference($related),
+                button: $button ?? DonorNotice::button($related),
+                style: $style,
+                facts: DonorNotice::facts($related),
+                why: DonorNotice::why($user, $related),
+            )];
+        }
+
+        if (! $mails) {
+            return;
+        }
+
+        $send = function () use ($mails, $title) {
+            foreach ($mails as [$user, $mail]) {
+                try {
+                    Mail::to($user->email)->send($mail);
+                } catch (Throwable $e) {
+                    Log::warning('Donor funding email not sent', ['title' => $title, 'user_id' => $user->id, 'reason' => $e->getMessage()]);
+                }
+            }
+        };
+
+        app()->runningInConsole() ? $send() : app()->terminating($send);
+    }
+
+    /** The GMU coordinator: every proposal passes through her, so she hears of every step. */
+    public function coordinators(): Collection
+    {
+        return User::whereHas('role', fn ($q) => $q->where('name', 'coordinator'))->where('is_active', true)->get();
+    }
+
+    /** Everyone with one of these roles. */
+    public function withRole(string|array $roles): Collection
+    {
+        return User::whereHas('role', fn ($q) => $q->whereIn('name', (array) $roles))->where('is_active', true)->get();
+    }
+
     // ── Pre-award ───────────────────────────────────────────────────────────
 
     /** A new call is open: tell the researchers who could apply. */
     public function callPosted(FundingCall $call): int
     {
-        return $this->send(
+        return $this->tell(
             $this->researchers(),
             'new_call',
             'New funding call: ' . $call->title,
@@ -69,35 +149,50 @@ class Notifier
                 $call->deadline?->format('j M Y'),
                 Days::describe($call->deadline)
             ),
-            $call
+            $call,
+            'call',
+            'Read the call'
         );
     }
 
-    /** The GMU has decided who takes a call forward. */
-    public function interestDecision(CallInterest $interest): int
+    /**
+     * The coordinator selected this person to lead a proposal. Those not selected hear
+     * nothing: they stay available, and the PI may still bring them onto a team.
+     */
+    public function selectedToLead(CallInterest $interest, Proposal $proposal): int
     {
-        $selected = $interest->status === 'selected';
+        $call = $interest->fundingCall;
 
-        return $this->send(
+        return $this->tell(
             $interest->user,
             'selection_result',
-            $selected ? 'You have been selected to lead a proposal' : 'Call selection outcome',
-            $selected
-                ? sprintf('You have been selected for "%s". The GMU will be in touch about proposal development.', $interest->fundingCall?->title)
-                : sprintf('Another team was selected for "%s". Thank you for expressing interest.', $interest->fundingCall?->title),
-            $interest->fundingCall
+            'You have been selected to lead a proposal',
+            sprintf(
+                'GMU has selected you to lead NIMR\'s proposal to %s for "%s". Your proposal is open in the portal: choose your team, upload the first version, then send it to GMU for review.%s',
+                $call?->donor?->name ?? 'the donor',
+                $call?->title,
+                $interest->gmu_notes ? ' A note from GMU: ' . $interest->gmu_notes : ''
+            ),
+            $proposal,
+            'action',
+            'Open your proposal'
         );
     }
 
     /** A review track is waiting on someone. */
     public function reviewRequested(Proposal $proposal, User $reviewer, string $track): int
     {
-        return $this->send(
+        return $this->tell(
             $reviewer,
             'review_assigned',
             ucfirst($track) . ' review requested',
-            sprintf('Proposal "%s" is in internal review and needs your %s assessment.', $proposal->title, $track),
-            $proposal
+            sprintf(
+                'The GMU coordinator has sent "%s" for internal review (round %d). Please read the current version and file your %s review. Your comments go to the coordinator, who passes them to the team.',
+                $proposal->title, max(1, (int) $proposal->review_round), $track
+            ),
+            $proposal,
+            'review',
+            'Open and review'
         );
     }
 
@@ -106,8 +201,8 @@ class Notifier
     {
         $readable = str_replace('_', ' ', $to);
 
-        return $this->send(
-            array_filter([$proposal->leadPi, $proposal->assignedOfficer]),
+        return $this->tell(
+            collect(array_filter([$proposal->leadPi, $proposal->assignedOfficer]))->concat($this->coordinators()),
             'proposal_status',
             'Proposal moved to ' . $readable,
             sprintf('"%s" moved from %s to %s.', $proposal->title, str_replace('_', ' ', $from), $readable),
@@ -124,7 +219,7 @@ class Notifier
             $award->proposal?->assignedOfficer,
         ]);
 
-        return $this->send(
+        return $this->tell(
             $recipients,
             'award_created',
             'Award recorded: ' . $award->contract_number,
@@ -160,7 +255,7 @@ class Notifier
     {
         $recipients = array_filter([$report->submittedBy, $report->award?->proposal?->leadPi]);
 
-        return $this->send(
+        return $this->tell(
             $recipients,
             'report_decision',
             'Report ' . $report->status . ': ' . $report->title,
@@ -208,13 +303,14 @@ class Notifier
     /** Everyone in the GMU office, for things the unit must act on. */
     public function gmuOffice(string $type, string $title, string $message, ?Model $related = null): int
     {
-        return $this->send(
+        return $this->tell(
             User::whereHas('role', fn($q) => $q->whereIn('name', ['coordinator', 'planning_officer']))
                 ->where('is_active', true)->get(),
             $type,
             $title,
             $message,
-            $related
+            $related,
+            'gmu'
         );
     }
 

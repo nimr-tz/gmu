@@ -57,6 +57,20 @@
     </div>
 </x-card>
 
+<x-card title="Proposals and team" description="What the call allows: the coordinator selects one PI per proposal">
+    <div class="grid gap-4 sm:grid-cols-2">
+        <x-field label="Proposals NIMR may send" name="proposals_allowed" required help="Usually 1. The coordinator can select this many PIs, each leading one proposal.">
+            <input id="proposals_allowed" type="number" min="1" max="20" name="proposals_allowed" class="input font-mono text-[13px]" value="{{ old('proposals_allowed', $call?->proposals_allowed ?? 1) }}" required @error('proposals_allowed') aria-invalid="true" @enderror>
+        </x-field>
+        <x-field label="Junior member required" name="junior_max_years" help="Leave blank if not. Otherwise each team needs a member with fewer than this many years at NIMR.">
+            <div class="flex items-center gap-2">
+                <input id="junior_max_years" type="number" min="1" max="40" name="junior_max_years" class="input w-28 font-mono text-[13px]" value="{{ old('junior_max_years', $call?->junior_max_years) }}" @error('junior_max_years') aria-invalid="true" @enderror>
+                <span class="text-[13px] text-muted-foreground">years at NIMR</span>
+            </div>
+        </x-field>
+    </div>
+</x-card>
+
 <x-card title="Publication">
     <div class="grid gap-4 sm:grid-cols-2">
         <x-field label="Status" name="status" required>

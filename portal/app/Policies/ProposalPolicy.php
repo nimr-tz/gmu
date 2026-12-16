@@ -21,6 +21,12 @@ class ProposalPolicy
 
     public function view(User $user, Proposal $proposal): bool
     {
+        if ($user->isLegalOfficer()) {
+            // Legal comes in once the grant is won. Until the owner settles the compliance
+            // review, Legal may also open a proposal while it waits on that review.
+            return $proposal->status === 'awarded' || $this->review($user, $proposal);
+        }
+
         return $this->isGmuStaff($user)
             || $user->hasRole('research_scientist')   // reviews the technical track
             || $this->belongsToTeam($user, $proposal);
@@ -31,16 +37,45 @@ class ProposalPolicy
         return $this->runsThePipeline($user) || $user->isResearcher();
     }
 
+    /**
+     * Edit the proposal's details. GMU's planning officer and coordinator may at any time;
+     * the lead PI only while the team is writing: once it goes to GMU, changes wait until
+     * the coordinator hands it back.
+     */
     public function update(User $user, Proposal $proposal): bool
     {
-        if ($this->runsThePipeline($user) || $proposal->assigned_officer_id === $user->id) {
+        if ($this->runsThePipeline($user)) {
             return true;
         }
 
-        // The lead PI drafts their own proposal, but loses edit rights once it
-        // enters internal review — after that, changes go through the GMU.
-        return $proposal->lead_pi_id === $user->id
-            && in_array($proposal->status, ['concept', 'under_development'], true);
+        return $proposal->lead_pi_id === $user->id && $proposal->isWithTeam();
+    }
+
+    /** Choose the team: the lead PI while writing, and GMU. */
+    public function manageTeam(User $user, Proposal $proposal): bool
+    {
+        return $this->update($user, $proposal);
+    }
+
+    /** The lead PI sends the proposal to GMU when it is ready for review. */
+    public function markReady(User $user, Proposal $proposal): bool
+    {
+        return $proposal->lead_pi_id === $user->id && $proposal->isWithTeam();
+    }
+
+    /**
+     * The coordinator's decisions: send to the reviewers, forward comments to the PI, send
+     * to the DRCP, write the team note. Nobody else takes them (the owner, 14 Dec 2026).
+     */
+    public function coordinate(User $user, Proposal $proposal): bool
+    {
+        return $this->isCoordinator($user);
+    }
+
+    /** The planning officer prepares what the coordinator decides on, such as the cover note. */
+    public function prepare(User $user, Proposal $proposal): bool
+    {
+        return $this->runsThePipeline($user);
     }
 
     public function delete(User $user, Proposal $proposal): bool
@@ -57,7 +92,7 @@ class ProposalPolicy
      */
     public function review(User $user, Proposal $proposal): bool
     {
-        if ($user->reviewTrack() === null) {
+        if ($user->reviewTrack() === null || $proposal->status !== 'internal_review') {
             return false;
         }
 
@@ -67,18 +102,17 @@ class ProposalPolicy
     /**
      * Record an institutional decision at a given level (finding M9).
      *
-     * The Directorate and the Director General each sign their own step; the
-     * Coordinator may record a decision on their behalf, which the audit log
-     * attributes to whoever was signed in.
+     * The DRCP and the Director General each sign their own step, once the coordinator
+     * has sent the proposal up (status "approved" means it is with them).
      */
     public function approveAt(User $user, Proposal $proposal, string $level): bool
     {
-        if (! $this->isReviewComplete($proposal)) {
+        if ($proposal->status !== 'approved' || ! $this->isReviewComplete($proposal)) {
             return false;
         }
 
         return match ($level) {
-            'drcp' => $user->hasAnyRole(['drcp', 'coordinator']),
+            'drcp' => $user->hasRole('drcp'),
             'dg'   => $user->hasRole('dg'),
             default => false,
         };
@@ -89,9 +123,17 @@ class ProposalPolicy
         return $proposal->isReviewComplete();
     }
 
-    /** Attach concept notes, budgets, letters of support. */
+    /**
+     * Upload a version: the lead PI while writing, GMU while it is with GMU or the team.
+     * Nobody changes the files while reviewers, the DRCP or the DG hold it.
+     */
     public function manageDocuments(User $user, Proposal $proposal): bool
     {
+        if ($this->runsThePipeline($user)) {
+            return in_array($proposal->status, ['concept', 'under_development', 'approved', 'submitted'], true)
+                && ! ($proposal->status === 'approved' && $proposal->awaitingApprovalAt() !== null);
+        }
+
         return $this->update($user, $proposal);
     }
 

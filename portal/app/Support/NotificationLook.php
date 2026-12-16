@@ -26,6 +26,12 @@ class NotificationLook
             'seed_approved', 'seed_approval'       => ['check-circle', 'bg-indigo-50 text-indigo-700'],
             'seed_decision', 'seed_screened', 'seed_review', 'seed_reviews_in', 'seed_review_withdrawn' => ['clipboard-check', 'bg-review-soft text-review-ink'],
             'seed_submitted', 'seed_resubmitted'   => ['send', 'bg-gray-100 text-gray-700'],
+            // Donor funding proposals (the coordinator hub).
+            'proposal_to_clear', 'proposal_cleared' => ['check-circle', 'bg-indigo-50 text-indigo-700'],
+            'review_assigned', 'review_in'         => ['clipboard-check', 'bg-review-soft text-review-ink'],
+            'comments_forwarded', 'proposal_returned', 'forward_draft' => ['message-square', 'bg-warn-soft text-warn-ink'],
+            'proposal_ready', 'call_interest'      => ['send', 'bg-gray-100 text-gray-700'],
+            'selection_result', 'team_added', 'team_changed', 'team_note' => ['user-plus', 'bg-blue-50 text-ok-ink'],
             default                                => ['bell', 'bg-gray-100 text-gray-700'],
         };
     }
@@ -97,6 +103,10 @@ class NotificationLook
     /** The page's button words for a stored notification. */
     public static function action(GmuNotification $n, User $user): string
     {
+        if (DonorNotice::handles($related = $n->related_type ? $n->related : null)) {
+            return DonorNotice::button($related);
+        }
+
         return self::button($n->type, $user, self::subject($n));
     }
 

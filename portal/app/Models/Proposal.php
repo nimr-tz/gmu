@@ -20,6 +20,8 @@ class Proposal extends Model
         'initiation_type', 'status', 'target_submission_date', 'submitted_at',
         'outcome_date', 'outcome_notes', 'requested_budget', 'currency',
         'exchange_rate', 'base_requested_budget',
+        'review_round', 'ready_for_review_at', 'returned_at', 'sent_to_drcp_at',
+        'team_note', 'team_note_by', 'team_note_at', 'forward_draft', 'forward_draft_by',
     ];
 
     /** Requested amount => reporting-currency equivalent (finding M3). */
@@ -31,6 +33,11 @@ class Proposal extends Model
         'outcome_date' => 'date',
         'requested_budget' => 'decimal:2',
         'base_requested_budget' => 'decimal:2',
+        'review_round' => 'integer',
+        'ready_for_review_at' => 'datetime',
+        'returned_at' => 'datetime',
+        'sent_to_drcp_at' => 'datetime',
+        'team_note_at' => 'datetime',
     ];
 
     public function fundingCall() { return $this->belongsTo(FundingCall::class); }
@@ -41,6 +48,64 @@ class Proposal extends Model
     public function documents() { return $this->hasMany(ProposalDocument::class); }
     public function award() { return $this->hasOne(Award::class); }
     public function approvals() { return $this->hasMany(ProposalApproval::class); }
+    public function reviewEntries() { return $this->hasMany(ProposalReviewEntry::class); }
+    public function forwards() { return $this->hasMany(ProposalForward::class); }
+    public function teamNoteBy() { return $this->belongsTo(User::class, 'team_note_by'); }
+    public function forwardDraftBy() { return $this->belongsTo(User::class, 'forward_draft_by'); }
+
+    /**
+     * The stages GMU may set by hand from here. The steps up to the Director General's
+     * approval are buttons on the proposal page, never this list; by hand, GMU only
+     * withdraws a proposal, records it sent to the donor, and records the donor's answer.
+     *
+     * @return array<int, string>
+     */
+    public function stageChoices(): array
+    {
+        return match ($this->status) {
+            'approved'  => $this->awaitingApprovalAt() === null ? ['approved', 'submitted', 'withdrawn'] : ['approved', 'withdrawn'],
+            'submitted' => ['submitted', 'awarded', 'declined', 'withdrawn'],
+            'awarded', 'declined', 'withdrawn' => [$this->status],
+            default     => [$this->status, 'withdrawn'],
+        };
+    }
+
+    /** The team is writing: the PI may edit, upload and change the team. */
+    public function isWithTeam(): bool
+    {
+        return in_array($this->status, ['concept', 'under_development'], true) && $this->ready_for_review_at === null;
+    }
+
+    /**
+     * It waits on the GMU coordinator: the PI said it is ready, or the DRCP or the DG
+     * returned it and the coordinator has not yet forwarded their comments.
+     */
+    public function isWithGmu(): bool
+    {
+        return in_array($this->status, ['concept', 'under_development'], true) && $this->ready_for_review_at !== null;
+    }
+
+    /** Reviews and returns the coordinator has not forwarded yet. */
+    public function unforwardedEntries()
+    {
+        return $this->reviewEntries()->whereNull('proposal_forward_id');
+    }
+
+    /**
+     * The call's junior-member rule for this team: whether one is required, the years
+     * that count as junior, and the team members who qualify. A member qualifies with
+     * fewer years at NIMR than the call's limit; the lead PI is not counted.
+     *
+     * @return array{required:bool, years:?int, juniors:\Illuminate\Support\Collection, met:bool}
+     */
+    public function juniorRule(): array
+    {
+        $years = $this->fundingCall?->junior_max_years;
+        $members = $this->relationLoaded('teamMembers') ? $this->teamMembers : $this->teamMembers()->with('user')->get();
+        $juniors = $years ? $members->filter(fn ($m) => $m->user?->withinServiceLimit($years) === true)->values() : collect();
+
+        return ['required' => (bool) $years, 'years' => $years, 'juniors' => $juniors, 'met' => ! $years || $juniors->isNotEmpty()];
+    }
 
     /** The proposal's portal reference, "PR-2026-031": the year it was registered and its number. */
     public function reference(): string
@@ -106,6 +171,6 @@ class Proposal extends Model
 
     public function isReviewComplete(): bool
     {
-        return $this->reviews()->where('status', 'approved')->count() === 3;
+        return ($this->relationLoaded('reviews') ? $this->reviews->where('status', 'approved')->count() : $this->reviews()->where('status', 'approved')->count()) === 3;
     }
 }

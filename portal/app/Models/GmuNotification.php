@@ -18,6 +18,10 @@ class GmuNotification extends Model
     /** The page where the person acts on this, the same one the email's button opens. */
     public function actionUrl(): ?string
     {
+        if (\App\Support\DonorNotice::handles($related = $this->related_type ? $this->related : null)) {
+            return \App\Support\DonorNotice::url($related);
+        }
+
         return $this->user ? NotificationLook::url($this->type, $this->user, NotificationLook::subject($this)) : null;
     }
 

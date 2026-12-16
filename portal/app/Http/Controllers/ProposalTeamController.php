@@ -4,26 +4,31 @@ namespace App\Http\Controllers;
 
 use App\Models\Proposal;
 use App\Models\ProposalTeamMember;
-use App\Services\Notifier;
+use App\Models\User;
+use App\Services\DonorProposals;
 use Illuminate\Http\Request;
 
 /**
- * The research team on a proposal (audit finding M7).
- *
- * proposal_team_members had a table, a model and a relationship the proposal
- * page rendered — but nothing could ever add a row, so every proposal showed
- * its lead PI and no one else.
+ * The research team on a proposal (audit finding M7). The lead PI chooses the team
+ * freely from all staff, those interested in the call first; GMU may suggest through
+ * the coordinator's team note (the owner, 14 Dec 2026).
  */
 class ProposalTeamController extends Controller
 {
     public function store(Request $request, Proposal $proposal)
     {
-        $this->authorize('manageDocuments', $proposal);
+        $this->authorize('manageTeam', $proposal);
 
         $data = $request->validate([
             'user_id' => 'required|exists:users,id',
-            'role'    => 'required|in:lead_pi,co_investigator,collaborator',
+            'role'    => 'required|in:co_investigator,collaborator',
         ]);
+
+        $member = User::findOrFail($data['user_id']);
+
+        if (! $member->is_active || ! $member->isResearcher()) {
+            return back()->with('error', 'Only active staff can join a proposal team.');
+        }
 
         if ((int) $data['user_id'] === (int) $proposal->lead_pi_id) {
             return back()->with('error', 'That person is already the lead PI on this proposal.');
@@ -33,25 +38,17 @@ class ProposalTeamController extends Controller
             return back()->with('error', 'That person is already on the team.');
         }
 
-        $member = $proposal->teamMembers()->create($data);
+        app(DonorProposals::class)->addMember($proposal, $member, $data['role'], auth()->user());
 
-        app(Notifier::class)->send(
-            $member->user,
-            'team_added',
-            'Added to a proposal team',
-            sprintf('You have been added to "%s" as %s.', $proposal->title, str_replace('_', ' ', $member->role)),
-            $proposal
-        );
-
-        return back()->with('success', 'Team member added.');
+        return back()->with('success', $member->name . ' is on the team and has been told by email.');
     }
 
     public function destroy(Proposal $proposal, ProposalTeamMember $member)
     {
-        $this->authorize('manageDocuments', $proposal);
+        $this->authorize('manageTeam', $proposal);
 
-        $member->delete();
+        app(DonorProposals::class)->removeMember($proposal, $member->load('user'), auth()->user());
 
-        return back()->with('success', 'Team member removed.');
+        return back()->with('success', 'Removed from the team.');
     }
 }

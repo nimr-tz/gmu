@@ -67,23 +67,32 @@ final class GmuWaiting
                 }
             });
 
-        Proposal::with('fundingCall.donor:id,name,acronym', 'approvals')
-            ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])
-            ->whereIn('status', ['internal_review', 'approved'])->get()
+        // Proposals: what the coordinator has to do next (the owner, 14 Dec 2026).
+        Proposal::with('fundingCall.donor:id,name,acronym', 'approvals', 'reviews')
+            ->withCount(['reviewEntries as unforwarded_count' => fn ($q) => $q->whereNull('proposal_forward_id')])
+            ->whereIn('status', ['concept', 'under_development', 'internal_review', 'approved'])->get()
             ->each(function (Proposal $proposal) use ($rows) {
-                $action = $proposal->status === 'internal_review' ? 'Finish the internal review'
-                    : (DonorLook::reviewsDone($proposal) >= 3 && DonorLook::awaiting($proposal) === null ? 'Submit it to the donor' : null);
+                $action = match (true) {
+                    $proposal->unforwarded_count > 0              => 'Read the comments and forward them to the PI',
+                    $proposal->isWithGmu()                        => $proposal->isReviewComplete() ? 'Send it to the DRCP or the reviewers' : 'Send it to the reviewers',
+                    $proposal->status === 'internal_review' && $proposal->isReviewComplete() => 'Send it to the DRCP',
+                    $proposal->status === 'internal_review'       => 'Waiting on the internal reviews',
+                    $proposal->status === 'approved' && DonorLook::awaiting($proposal) === null => 'Submit it to the donor',
+                    default                                       => null,
+                };
                 if ($action) {
                     $rows->push(['part' => 'donor', 'title' => $proposal->title, 'meta' => $proposal->reference() . ' · ' . ($proposal->fundingCall?->donor?->name ?? 'No donor'),
                         'url' => route('proposals.show', $proposal), 'action' => $action, 'date' => $proposal->fundingCall?->deadline, 'late' => false, 'when' => null]);
                 }
             });
 
+        // Calls with interest and places left: the coordinator selects the PI.
         $interest = CallInterest::where('status', 'pending')->selectRaw('funding_call_id, count(*) as total')->groupBy('funding_call_id')->pluck('total', 'funding_call_id');
         FundingCall::where('status', 'open')->whereIn('id', $interest->keys())->get()
+            ->filter(fn (FundingCall $call) => $call->placesLeft() > 0)
             ->each(fn (FundingCall $call) => $rows->push(['part' => 'donor', 'title' => $call->title,
                 'meta' => $call->reference() . ' · ' . $interest[$call->id] . ' staff interested', 'url' => route('calls.show', $call),
-                'action' => 'Select the proposal team', 'date' => $call->deadline, 'late' => false, 'when' => null]));
+                'action' => 'Select the PI', 'date' => $call->deadline, 'late' => false, 'when' => null]));
 
         Award::with('donor:id,name,acronym')->where('status', 'active')->get()
             ->filter(fn (Award $award) => DonorLook::awardEnded($award))

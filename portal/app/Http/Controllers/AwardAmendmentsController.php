@@ -124,7 +124,7 @@ class AwardAmendmentsController extends Controller
             app(ComplianceScheduleGenerator::class)->generate($award->fresh());
         }
 
-        app(Notifier::class)->send(
+        app(Notifier::class)->tell(
             array_filter([$award->proposal?->leadPi, $award->proposal?->assignedOfficer]),
             'award_amended',
             $amendment->typeName() . ': ' . $award->contract_number,

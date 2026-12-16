@@ -13,6 +13,7 @@ use App\Models\LibraryItem;
 use App\Models\Proposal;
 use App\Models\ProposalApproval;
 use App\Models\ProposalReview;
+use App\Models\ProposalReviewEntry;
 use App\Models\Report;
 use App\Models\ResearcherProfile;
 use App\Models\Role;
@@ -54,6 +55,7 @@ class DemoDataSeeder extends Seeder
         $this->ledger($people);
         $this->closedOutAward($proposals, $people);
         $this->library($people);
+        $this->walkthrough($calls, $proposals, $people);
 
         $this->command?->newLine();
         $this->command?->info('Demo portfolio created.');
@@ -64,22 +66,42 @@ class DemoDataSeeder extends Seeder
         }
 
         $this->command?->newLine();
+        $this->command?->line('  The walkthrough (donor funding up to the DG) starts from these; run this seeder again to reset them:');
+        $this->command?->line('    Call "Maternal and newborn health": 4 staff interested, the coordinator selects up to 2 PIs.');
+        $this->command?->line('    "Community perceptions of malaria prevention": Dr Fatuma Mchome builds her team.');
+        $this->command?->line('    "Zoonotic spillover surveillance": with GMU, ready to send to the reviewers.');
+        $this->command?->line('    "Peer-led retention in adolescent HIV care": round 2, waiting on the budget review.');
+        $this->command?->newLine();
     }
 
     /** @return array<string, User> */
     private function people(): array
     {
+        // The GMU team under their own names (the owner, 14 Dec 2026), so the team sees the
+        // portal as they will use it. Kusa (IT) signs in as the GMU Administrator.
         $definitions = [
-            'coordinator' => ['GMU Coordinator',    'coordinator@nimr.or.tz', 'coordinator',     'Grants Management Unit'],
-            'planning'   => ['Grace Mwakalinga',   'planning@nimr.or.tz',  'planning_officer',   'Grants Management Unit'],
-            'finance'    => ['Joseph Kimaro',      'finance@nimr.or.tz',   'finance_officer',    'Finance'],
-            'legal'      => ['Neema Shirima',      'legal@nimr.or.tz',     'legal_officer',      'Legal & Compliance'],
+            'coordinator' => ['Dr Mgolegrace Smart Mabusi', 'coordinator@nimr.or.tz', 'coordinator', 'Grants Management Unit'],
+            'planning'   => ['Donald',             'planning@nimr.or.tz',  'planning_officer',   'Grants Management Unit'],
+            'finance'    => ['Polycarp Mareba',    'finance@nimr.or.tz',   'finance_officer',    'Finance'],
+            'legal'      => ['Elias Shangali',     'legal@nimr.or.tz',     'legal_officer',      'Legal & Compliance'],
             'scientist'  => ['Dr Amani Massawe',   'scientist@nimr.or.tz', 'research_scientist', 'Muhimbili Centre'],
             'drcp'       => ['Prof Rehema Ulomi',  'drcp@nimr.or.tz',      'drcp',               'Directorate of Research Coordination'],
             'dg'         => ['Prof Said Mwanjala', 'dg@nimr.or.tz',        'dg',                 "Director General's Office"],
             'pi_malaria' => ['Dr Fatuma Mchome',   'f.mchome@nimr.or.tz',  'pi',                 'Amani Centre'],
             'pi_tb'      => ['Dr Baraka Ngowi',    'b.ngowi@nimr.or.tz',   'pi',                 'Kibong\'oto Centre'],
             'pi_hiv'     => ['Dr Zawadi Lyimo',    'z.lyimo@nimr.or.tz',   'pi',                 'Mwanza Centre'],
+            'junior_a'   => ['Dr Halima Juma',     'h.juma@nimr.or.tz',    'pi',                 'Mwanza Centre'],
+            'junior_b'   => ['Pendo Laizer',       'p.laizer@nimr.or.tz',  'pi',                 'Amani Centre'],
+        ];
+
+        // Post and first appointment, so team pages can show years at NIMR and who is junior.
+        $service = [
+            'pi_malaria' => ['Principal Research Scientist', 2011],
+            'pi_tb'      => ['Chief Research Scientist', 2008],
+            'pi_hiv'     => ['Senior Research Scientist', 2014],
+            'scientist'  => ['Senior Research Scientist', 2012],
+            'junior_a'   => ['Research Scientist II', 2023],
+            'junior_b'   => ['Research Assistant', 2025],
         ];
 
         $expertise = [
@@ -103,6 +125,14 @@ class DemoDataSeeder extends Seeder
                     'is_active'       => true,
                 ]
             );
+
+            // Earlier demo data used other names for the GMU team: rename in place.
+            if ($user->name !== $name) {
+                $user->update(['name' => $name]);
+            }
+            if (isset($service[$key]) && ! $user->first_appointment_date) {
+                $user->update(['designation' => $service[$key][0], 'first_appointment_date' => $service[$key][1] . '-07-01']);
+            }
 
             if (isset($expertise[$key])) {
                 ResearcherProfile::firstOrCreate(['user_id' => $user->id], [
@@ -162,6 +192,7 @@ class DemoDataSeeder extends Seeder
             'adol'     => ['Adolescent HIV care and retention', 'gates', 'HIV', 55, 'open', 750000, 'USD'],
             'onehealth'=> ['One Health surveillance of zoonotic disease', 'wellcome', 'One Health', 6, 'open', 640000, 'GBP'],
             'systems'  => ['Health systems strengthening in rural districts', 'gfund', 'Health systems', -20, 'closed', 2000000, 'USD'],
+            'mnh'      => ['Maternal and newborn health in rural districts', 'gates', 'Maternal and newborn health', 45, 'open', 1500000, 'USD'],
         ];
 
         $calls = [];
@@ -190,14 +221,16 @@ class DemoDataSeeder extends Seeder
     {
         $rows = [
             ['vector', 'pi_malaria', 'selected'],
-            ['vector', 'scientist',  'not_selected'],
+            ['vector', 'scientist',  'pending'],
             ['tb',     'pi_tb',      'selected'],
-            ['adol',   'pi_hiv',     'pending'],
+            ['adol',   'pi_hiv',     'selected'],
+            ['adol',   'pi_malaria', 'selected'],
             ['adol',   'scientist',  'pending'],
+            ['adol',   'junior_a',   'pending'],
         ];
 
         foreach ($rows as [$callKey, $personKey, $status]) {
-            CallInterest::firstOrCreate(
+            CallInterest::updateOrCreate(
                 ['funding_call_id' => $calls[$callKey]->id, 'user_id' => $people[$personKey]->id],
                 [
                     'motivation'          => 'This call sits squarely within my current research programme and the centre has the field capacity to deliver it.',
@@ -218,7 +251,7 @@ class DemoDataSeeder extends Seeder
             'vector_award' => ['vector',   'pi_malaria', 'awarded',          980000,  'USD'],
             'tb_award'     => ['tb',       'pi_tb',      'awarded',          760000,  'EUR'],
             'adol_review'  => ['adol',     'pi_hiv',     'internal_review',  610000,  'USD'],
-            'onehealth'    => ['onehealth','scientist',  'under_development',420000,  'GBP'],
+            'onehealth'    => ['onehealth','pi_tb',      'under_development',420000,  'GBP'],
             'systems_dec'  => ['systems',  'pi_hiv',     'declined',         1500000, 'USD'],
             'concept'      => ['adol',     'pi_malaria', 'concept',          300000,  'USD'],
         ];
@@ -227,9 +260,10 @@ class DemoDataSeeder extends Seeder
 
         foreach ($rows as $key => [$callKey, $piKey, $status, $budget, $currency]) {
             $proposal = Proposal::firstOrCreate(
-                ['funding_call_id' => $calls[$callKey]->id, 'lead_pi_id' => $people[$piKey]->id, 'title' => $this->proposalTitle($callKey, $key)],
+                ['funding_call_id' => $calls[$callKey]->id, 'title' => $this->proposalTitle($callKey, $key)],
                 [
-                    'assigned_officer_id'    => $people['planning']->id,
+                    'lead_pi_id'             => $people[$piKey]->id,
+                    'assigned_officer_id'    => $people['coordinator']->id,
                     'abstract'               => 'This study will generate the evidence NIMR needs to advise the Ministry of Health on '
                                                 . strtolower($calls[$callKey]->theme) . ' policy, working across three research centres.',
                     'initiation_type'        => 'gmu_initiated',
@@ -637,5 +671,115 @@ class DemoDataSeeder extends Seeder
                 'is_approved'      => true,
             ]);
         }
+    }
+
+    // ── The walkthrough ─────────────────────────────────────────────────────
+
+    /**
+     * The donor funding walkthrough the GMU team is shown (the owner, 14 Dec 2026): one
+     * proposal at each step up to the Director General, so each can be demonstrated
+     * live. Running the seeder again puts them back where they start.
+     */
+    private function walkthrough(array $calls, array $proposals, array $people): void
+    {
+        $calls['adol']->update(['deadline' => now()->addDays(55), 'status' => 'open', 'proposals_allowed' => 2, 'junior_max_years' => 5]);
+        $calls['onehealth']->update(['deadline' => now()->addDays(21), 'status' => 'open', 'junior_max_years' => 5]);
+        $calls['mnh']->update(['deadline' => now()->addDays(45), 'status' => 'open', 'proposals_allowed' => 2, 'junior_max_years' => 5]);
+
+        // 1. A new call: four staff interested, the coordinator has not selected yet.
+        Proposal::withTrashed()->where('funding_call_id', $calls['mnh']->id)->get()->each(function (Proposal $p) {
+            $p->documents->each(fn ($d) => Storage::disk('local')->delete($d->file_path));
+            $p->forceDelete();
+        });
+        $why = [
+            'pi_hiv'     => ['My adolescent HIV work in Mwanza already runs through the same district clinics, and the retention methods carry over to postnatal care.', 'Lead PI on two Gates-funded implementation studies; eight years running clinic-based cohorts.'],
+            'scientist'  => ['Maternal and newborn outcomes are the gap in our district surveillance. I can bring the biostatistics and the routine data.', 'Senior epidemiologist on three multi-site studies; designed the sampling for the national One Health survey.'],
+            'pi_malaria' => ['Malaria in pregnancy is a large share of the burden this call targets, and our Amani cohort already follows pregnant women.', 'Principal investigator on the NIH vector award; fifteen years in maternal malaria field studies.'],
+            'junior_a'   => ['I want to build my career in maternal health and can coordinate the field work in Mwanza.', 'MSc in epidemiology; coordinated data collection for the adolescent HIV study since 2023.'],
+        ];
+        foreach ($why as $key => [$motivation, $experience]) {
+            CallInterest::updateOrCreate(
+                ['funding_call_id' => $calls['mnh']->id, 'user_id' => $people[$key]->id],
+                ['motivation' => $motivation, 'relevant_experience' => $experience, 'status' => 'pending', 'gmu_notes' => null, 'decided_at' => null, 'decided_by' => null]
+            );
+        }
+        CallInterest::where('funding_call_id', $calls['adol']->id)->where('user_id', $people['junior_a']->id)
+            ->update(['motivation' => $why['junior_a'][0], 'relevant_experience' => $why['junior_a'][1]]);
+
+        // 2. Selected and starting: Dr Fatuma Mchome builds her team (the call needs a junior member).
+        $this->resetProposal($proposals['concept'], $people, ['lead_pi_id' => $people['pi_malaria']->id, 'status' => 'concept']);
+
+        // 3. With GMU: the PI sent it; the coordinator sends it to the reviewers.
+        $one = $this->resetProposal($proposals['onehealth'], $people, ['lead_pi_id' => $people['pi_tb']->id, 'status' => 'under_development', 'ready_for_review_at' => now()->subHours(3)]);
+        $one->teamMembers()->create(['user_id' => $people['pi_malaria']->id, 'role' => 'co_investigator']);
+        $one->teamMembers()->create(['user_id' => $people['junior_b']->id, 'role' => 'collaborator']);
+        $this->demoDocument($one, $people['pi_tb'], 'full_proposal', 'Full proposal narrative', 1, null, 4);
+        $this->demoDocument($one, $people['pi_tb'], 'budget', 'Budget and justification', 1, null, 4);
+
+        // 4. In review, round 2: round 1's budget review asked for changes, the coordinator
+        //    forwarded it, the PI uploaded v2; technical and compliance already support it.
+        $adol = $this->resetProposal($proposals['adol_review'], $people, ['lead_pi_id' => $people['pi_hiv']->id, 'status' => 'internal_review', 'review_round' => 2]);
+        $adol->teamMembers()->create(['user_id' => $people['junior_a']->id, 'role' => 'co_investigator']);
+        $adol->teamMembers()->create(['user_id' => $people['pi_tb']->id, 'role' => 'collaborator']);
+        $this->demoDocument($adol, $people['pi_hiv'], 'full_proposal', 'Full proposal narrative', 1, 1, 20);
+        $this->demoDocument($adol, $people['pi_hiv'], 'budget', 'Budget and justification', 1, 1, 20);
+        $changed = 'Personnel cut to 28% of direct costs: two field assistants moved to the partner budget. Year 2 field allowances now counted once, as the budget review asked.';
+        $this->demoDocument($adol, $people['pi_hiv'], 'budget', 'Budget and justification', 2, 2, 6, $changed);
+        $this->demoDocument($adol, $people['pi_hiv'], 'full_proposal', 'Full proposal narrative', 2, 2, 6, 'Section 6 (budget narrative) updated to match the revised budget. No other changes.');
+
+        $round1 = [
+            ['technical', 'scientist', 'approved', 8, 'The design is sound and the retention outcome is well defined. 600 adolescents across 12 clinics gives enough power for the primary outcome.'],
+            ['compliance', 'legal', 'approved', 8, 'Meets the foundation\'s eligibility and indirect cost rules. The data sharing plan matches NIMR policy; ethics approval is planned before enrolment.'],
+            ['budget', 'finance', 'needs_revision', 5, 'Personnel is 41% of direct costs; the call caps it at 30%. Field allowances in year 2 are counted twice. Please revise the budget and its justification.'],
+        ];
+        $forward = $adol->forwards()->create([
+            'sent_by' => $people['coordinator']->id, 'sends_back' => true,
+            'note' => 'Dear Zawadi, the technical and compliance reviews support the proposal. The budget review asks for two changes, below. Please upload the revised budget by Friday and send it back to GMU.',
+        ]);
+        $forward->forceFill(['created_at' => now()->subDays(12), 'updated_at' => now()->subDays(12)])->save();
+        foreach ($round1 as [$track, $who, $decision, $score, $comments]) {
+            $entry = $adol->reviewEntries()->create(['round' => 1, 'source' => $track, 'author_id' => $people[$who]->id,
+                'decision' => $decision, 'comments' => $comments, 'score' => $score, 'proposal_forward_id' => $forward->id]);
+            $entry->forceFill(['created_at' => now()->subDays(16), 'updated_at' => now()->subDays(16)])->save();
+            if ($decision === 'approved') {
+                $adol->reviews()->where('review_type', $track)->update(['reviewer_id' => $people[$who]->id, 'status' => 'approved',
+                    'comments' => $comments, 'score' => $score, 'reviewed_at' => now()->subDays(16)]);
+            }
+        }
+    }
+
+    /** Put a walkthrough proposal back to a clean start: no team, files, reviews or history. */
+    private function resetProposal(Proposal $proposal, array $people, array $state): Proposal
+    {
+        $proposal->documents->each(fn ($d) => Storage::disk('local')->delete($d->file_path));
+        $proposal->documents()->delete();
+        $proposal->teamMembers()->delete();
+        $proposal->reviewEntries()->delete();
+        $proposal->forwards()->delete();
+        $proposal->approvals()->delete();
+        $proposal->reviews()->update(['reviewer_id' => null, 'status' => 'pending', 'comments' => null, 'score' => null, 'reviewed_at' => null]);
+
+        $proposal->update($state + [
+            'assigned_officer_id' => $people['coordinator']->id,
+            'target_submission_date' => $proposal->fundingCall?->fresh()->deadline,
+            'review_round' => 0, 'ready_for_review_at' => null, 'returned_at' => null, 'sent_to_drcp_at' => null,
+            'team_note' => null, 'team_note_by' => null, 'team_note_at' => null, 'forward_draft' => null, 'forward_draft_by' => null,
+            'submitted_at' => null, 'outcome_date' => null, 'outcome_notes' => null,
+        ]);
+
+        return $proposal->fresh();
+    }
+
+    private function demoDocument(Proposal $proposal, User $by, string $type, string $title, int $version, ?int $round, int $daysAgo, ?string $changed = null): void
+    {
+        $path = 'proposal-documents/demo-' . $proposal->id . '-' . $type . '-v' . $version . '.pdf';
+        Storage::disk('local')->put($path, "%PDF-1.4\n% Demonstration placeholder: " . $title . ' v' . $version . "\n");
+
+        $document = $proposal->documents()->create([
+            'uploaded_by' => $by->id, 'document_type' => $type, 'title' => $title,
+            'file_path' => $path, 'file_name' => str_replace(' ', '-', strtolower($title)) . '-v' . $version . '.pdf',
+            'file_size' => 184320 + $version * 2048, 'version' => $version, 'change_note' => $changed, 'review_round' => $round,
+        ]);
+        $document->forceFill(['created_at' => now()->subDays($daysAgo), 'updated_at' => now()->subDays($daysAgo)])->save();
     }
 }

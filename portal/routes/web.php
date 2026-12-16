@@ -5,6 +5,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\CallsController;
 use App\Http\Controllers\DonorsController;
 use App\Http\Controllers\ProposalApprovalsController;
+use App\Http\Controllers\ProposalFlowController;
 use App\Http\Controllers\ProposalDocumentsController;
 use App\Http\Controllers\ProposalTeamController;
 use App\Http\Controllers\ProposalsController;
@@ -90,8 +91,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('reviewers',                    [SeedGrant\SubmissionsController::class, 'assign'])->name('assign');
             Route::delete('reviewers/{assignment}',     [SeedGrant\SubmissionsController::class, 'unassign'])->name('unassign');
             Route::post('start-review',                 [SeedGrant\SubmissionsController::class, 'startReview'])->name('start-review');
-            Route::post('decide',                       [SeedGrant\SubmissionsController::class, 'decide'])->name('decide');
             Route::post('send-to-reviewers',            [SeedGrant\SubmissionsController::class, 'sendToReviewers'])->name('send-to-reviewers');
+            Route::post('decide',                       [SeedGrant\SubmissionsController::class, 'decide'])->name('decide');
             Route::post('issue-agreement',              [SeedGrant\SubmissionsController::class, 'issueAgreement'])->name('issue-agreement');
             Route::post('signed-agreement',             [SeedGrant\SubmissionsController::class, 'uploadSignedAgreement'])->name('signed-agreement');
         });
@@ -108,8 +109,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('reviews/{assignment}',         [SeedGrant\ReviewsController::class, 'show'])->name('reviews.show');
         Route::post('reviews/{assignment}/declare',[SeedGrant\ReviewsController::class, 'declare'])->name('reviews.declare');
         Route::put('reviews/{assignment}',         [SeedGrant\ReviewsController::class, 'save'])->name('reviews.save');
-    });
         Route::post('reviews/{assignment}/decline',[SeedGrant\ReviewsController::class, 'decline'])->name('reviews.decline');
+    });
 
     Route::middleware(['role:admin,coordinator'])->prefix('admin')->name('admin.')->group(function () {
         Route::resource('users', UsersController::class);
@@ -130,6 +131,12 @@ Route::middleware(['auth'])->group(function () {
         Route::resource('proposals', ProposalsController::class);
         Route::post('proposals/{proposal}/review', [ProposalsController::class, 'submitReview'])->name('proposals.review');
         Route::post('proposals/{proposal}/approval', [ProposalApprovalsController::class, 'store'])->name('proposals.approval');
+        Route::post('proposals/{proposal}/ready',            [ProposalFlowController::class, 'ready'])->name('proposals.ready');
+        Route::post('proposals/{proposal}/send-to-reviewers', [ProposalFlowController::class, 'sendToReviewers'])->name('proposals.send-to-reviewers');
+        Route::post('proposals/{proposal}/forward',          [ProposalFlowController::class, 'forward'])->name('proposals.forward');
+        Route::post('proposals/{proposal}/forward-draft',    [ProposalFlowController::class, 'draftNote'])->name('proposals.forward-draft');
+        Route::post('proposals/{proposal}/send-to-drcp',     [ProposalFlowController::class, 'sendToDrcp'])->name('proposals.send-to-drcp');
+        Route::post('proposals/{proposal}/team-note',        [ProposalFlowController::class, 'teamNote'])->name('proposals.team-note');
 
         // Proposal artefacts and team — the pre-award records that had models and
         // tables but no way to create them (finding M7).

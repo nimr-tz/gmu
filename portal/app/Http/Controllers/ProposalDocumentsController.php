@@ -38,6 +38,7 @@ class ProposalDocumentsController extends Controller
             'title'         => 'required|string|max:255',
             'document_type' => 'required|in:' . implode(',', array_keys(self::TYPES)),
             'file'          => UploadRules::repositoryRequired(),
+            'change_note'   => 'nullable|string|max:2000',
         ]);
 
         $file = $request->file('file');
@@ -48,6 +49,11 @@ class ProposalDocumentsController extends Controller
             ->where('document_type', $data['document_type'])
             ->max('version') + 1;
 
+        // Every new version says what changed, so reviewers read the difference.
+        if ($version > 1 && blank($data['change_note'] ?? null)) {
+            return back()->withInput()->withErrors(['change_note' => 'Say what changed since version ' . ($version - 1) . '.']);
+        }
+
         $proposal->documents()->create([
             'uploaded_by'   => auth()->id(),
             'document_type' => $data['document_type'],
@@ -56,9 +62,10 @@ class ProposalDocumentsController extends Controller
             'file_name'     => $file->getClientOriginalName(),
             'file_size'     => $file->getSize(),
             'version'       => min($version, 127),
+            'change_note'   => $version > 1 ? $data['change_note'] : null,
         ]);
 
-        return back()->with('success', 'Document attached to the proposal.');
+        return back()->with('success', 'Version ' . $version . ' uploaded.');
     }
 
     public function download(Proposal $proposal, ProposalDocument $document)
@@ -72,9 +79,14 @@ class ProposalDocumentsController extends Controller
     {
         $this->authorize('manageDocuments', $proposal);
 
+        // A version that went to review is part of the record and is never deleted.
+        if ($document->wentToReview()) {
+            return back()->with('error', 'Version ' . $document->version . ' went to review in round ' . $document->review_round . ', so it stays for the record. Upload a new version instead.');
+        }
+
         GrantFiles::delete($document->file_path);
         $document->delete();
 
-        return back()->with('success', 'Document removed.');
+        return back()->with('success', 'Draft version deleted.');
     }
 }

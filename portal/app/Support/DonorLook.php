@@ -100,16 +100,21 @@ final class DonorLook
 
     /**
      * A proposal's stage pill: [label, x-badge tone]. "Approved" covers the time
-     * with the DRCP and the DG, so the pill names who holds it; a proposal sent
-     * back from review or clearance reads "Revision requested".
+     * with the DRCP and the DG, so the pill names who holds it; a proposal the PI
+     * has sent to GMU, or that the DRCP or DG returned, reads "With GMU"; one the
+     * coordinator sent back reads "Revision requested".
      *
      * @return array{0:string,1:string}
      */
     public static function proposalStage(Proposal $proposal): array
     {
         return match ($proposal->status) {
-            'concept'           => ['Concept', 'neutral'],
-            'under_development' => self::sentBack($proposal) ? ['Revision requested', 'warn'] : ['In development', 'neutral'],
+            'concept', 'under_development' => match (true) {
+                $proposal->ready_for_review_at !== null => ['With GMU', 'warn'],
+                $proposal->returned_at !== null         => ['Revision requested', 'warn'],
+                $proposal->status === 'concept'         => ['Concept', 'neutral'],
+                default                                 => ['In development', 'neutral'],
+            },
             'internal_review'   => ['Internal review', 'review'],
             'approved'          => match (self::awaiting($proposal)) {
                 'drcp'  => ['With the DRCP', 'warn'],
@@ -142,16 +147,6 @@ final class DonorLook
         }
 
         return $proposal->hasApprovalAt('dg') ? null : 'dg';
-    }
-
-    private static function sentBack(Proposal $proposal): bool
-    {
-        if (isset($proposal->revision_reviews_count) || isset($proposal->returned_approvals_count)) {
-            return ($proposal->revision_reviews_count ?? 0) + ($proposal->returned_approvals_count ?? 0) > 0;
-        }
-
-        return $proposal->reviews()->where('status', 'needs_revision')->exists()
-            || $proposal->approvals()->where('status', 'returned')->exists();
     }
 
     /** An active award whose end date has passed: it waits on closeout. */

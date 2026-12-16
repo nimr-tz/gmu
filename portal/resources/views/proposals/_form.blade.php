@@ -64,7 +64,7 @@
         <x-field label="Target submission date" name="target_submission_date">
             <input id="target_submission_date" type="date" name="target_submission_date" class="input" value="{{ old('target_submission_date', $proposal?->target_submission_date?->toDateString()) }}" @error('target_submission_date') aria-invalid="true" @enderror>
         </x-field>
-        @if($proposal)
+        @if($proposal && auth()->user()->can('prepare', $proposal))
             <x-field label="Date submitted to donor" name="submitted_at" help="GMU fills this in">
                 <input id="submitted_at" type="date" name="submitted_at" class="input" value="{{ old('submitted_at', $proposal->submitted_at?->toDateString()) }}">
             </x-field>
@@ -72,23 +72,25 @@
     </div>
 </x-card>
 
-<x-card :title="$proposal ? 'Stage and outcome' : 'Stage'">
+<x-card :title="$proposal ? 'Stage and outcome' : 'Origin'"
+    :description="$proposal ? 'The steps up to the Director General\'s approval move by the buttons on the proposal page. Here GMU records withdrawal, the submission to the donor and the donor\'s answer.' : null">
     <div class="grid gap-4 sm:grid-cols-2">
-        <x-field label="Stage" name="status" required>
-            <select id="status" name="status" class="select" required>
-                @foreach($stages as $value => $label)
-                    @continue(! $proposal && ! in_array($value, ['concept', 'under_development'], true))
-                    <option value="{{ $value }}" @selected(old('status', $proposal?->status ?? 'concept') === $value)>{{ $label }}</option>
-                @endforeach
-            </select>
-        </x-field>
+        @if($proposal && auth()->user()->can('prepare', $proposal))
+            <x-field label="Stage" name="status" required>
+                <select id="status" name="status" class="select" required>
+                    @foreach($proposal->stageChoices() as $value)
+                        <option value="{{ $value }}" @selected(old('status', $proposal->status) === $value)>{{ $stages[$value] ?? $value }}</option>
+                    @endforeach
+                </select>
+            </x-field>
+        @endif
         <x-field label="Origin" name="initiation_type" required>
             <select id="initiation_type" name="initiation_type" class="select" required>
                 <option value="gmu_initiated" @selected(old('initiation_type', $proposal?->initiation_type) === 'gmu_initiated')>Started by GMU</option>
                 <option value="researcher_initiated" @selected(old('initiation_type', $proposal?->initiation_type ?? (auth()->user()->isResearcher() ? 'researcher_initiated' : null)) === 'researcher_initiated')>Started by a researcher</option>
             </select>
         </x-field>
-        @if($proposal)
+        @if($proposal && auth()->user()->can('prepare', $proposal))
             <x-field label="Outcome date" name="outcome_date" help="When the donor decided">
                 <input id="outcome_date" type="date" name="outcome_date" class="input" value="{{ old('outcome_date', $proposal->outcome_date?->toDateString()) }}">
             </x-field>
