@@ -44,6 +44,23 @@ return [
         'Other',
     ],
 
+    // NIMR's research themes: the call finder searches for each one every week. A first list,
+    // drafted 16 Dec 2026 for GMU to correct.
+    'finder_themes' => [
+        'Malaria and its vectors',
+        'Tuberculosis',
+        'HIV and AIDS',
+        'Neglected tropical diseases',
+        'Non-communicable diseases',
+        'Maternal, newborn and child health',
+        'One Health and zoonotic disease',
+        'Antimicrobial resistance',
+        'Health systems and implementation research',
+        'Nutrition',
+        'Climate change and health',
+        'Traditional medicine',
+    ],
+
     'centres' => [
         'Headquarters',
         'Amani Centre',

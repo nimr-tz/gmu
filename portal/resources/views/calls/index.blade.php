@@ -65,6 +65,43 @@
     </x-card>
 @endif
 
+{{-- Calls the weekly finder found (plan of 14 Dec 2026): GMU checks the flagged facts, then posts or dismisses. --}}
+@if($lastRun?->status === 'failed')
+    <x-alert tone="danger" title="The last call search did not finish" class="mb-4">{{ $lastRun->started_at->format('j M Y H:i') }}: {{ $lastRun->error }}</x-alert>
+@endif
+@if($found->isNotEmpty())
+    <x-card id="found" title="Found by the call finder" :description="$found->count() . ' ' . Str::plural('call', $found->count()) . ' to check, closing soonest first. Nothing reaches staff until GMU posts it.' . ($lastRun ? ' Last searched ' . $lastRun->started_at->format('j M Y') . '.' : '')" flush class="mb-4">
+        <ul>
+            @foreach($found as $fc)
+                @php $toCheck = count($fc->toCheck()); @endphp
+                <li class="flex flex-wrap items-start gap-4 border-b border-gray-100 px-4 py-3.5 last:border-b-0" x-data="{ no: false }">
+                    <div class="flex min-w-0 flex-[1_1_420px] flex-col gap-1">
+                        <a href="{{ $fc->link }}" target="_blank" rel="noopener" class="text-[14.5px] font-semibold leading-snug hover:underline">{{ $fc->title }} <x-icon name="external-link" class="inline size-3.5 text-muted-foreground" /></a>
+                        <p class="text-[13px] text-muted-foreground">{{ $fc->funder }} · closes {{ DonorLook::date($fc->deadline) }} ({{ $fc->deadline->copy()->endOfDay()->diffForHumans() }})@if($fc->amount) · <span class="font-mono">{{ $fc->currency }} {{ number_format((float) $fc->amount) }}</span>@endif</p>
+                        @if($fc->what_it_funds)<p class="text-[13.5px] text-gray-700">{{ $fc->what_it_funds }}</p>@endif
+                        <div class="mt-0.5 flex flex-wrap gap-1.5">
+                            <x-badge>{{ $fc->limitLabel() }}</x-badge>
+                            @if($fc->stages === 'letter_of_intent_first')<x-badge>Letter of intent first</x-badge>@endif
+                            @if($toCheck)<x-badge tone="warn">{{ $toCheck }} {{ Str::plural('fact', $toCheck) }} to check</x-badge>@else<x-badge tone="pass">Facts confirmed</x-badge>@endif
+                        </div>
+                        <form method="POST" action="{{ route('found-calls.dismiss', $fc) }}" class="mt-2 flex max-w-xl flex-col gap-2" x-cloak x-show="no">
+                            @csrf
+                            <x-field label="Why GMU is not taking it up" name="reason" help="The finder reads this, and looks for fewer calls like it.">
+                                <textarea name="reason" rows="2" class="textarea" required maxlength="1000"></textarea>
+                            </x-field>
+                            <div class="flex gap-2"><x-button type="submit" variant="stop" size="sm">Dismiss the call</x-button><x-button size="sm" variant="ghost" x-on:click="no = false">Cancel</x-button></div>
+                        </form>
+                    </div>
+                    <div class="flex shrink-0 gap-2" x-show="! no">
+                        <x-button size="sm" x-on:click="no = true">Dismiss</x-button>
+                        <x-button size="sm" variant="primary" :href="route('calls.create', ['found' => $fc->id])" icon="plus">Check and post</x-button>
+                    </div>
+                </li>
+            @endforeach
+        </ul>
+    </x-card>
+@endif
+
 <section class="overflow-hidden rounded-xl border border-border bg-card">
     <form method="GET" action="{{ route('calls.index') }}" class="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2.5">
         <x-filter-tabs :items="collect($tabs)->mapWithKeys(fn ($tab, $key) => [$here($key ?: null) => $tab])->all()" :active="$here($filter ?: null)" label="Show" />

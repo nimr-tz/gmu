@@ -131,7 +131,8 @@ Route::middleware(['auth'])->group(function () {
         // Staff share a call they found (the owner, 16 Dec 2026); before the resource so "share" is not read as a call.
         Route::get('calls/share',                       [SharedCallsController::class, 'create'])->name('shared-calls.create');
         Route::post('calls/share',                      [SharedCallsController::class, 'store'])->name('shared-calls.store');
-        Route::post('shared-calls/{sharedCall}/decline', [SharedCallsController::class, 'decline'])->name('shared-calls.decline');
+        Route::post('found-calls/{foundCall}/dismiss', [\App\Http\Controllers\FoundCallsController::class, 'dismiss'])->name('found-calls.dismiss');
+    Route::post('shared-calls/{sharedCall}/decline', [SharedCallsController::class, 'decline'])->name('shared-calls.decline');
         Route::get('shared-calls/{sharedCall}/document', [SharedCallsController::class, 'document'])->name('shared-calls.document');
         Route::resource('calls', CallsController::class);
         Route::get('calls/{call}/document',       [CallsController::class, 'downloadDocument'])->name('calls.document');

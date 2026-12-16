@@ -20,7 +20,8 @@ final class DonorNotice
     public static function handles(?Model $related): bool
     {
         return $related instanceof Proposal || $related instanceof FundingCall
-            || $related instanceof Award || $related instanceof Report || $related instanceof \App\Models\SharedCall;
+            || $related instanceof Award || $related instanceof Report || $related instanceof \App\Models\SharedCall
+            || $related instanceof \App\Models\FinderRun;
     }
 
     public static function url(?Model $related): ?string
@@ -33,6 +34,7 @@ final class DonorNotice
             // GMU acts on the shared-by-staff list; the sharer reads theirs on the share page.
             $related instanceof \App\Models\SharedCall => $related->funding_call_id ? route('calls.show', $related->funding_call_id)
                 : ($related->status === 'new' ? route('calls.index') . '#shared' : route('shared-calls.create')),
+            $related instanceof \App\Models\FinderRun => route('calls.index') . '#found',
             default                         => null,
         };
     }
@@ -45,6 +47,7 @@ final class DonorNotice
             $related instanceof Award       => 'Open the award',
             $related instanceof Report      => 'Open the report',
             $related instanceof \App\Models\SharedCall => $related->funding_call_id ? 'Read the call' : 'See the shared call',
+            $related instanceof \App\Models\FinderRun => 'See the found calls',
             default                         => 'Open',
         };
     }
@@ -69,6 +72,10 @@ final class DonorNotice
                 $related->fundingCall?->donor ? ['Donor', $related->fundingCall->donor->name] : null,
                 $related->fundingCall?->deadline ? ['Call deadline', $related->fundingCall->deadline->format('j M Y')] : null,
             ]));
+        }
+
+        if ($related instanceof \App\Models\FinderRun) {
+            return [['Searched', $related->started_at->format('j M Y H:i')], ['Calls read', (string) $related->found], ['New for GMU', (string) $related->kept]];
         }
 
         if ($related instanceof \App\Models\SharedCall) {
@@ -97,6 +104,10 @@ final class DonorNotice
                 ($track = $related->trackFor($user)) !== null              => 'You are receiving this because GMU named you for its ' . strtolower($track->trackName()) . '.',
                 default                                                   => 'You are receiving this as a member of the proposal team.',
             };
+        }
+
+        if ($related instanceof \App\Models\FinderRun) {
+            return 'You are receiving this as GMU: the call finder searches for calls every week.';
         }
 
         if ($related instanceof \App\Models\SharedCall) {

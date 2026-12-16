@@ -65,11 +65,13 @@ class CallsController extends Controller
         $donors = Donor::orderBy('name')->get();
 
         // Calls staff shared, for GMU to post or turn down.
-        $shared = auth()->user()->can('create', FundingCall::class)
-            ? \App\Models\SharedCall::with('sharedBy')->where('status', 'new')->oldest()->get()
-            : collect();
+        $gmu = auth()->user()->can('create', FundingCall::class);
+        $shared = $gmu ? \App\Models\SharedCall::with('sharedBy')->where('status', 'new')->oldest()->get() : collect();
+        // Calls the weekly finder found, closing soonest first; one past its deadline drops off.
+        $found = $gmu ? \App\Models\FoundCall::where('status', 'new')->whereDate('deadline', '>=', today())->orderBy('deadline')->get() : collect();
+        $lastRun = $gmu && config('gmu.external_grants') ? \App\Models\FinderRun::latest('started_at')->first() : null;
 
-        return view('calls.index', compact('calls', 'donors', 'counts', 'shared'));
+        return view('calls.index', compact('calls', 'donors', 'counts', 'shared', 'found', 'lastRun'));
     }
 
     public function create(Request $request)
@@ -79,22 +81,25 @@ class CallsController extends Controller
         $donors = Donor::orderBy('name')->get();
         // "Post this call" from a call a staff member shared: the form starts from what they gave.
         $shared = $request->integer('shared') ? \App\Models\SharedCall::with('sharedBy')->where('status', 'new')->find($request->integer('shared')) : null;
+        // "Post this call" from one the finder found: the form starts from its brief, facts to check beside it.
+        $found = $request->integer('found') ? \App\Models\FoundCall::where('status', 'new')->find($request->integer('found')) : null;
 
-        return view('calls.create', compact('donors', 'shared'));
+        return view('calls.create', compact('donors', 'shared', 'found'));
     }
 
     public function store(Request $request)
     {
         $this->authorize('create', FundingCall::class);
 
-        $data = $request->validate($this->rules() + ['deadline' => 'required|date|after:today', 'shared_call_id' => 'nullable|integer|exists:shared_calls,id']);
+        $data = $request->validate($this->rules() + ['deadline' => 'required|date|after:today', 'shared_call_id' => 'nullable|integer|exists:shared_calls,id', 'found_call_id' => 'nullable|integer|exists:found_calls,id']);
         if ($error = $this->datesError($data)) {
             return back()->withInput()->withErrors($error);
         }
         $data = $this->routeFields($data);
         $data['required_documents'] = array_values($data['required_documents'] ?? []);
         $sharedId = $data['shared_call_id'] ?? null;
-        unset($data['shared_call_id']);
+        $foundId = $data['found_call_id'] ?? null;
+        unset($data['shared_call_id'], $data['found_call_id']);
 
         $data['posted_by'] = auth()->id();
 
@@ -108,6 +113,10 @@ class CallsController extends Controller
         $told = app(DonorCalls::class)->announceIfLive($call);
         if ($sharedId && ($shared = \App\Models\SharedCall::where('status', 'new')->find($sharedId))) {
             app(DonorCalls::class)->postedShared($shared, $call, auth()->user());
+        }
+        if ($foundId && ($found = \App\Models\FoundCall::where('status', 'new')->find($foundId))) {
+            $found->update(['status' => 'posted', 'funding_call_id' => $call->id, 'decided_by' => auth()->id(), 'decided_at' => now()]);
+            $call->forceFill(['link' => $call->link ?: $found->link])->saveQuietly();
         }
 
         return redirect()->route('calls.show', $call)->with('success', match (true) {

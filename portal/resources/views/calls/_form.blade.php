@@ -6,44 +6,81 @@
 @php
     $call ??= null;
     $shared ??= null; // a call a staff member shared, being posted
+    $found ??= null;  // a call the finder found, being checked and posted
+    $foundRate = $found?->currency && in_array($found->currency, \App\Support\Money::supported(), true);
     $route = old('pi_route', $call?->pi_route ?? 'open');
     $role = old('nimr_role', $call?->nimr_role ?? 'lead');
-    $stages = old('stages', $call?->loi_deadline ? 'two' : 'one');
+    $stages = old('stages', ($call?->loi_deadline || $found?->loi_deadline) ? 'two' : 'one');
     $sharedDonor = $shared ? $donors->first(fn ($d) => strcasecmp(trim($d->name), trim($shared->donor_name)) === 0 || ($d->acronym && strcasecmp($d->acronym, trim($shared->donor_name)) === 0)) : null;
 @endphp
 @if($shared)
     <input type="hidden" name="shared_call_id" value="{{ $shared->id }}">
     <x-alert tone="neutral" title="Shared by {{ $shared->sharedBy?->name }} on {{ $shared->created_at->format('j M Y') }}">{{ $shared->why }} They are told when you post it.</x-alert>
 @endif
+@if($found)
+    <input type="hidden" name="found_call_id" value="{{ $found->id }}">
+    <x-card title="Found by the call finder on {{ $found->created_at->format('j M Y') }}" description="Check each fact marked Check against the funder’s own words, correct the form below where they differ, then post. Facts marked Confirmed were found in the funder’s text.">
+        <dl class="divide-y divide-gray-100 text-sm">
+            @foreach(\App\Models\FoundCall::FACTS as $key => $label)
+                @php $fact = $found->facts[$key] ?? null; @endphp
+                @continue(! $fact)
+                <div class="grid gap-1 py-2.5 sm:grid-cols-[11rem_1fr]">
+                    <dt class="text-muted-foreground">{{ $label }}</dt>
+                    <dd>
+                        <span class="font-medium">{{ $fact['value'] }}</span>
+                        @if($fact['confirmed'])<x-badge tone="pass" class="ml-1.5">Confirmed</x-badge>@else<x-badge tone="warn" class="ml-1.5">Check</x-badge>@endif
+                        @if($fact['quote'])
+                            <details class="mt-1 text-[13px] text-muted-foreground"><summary class="cursor-pointer text-primary">The funder’s words</summary><blockquote class="mt-1 border-l-2 border-border pl-2.5 italic">“{{ $fact['quote'] }}”</blockquote></details>
+                        @else
+                            <p class="mt-0.5 text-[13px] text-muted-foreground">The funder’s text does not say.</p>
+                        @endif
+                    </dd>
+                </div>
+            @endforeach
+            @if($found->why_it_fits)
+                <div class="grid gap-1 py-2.5 sm:grid-cols-[11rem_1fr]"><dt class="text-muted-foreground">Why it fits</dt><dd>{{ $found->why_it_fits }}</dd></div>
+            @endif
+            <div class="grid gap-1 py-2.5 sm:grid-cols-[11rem_1fr]">
+                <dt class="text-muted-foreground">Sources</dt>
+                <dd class="flex flex-wrap gap-x-3 gap-y-1">
+                    @foreach(array_unique([$found->link, ...($found->sources ?? [])]) as $i => $src)
+                        <a href="{{ $src }}" target="_blank" rel="noopener" class="text-primary hover:underline">{{ $i === 0 ? 'Call page' : parse_url($src, PHP_URL_HOST) }}</a>
+                    @endforeach
+                </dd>
+            </div>
+        </dl>
+    </x-card>
+@endif
 
 <x-card title="The opportunity">
     <div class="grid gap-4 sm:grid-cols-2">
         <x-field label="Title" name="title" required class="sm:col-span-2">
-            <input id="title" name="title" class="input" value="{{ old('title', $call?->title ?? $shared?->title) }}" required maxlength="255" @error('title') aria-invalid="true" @enderror>
+            <input id="title" name="title" class="input" value="{{ old('title', $call?->title ?? $shared?->title ?? $found?->title) }}" required maxlength="255" @error('title') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Donor" name="donor_id" required>
             <select id="donor_id" name="donor_id" class="select" required @error('donor_id') aria-invalid="true" @enderror>
                 <option value="">Choose a donor</option>
                 @foreach($donors as $donor)
-                    <option value="{{ $donor->id }}" @selected((string) old('donor_id', $call?->donor_id ?? request('donor_id') ?? $sharedDonor?->id) === (string) $donor->id)>{{ $donor->name }}</option>
+                    <option value="{{ $donor->id }}" @selected((string) old('donor_id', $call?->donor_id ?? request('donor_id') ?? $sharedDonor?->id ?? $found?->donor_id) === (string) $donor->id)>{{ $donor->name }}</option>
                 @endforeach
             </select>
             @if($shared && ! $sharedDonor)<span class="help">Shared as “{{ $shared->donor_name }}”.</span>@endif
+            @if($found && ! $found->donor_id)<span class="help">Found as “{{ $found->funder }}”.</span>@endif
             @can('create', App\Models\Donor::class)
                 <span class="help">Not listed? <a href="{{ route('donors.create') }}" class="text-primary hover:underline">Add a donor</a></span>
             @endcan
         </x-field>
         <x-field label="Theme" name="theme" help="Malaria, HIV, One Health: used to match staff to the call">
-            <input id="theme" name="theme" class="input" value="{{ old('theme', $call?->theme) }}" maxlength="255">
+            <input id="theme" name="theme" class="input" value="{{ old('theme', $call?->theme ?? $found?->theme) }}" maxlength="255">
         </x-field>
         <x-field label="Link to the call" name="link" class="sm:col-span-2" help="The donor’s page for the call. A staff member who shares the same link is told GMU already has it.">
-            <input id="link" type="url" name="link" class="input" value="{{ old('link', $call?->link ?? $shared?->link) }}" maxlength="500" placeholder="https://" @error('link') aria-invalid="true" @enderror>
+            <input id="link" type="url" name="link" class="input" value="{{ old('link', $call?->link ?? $shared?->link ?? $found?->link) }}" maxlength="500" placeholder="https://" @error('link') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Description" name="description" class="sm:col-span-2">
-            <textarea id="description" name="description" rows="3" class="textarea">{{ old('description', $call?->description) }}</textarea>
+            <textarea id="description" name="description" rows="3" class="textarea">{{ old('description', $call?->description ?? $found?->what_it_funds) }}</textarea>
         </x-field>
         <x-field label="Eligibility" name="eligibility" class="sm:col-span-2" help="Who may apply, and any limits per institution">
-            <textarea id="eligibility" name="eligibility" rows="2" class="textarea">{{ old('eligibility', $call?->eligibility) }}</textarea>
+            <textarea id="eligibility" name="eligibility" rows="2" class="textarea">{{ old('eligibility', $call?->eligibility ?? $found?->eligibility) }}</textarea>
         </x-field>
     </div>
 </x-card>
@@ -51,17 +88,17 @@
 <x-card title="Budget">
     <div class="grid gap-4 sm:grid-cols-3">
         <x-field label="Estimated budget" name="estimated_budget" help="Leave blank if the donor gives no figure">
-            <input id="estimated_budget" type="number" step="0.01" min="0" name="estimated_budget" class="input font-mono text-[13px]" value="{{ old('estimated_budget', $call?->estimated_budget !== null ? (float) $call->estimated_budget : null) }}" @error('estimated_budget') aria-invalid="true" @enderror>
+            <input id="estimated_budget" type="number" step="0.01" min="0" name="estimated_budget" class="input font-mono text-[13px]" value="{{ old('estimated_budget', $call?->estimated_budget !== null ? (float) $call->estimated_budget : ($foundRate && $found->amount ? (float) $found->amount : null)) }}" @error('estimated_budget') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Currency" name="currency" required>
             <select id="currency" name="currency" class="select" required>
                 @foreach(\App\Support\Money::supported() as $code)
-                    <option value="{{ $code }}" @selected(old('currency', $call?->currency ?? \App\Support\Money::base()) === $code)>{{ $code }}</option>
+                    <option value="{{ $code }}" @selected(old('currency', $call?->currency ?? ($foundRate ? $found->currency : \App\Support\Money::base())) === $code)>{{ $code }}</option>
                 @endforeach
             </select>
         </x-field>
         <x-field label="Solicitation number" name="solicitation_number">
-            <input id="solicitation_number" name="solicitation_number" class="input font-mono text-[13px]" value="{{ old('solicitation_number', $call?->solicitation_number) }}" maxlength="100">
+            <input id="solicitation_number" name="solicitation_number" class="input font-mono text-[13px]" value="{{ old('solicitation_number', $call?->solicitation_number ?? $found?->reference) }}" maxlength="100">
         </x-field>
     </div>
 </x-card>
@@ -71,7 +108,7 @@
     $told = $call?->announced_at && $call?->interest_deadline;
     $steps = collect(\App\Support\CallDates::STEPS)->map(fn ($step, $field) => old($field, $call?->{$field}?->toDateString()))->all();
 @endphp
-<div class="contents" x-data="{ open: {{ Js::from(old('open_date', $call?->open_date?->toDateString())) }}, deadline: {{ Js::from(old('deadline', $call?->deadline?->toDateString() ?? $shared?->deadline?->toDateString())) }}, loi: {{ Js::from(old('loi_deadline', $call?->loi_deadline?->toDateString())) }}, steps: {{ Js::from($steps) }}, busy: false, note: '', told: {{ Js::from((bool) $told) }},
+<div class="contents" x-data="{ open: {{ Js::from(old('open_date', $call?->open_date?->toDateString())) }}, deadline: {{ Js::from(old('deadline', $call?->deadline?->toDateString() ?? $shared?->deadline?->toDateString() ?? $found?->deadline?->toDateString())) }}, loi: {{ Js::from(old('loi_deadline', $call?->loi_deadline?->toDateString() ?? $found?->loi_deadline?->toDateString())) }}, steps: {{ Js::from($steps) }}, busy: false, note: '', told: {{ Js::from((bool) $told) }},
             route: {{ Js::from($route) }}, role: {{ Js::from($role) }}, stages: {{ Js::from($stages) }},
             async suggest() {
                 if (! this.deadline) { this.note = 'Set the donor’s deadline first.'; return; }
@@ -157,7 +194,7 @@
 <x-card title="Proposals and team" description="What the call allows: the coordinator selects one PI per proposal">
     <div class="grid gap-4 sm:grid-cols-2">
         <x-field label="Proposals NIMR may send" name="proposals_allowed" required help="Usually 1. The coordinator can select this many PIs, each leading one proposal.">
-            <input id="proposals_allowed" type="number" min="1" max="20" name="proposals_allowed" class="input font-mono text-[13px]" value="{{ old('proposals_allowed', $call?->proposals_allowed ?? 1) }}" required @error('proposals_allowed') aria-invalid="true" @enderror>
+            <input id="proposals_allowed" type="number" min="1" max="20" name="proposals_allowed" class="input font-mono text-[13px]" value="{{ old('proposals_allowed', $call?->proposals_allowed ?? $found?->per_institution_count ?? 1) }}" required @error('proposals_allowed') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Junior member required" name="junior_max_years" help="Leave blank if not. Otherwise each team needs a member with fewer than this many years at NIMR.">
             <div class="flex items-center gap-2">

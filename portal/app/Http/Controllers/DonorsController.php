@@ -59,6 +59,7 @@ class DonorsController extends Controller
             'type'          => 'required|in:bilateral,multilateral,foundation,government,private,other',
             'country'       => 'nullable|string|max:100',
             'website'       => 'nullable|url|max:255',
+            'calls_page'    => 'nullable|url|max:500',
             'contact_email' => 'nullable|email|max:255',
             'notes'         => 'nullable|string',
         ]);
@@ -108,6 +109,7 @@ class DonorsController extends Controller
             'type'          => 'required|in:bilateral,multilateral,foundation,government,private,other',
             'country'       => 'nullable|string|max:100',
             'website'       => 'nullable|url|max:255',
+            'calls_page'    => 'nullable|url|max:500',
             'contact_email' => 'nullable|email|max:255',
             'notes'         => 'nullable|string',
         ]);

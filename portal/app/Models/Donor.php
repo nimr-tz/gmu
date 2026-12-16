@@ -9,7 +9,7 @@ class Donor extends Model
 {
     use LogsActivity;
 
-    protected $fillable = ['name', 'acronym', 'type', 'country', 'website', 'contact_email', 'notes'];
+    protected $fillable = ['name', 'acronym', 'type', 'country', 'website', 'calls_page', 'contact_email', 'notes'];
 
     public function auditLabel(): string
     {

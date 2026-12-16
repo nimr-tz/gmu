@@ -6,7 +6,7 @@ This file holds the standards for anyone, human or AI, who changes the portal. T
 
 NIMR's Grants Management Unit (GMU) runs it. The work today is the **internal seed grant**: the Early-Career Researchers' Implementation Science Seed Grant. It runs from call → concept note → GMU screening → concept review → full proposal → scored review → approval (GMU → DRCP → DG) → grant agreement.
 
-The older external-grants features are hidden behind `GMU_EXTERNAL_GRANTS` (off by default). Don't delete them, and don't build new work on them.
+Donor funding (external grants) is hidden behind `GMU_EXTERNAL_GRANTS` (off by default) until the owner switches it on. Don't delete it. Since Dec 2026 the owner is bringing it back: build new donor work behind the switch (pre-award only for now: posting, team, draft, reviews, approvals, the hand-over to the PI, and the weekly call finder).
 
 Everyone signs in through NREIMS, but NREIMS does sign-in **only**. Profiles, roles and everything else live in the portal. Never add a feature that needs a change on the NREIMS side.
 

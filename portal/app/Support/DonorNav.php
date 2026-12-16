@@ -39,7 +39,8 @@ final class DonorNav
         $donor = [];
         if (! $approver && ! $atAward) {
             // GMU: calls staff shared, waiting to be posted or turned down.
-            $shared = $gmu ? \App\Models\SharedCall::where('status', 'new')->count() : 0;
+            $shared = $gmu ? \App\Models\SharedCall::where('status', 'new')->count()
+                + \App\Models\FoundCall::where('status', 'new')->whereDate('deadline', '>=', today())->count() : 0;
             $donor[] = ['Funding calls', route('calls.index'), 'globe', 'calls.*', $shared ?: null];
         }
         if ($staff) {

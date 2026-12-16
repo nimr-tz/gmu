@@ -25,6 +25,9 @@
         <x-field label="Website" name="website" help="A full web address, starting with https://">
             <input id="website" type="url" name="website" class="input" value="{{ old('website', $donor?->website) }}" maxlength="255" placeholder="https://" @error('website') aria-invalid="true" @enderror>
         </x-field>
+        <x-field label="Open calls page" name="calls_page" help="The donor’s page listing its open calls. The call finder reads it every week.">
+            <input id="calls_page" type="url" name="calls_page" class="input" value="{{ old('calls_page', $donor?->calls_page) }}" maxlength="500" placeholder="https://" @error('calls_page') aria-invalid="true" @enderror>
+        </x-field>
         <x-field label="Grants contact" name="contact_email" help="An email address">
             <input id="contact_email" type="email" name="contact_email" class="input" value="{{ old('contact_email', $donor?->contact_email) }}" maxlength="255" @error('contact_email') aria-invalid="true" @enderror>
         </x-field>

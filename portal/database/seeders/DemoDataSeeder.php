@@ -57,6 +57,7 @@ class DemoDataSeeder extends Seeder
         $this->library($people);
         $this->walkthrough($calls, $proposals, $people);
         $this->otherRoutes($calls, $people);
+        $this->foundCalls();
 
         $this->command?->newLine();
         $this->command?->info('Demo portfolio created.');
@@ -78,6 +79,7 @@ class DemoDataSeeder extends Seeder
         $this->command?->line('    "Wellcome Africa career development fellowship": PI named to GMU; the coordinator sets them.');
         $this->command?->line('    "NIMR’s laboratory work package": NIMR as partner, with GMU for the coordinator’s check.');
         $this->command?->line('    "Delivering TB vaccines": letter of intent cleared, waiting on the donor’s answer.');
+        $this->command?->line('    Found by the call finder: three calls on GMU\'s calls page to check, post or dismiss.');
         $this->command?->newLine();
     }
 
@@ -870,6 +872,46 @@ class DemoDataSeeder extends Seeder
         $this->demoDocument($letter, $people['pi_malaria'], 'letter_of_intent', 'Letter of intent', 1, 0, 4);
         app(\App\Services\DonorProposals::class)->openTracks($part);
         app(\App\Services\DonorProposals::class)->openTracks($letter);
+    }
+
+    /**
+     * Last Monday's call search (the call finder): three calls waiting for GMU, built through the
+     * finder's own checks, so the facts it could confirm and those to check come out as they would.
+     */
+    private function foundCalls(): void
+    {
+        \App\Models\FoundCall::query()->delete();
+        \App\Models\FinderRun::query()->delete();
+        $run = \App\Models\FinderRun::create(['started_at' => now()->previous('Monday')->setTime(5, 0), 'finished_at' => now()->previous('Monday')->setTime(5, 9),
+            'status' => 'done', 'searches' => 24, 'input_tokens' => 412000, 'output_tokens' => 18500, 'filtered' => [
+                ['title' => 'Global health research fellowships 2026', 'link' => 'https://example.org/fellowships-2026', 'reason' => 'its deadline has passed'],
+            ]]);
+        $finder = app(\App\Services\CallFinder::class);
+        $d = fn (int $days) => now()->addDays($days);
+
+        foreach ([
+            ['Implementation research on maternal and newborn health, 2027 round', 'Bill & Melinda Gates Foundation', 'https://www.gatesfoundation.org/grants/calls/mnh-implementation-2027', 'GF-MNH-27',
+                $d(52), 'Full applications must be received by 17:00 GMT on ' . $d(52)->format('j F Y') . '.', '250000', 'USD', 'Awards of up to USD 250,000 over 24 months.',
+                'limited', 1, 'Each eligible institution may submit only one application.', 'one', '', 'Applications are made in a single stage.',
+                'yes', 'Public research institutions in sub-Saharan Africa.', 'Open to public research institutions based in sub-Saharan Africa.',
+                'Studies that test ways to deliver proven maternal and newborn care in public health facilities.', 'Matches NIMR’s maternal and child health and health systems work.', 'Maternal, newborn and child health'],
+            ['Malaria vector control: new tools for residual transmission', 'National Institutes of Health', 'https://grants.nih.gov/funding/rfa-ai-27-014', 'RFA-AI-27-014',
+                $d(33), 'Application due date: ' . $d(33)->format('F j, Y') . ', by 5:00 PM local time of applicant organization.', '', '', '',
+                'no_limit', 0, 'There is no limit on the number of applications an institution may submit.', 'one', '', 'Applications are submitted in one stage.',
+                'check', 'Foreign institutions may apply; a US partner is encouraged.', 'Non-domestic (non-U.S.) entities (foreign institutions) are eligible to apply.',
+                'Field trials of tools that reduce malaria transmission by mosquitoes that bite outdoors.', 'Matches NIMR’s malaria and vector research at Amani.', 'Malaria and its vectors'],
+            ['One Health approaches to antimicrobial resistance', 'Wellcome Trust', 'https://wellcome.org/grant-funding/schemes/one-health-amr', '',
+                $d(80), 'Full proposals are due in the spring.', '1500000', 'GBP', 'Up to £1.5 million for up to five years.',
+                'not_stated', 0, '', 'letter_of_intent_first', $d(20)->toDateString(), 'Applicants first submit a short pre-proposal; shortlisted teams are invited to a full proposal.',
+                'check', 'Research organisations in low- and middle-income countries.', 'Lead applicants must be based at an eligible research organisation in a low- or middle-income country.',
+                'Research on how resistance spreads between people, animals and the environment.', 'Matches NIMR’s One Health and antimicrobial resistance work.', 'Antimicrobial resistance'],
+        ] as [$title, $funder, $link, $ref, $deadline, $dq, $amount, $cur, $aq, $limit, $count, $lq, $stages, $loi, $sq, $apply, $elig, $eq, $funds, $fits, $theme]) {
+            $finder->take(['title' => $title, 'funder' => $funder, 'link' => $link, 'reference' => $ref, 'opens' => '', 'deadline' => $deadline->toDateString(),
+                'deadline_quote' => $dq, 'amount' => $amount, 'currency' => $cur, 'amount_quote' => $aq, 'per_institution' => $limit, 'per_institution_count' => $count,
+                'per_institution_quote' => $lq, 'stages' => $stages, 'loi_deadline' => $loi, 'stages_quote' => $sq, 'can_nimr_apply' => $apply, 'eligibility' => $elig,
+                'eligibility_quote' => $eq, 'what_it_funds' => $funds, 'why_it_fits' => $fits, 'theme' => $theme, 'sources' => []], $run);
+        }
+        \App\Models\FoundCall::query()->update(['created_at' => $run->started_at]);
     }
 
     /** Both reviews support it: Dr Fatuma Mchome on the science, the finance officer on the budget. */

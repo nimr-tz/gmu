@@ -66,3 +66,13 @@ Schedule::command('gmu:donor-call-notices')
     ->timezone('Africa/Dar_es_Salaam')
     ->when($external)
     ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/donor-calls.log'));
+
+// The call finder, every Monday at 05:00 EAT: Claude searches the web and the donors' open-calls
+// pages, and each call it finds waits on GMU's calls page to be posted or dismissed. Needs
+// ANTHROPIC_API_KEY; each run pays for its searches and tokens.
+Schedule::command('gmu:find-calls')
+    ->weeklyOn(1, '05:00')
+    ->timezone('Africa/Dar_es_Salaam')
+    ->when($external)
+    ->withoutOverlapping(120)
+    ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/call-finder.log'));

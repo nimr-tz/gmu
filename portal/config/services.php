@@ -18,6 +18,8 @@ return [
         'api_key' => env('ANTHROPIC_API_KEY'),
         // Finding M14: the previous default named a retired model id.
         'model'   => env('ANTHROPIC_MODEL', 'claude-sonnet-5'),
+        // The weekly call finder (App\Services\CallFinder): web search and reading call pages.
+        'finder_model' => env('ANTHROPIC_FINDER_MODEL', 'claude-opus-5-5'),
     ],
 
     // SMS alerts to PIs in the field (slide 10 of the GMU concept). Without a
