@@ -163,10 +163,13 @@ class SubmissionsController extends Controller implements HasMiddleware
         if ($shown === 2) {
             $slots = $this->workflow->conceptSlots($application);
             $round = $application->openRound('concept');
+            $others = $this->workflow->otherNotesPeople($application);
             $data += [
                 'slots'     => $slots,
                 'reviewsIn' => $round ? $this->workflow->conceptReviewsIn($application, $round) : null,
-                'pool'      => $this->reviewerPool($application, $slots),
+                'pool'      => $this->reviewerPool($application, $slots, $others),
+                // Checked afresh, so someone named after the note was sent still shows.
+                'flags'     => collect($slots)->filter(fn ($a) => $a?->reviewer)->map(fn ($a) => $this->workflow->nameFlags($a->reviewer, $application, $others)),
             ];
         }
         if ($application->status === SeedGrant::SUBMITTED) {
@@ -187,9 +190,9 @@ class SubmissionsController extends Controller implements HasMiddleware
      * Who GMU can pick for a concept note: people with the Reviewer role, less
      * the applicant, anyone else ruled out for this call and those already on
      * the panel, each with what helps choose (centre, section, open reviews)
-     * and the name-match warning against the mentor and co-investigators.
+     * and the name flags against the mentors and co-investigators in this call.
      */
-    private function reviewerPool(SeedApplication $application, array $slots)
+    private function reviewerPool(SeedApplication $application, array $slots, array $others)
     {
         $out = $this->workflow->excludedReviewerIds($application)
             ->push($application->pi_id)
@@ -209,7 +212,8 @@ class SubmissionsController extends Controller implements HasMiddleware
             'name'    => $u->name,
             'about'   => collect([$u->designation, $u->research_center, $u->department])->filter()->implode(' · '),
             'open'    => $open[$u->id] ?? 0,
-            'warning' => $this->workflow->nameMatch($u, $application),
+            'flags'   => $flags = $this->workflow->nameFlags($u, $application, $others),
+            'tone'    => $flags[0]['tone'] ?? null,
         ])->values();
     }
 

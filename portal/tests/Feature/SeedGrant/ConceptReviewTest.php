@@ -8,6 +8,7 @@ use App\Models\Seed\SeedReviewerAssignment;
 use App\Models\User;
 use App\Services\SeedGrant\Reminders;
 use App\Services\SeedGrant\Workflow;
+use App\Support\NameCheck;
 use App\Support\SeedGrant as S;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -112,16 +113,96 @@ class ConceptReviewTest extends TestCase
         $juma = $this->user('research_scientist', ['name' => 'Ally Juma', 'is_reviewer' => true]);
         $workflow = app(Workflow::class);
 
-        $this->assertStringContainsString('the mentor', $workflow->nameMatch($kweka, $this->application));
-        $this->assertStringContainsString('a co-investigator', $workflow->nameMatch($juma, $this->application));
-        $this->assertNull($workflow->nameMatch($this->a, $this->application));
-        // Titles alone never match.
-        $this->assertNull($workflow->nameMatch($this->user('research_scientist', ['name' => 'Dr Mr Prof']), $this->application));
+        $flag = fn (User $u) => $workflow->nameFlags($u, $this->application);
+
+        $this->assertSame('danger', $flag($kweka)[0]['tone']);
+        $this->assertStringContainsString('the mentor in this note', $flag($kweka)[0]['text']);
+        $this->assertStringContainsString('the co-investigator in this note', $flag($juma)[0]['text']);
+        $this->assertSame([], $flag($this->a));
+        // Titles alone never match, nor do job titles and workplaces.
+        $this->assertSame([], $flag($this->user('research_scientist', ['name' => 'Dr Mr Prof'])));
+        $this->assertSame([], $flag($this->user('research_scientist', ['name' => 'Tanga Hospital'])));
 
         // GMU sees the warning in the picker, and can still send.
-        $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()->assertSee('Cross-check before sending.');
+        $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()->assertSee('Likely the same person as the mentor');
         $this->send(['A' => $kweka->id, 'B' => $this->b->id])->assertSessionHasNoErrors();
         $this->assertNotNull($this->slot('A')->name_warning);
+        // The reviewer never sees it: they read the note without the team.
+        $this->actingAs($kweka)->get(route('seed.reviews.show', $this->slot('A')))->assertOk()->assertDontSee('Likely the same person');
+    }
+
+    public function test_every_name_is_checked_however_the_team_is_typed_and_the_closest_match_wins(): void
+    {
+        $tone = fn (string $reviewer, ?string $mentor, ?string $team) => NameCheck::match($reviewer, NameCheck::people($mentor, $team))['tone'] ?? null;
+
+        foreach (['Ally Juma, Sara Kimaro, Peter Mboya', 'Ally Juma and Sara Kimaro', "1. Ally Juma\n2. Sara Kimaro", 'Ally Juma (NIMR); Sara Kimaro (MUHAS)',
+            'Ally Juma, Lab scientist; Sara Kimaro, Epidemiologist', 'Kimaro, Sara', 'S. Kimaro', 'Principal Scientist Sara Kimaro'] as $team) {
+            $this->assertSame('danger', $tone('Dr Sara Kimaro', 'Joseph Kweka', $team), $team);
+        }
+
+        // One shared name is only worth a look, and never hides a closer match further on.
+        $this->assertSame('warn', $tone('John Mushi', 'Dr John Massawe', null));
+        $this->assertSame('danger', $tone('John Mushi', 'Dr John Massawe', 'John Mushi, Statistician'));
+        // Two people named side by side don't add up to one.
+        $this->assertSame('warn', $tone('John Mushi', null, 'John Massawe, Grace Mushi'));
+        $this->assertNull($tone('Sara Kimaro', null, null));
+    }
+
+    public function test_someone_named_on_any_note_sent_in_the_call_is_flagged_on_every_note(): void
+    {
+        $workflow = app(Workflow::class);
+        $mentor = $this->user('research_scientist', ['name' => 'Grace Temu', 'is_reviewer' => true]);
+        $other = SeedApplication::forceCreate([
+            'seed_call_id' => $this->application->seed_call_id, 'pi_id' => $this->user('pi')->id, 'reference' => 'SG-2627-014', 'title' => 'Another note',
+            'status' => S::DRAFT, 'mentor_name' => 'Prof Grace Temu', 'concept' => ['co_investigators' => 'Sara Mwakyusa'],
+        ]);
+
+        // A draft nobody has sent doesn't count.
+        $this->assertSame([], $workflow->nameFlags($mentor, $this->application));
+
+        $other->forceFill(['status' => S::SUBMITTED, 'concept_submitted_at' => now()])->save();
+        $this->assertSame([['tone' => 'danger', 'text' => 'Likely involved in this call: mentor on SG-2627-014.']], $workflow->nameFlags($mentor, $this->application));
+        // Sharing one name with someone on another note is not enough.
+        $this->assertSame([], $workflow->nameFlags($this->b, $this->application));
+
+        // Flagged, not blocked; and it stays beside them once sent.
+        $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()->assertSee('mentor on SG-2627-014');
+        $this->send(['A' => $mentor->id, 'B' => $this->b->id])->assertSessionHasNoErrors();
+        $this->assertStringContainsString('SG-2627-014', $this->slot('A')->name_warning);
+        $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()->assertSee('mentor on SG-2627-014');
+
+        // Another call is another matter.
+        $call = SeedCall::create(['title' => 'Next call', 'code' => '2728', 'fiscal_year' => '2027/28', 'min_amount' => 1, 'max_amount' => 2, 'envelope' => 3,
+            'duration_months' => 12, 'equipment_cap_percent' => 20, 'status' => 'open']);
+        $other->forceFill(['seed_call_id' => $call->id])->save();
+        $this->assertSame([], $workflow->nameFlags($mentor, $this->application));
+    }
+
+    public function test_gmu_is_told_when_a_revision_names_one_of_its_reviewers(): void
+    {
+        foreach ([['Dr Halima Said, district hospital; Mr Ally Juma, NIMR Tanga', false], ['Ally Juma, Sara Kimaro', true]] as [$team, $told]) {
+            $this->application->forceFill(['status' => S::SCREENED])->save();
+            SeedReviewerAssignment::query()->delete();
+            $this->application->rounds()->delete();
+            $this->gmu->notifications()->delete();
+
+            $this->send(['A' => $this->a->id, 'B' => $this->b->id])->assertSessionHasNoErrors();
+            $this->review('A', 'revise');
+            $this->review('B', 'revise');
+            $application = $this->application->fresh();
+            $application->forceFill(['concept' => ['co_investigators' => $team] + $application->concept])->save();
+
+            // The rest of the form isn't what this is about.
+            $workflow = \Mockery::mock(Workflow::class, [app(\App\Services\Notifier::class)])->makePartial();
+            $workflow->shouldReceive('completenessProblems')->andReturn([]);
+            $workflow->resubmit($application->fresh(), 'Added a co-investigator.');
+
+            $message = $this->gmu->notifications()->where('type', 'seed_resubmitted')->firstOrFail()->message;
+            $told ? $this->assertStringContainsString('Reviewer B (' . $this->b->name . ') is likely the same person as the co-investigator now named in it: Sara Kimaro.', $message)
+                : $this->assertStringNotContainsString('Check this first', $message);
+            $this->assertSame($told, $this->slot('B')->name_warning !== null);
+            $this->application = $application->fresh();
+        }
     }
 
     public function test_two_revise_recommendations_go_back_to_the_applicant_on_their_own(): void

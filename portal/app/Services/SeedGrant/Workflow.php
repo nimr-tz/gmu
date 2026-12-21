@@ -12,6 +12,7 @@ use App\Models\Seed\SeedReviewRound;
 use App\Mail\SeedGrantNotice;
 use App\Models\User;
 use App\Services\Notifier;
+use App\Support\NameCheck;
 use App\Support\SeedGrant;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -174,8 +175,10 @@ class Workflow
             $application->status = $stage === 'concept' ? SeedGrant::CONCEPT_REVIEW : SeedGrant::PROPOSAL_REVIEW;
             $application->save();
             $application->unsetRelation('rounds');
+            $check = '';
 
             if ($stage === 'concept') {
+                $check = $this->newNameMatches($application, $round);
                 // The same two reviewers, each with a fresh 72 hours.
                 $due = now()->addHours(self::REVIEW_HOURS);
                 $application->assignments()->where('stage', 'concept')->active()
@@ -188,7 +191,7 @@ class Workflow
                     'The applicant has responded to round ' . $round->number . '. Please review round ' . $next->number . ' by ' . $next->due_at->format('j M Y') . '.', $application);
             }
             $this->tell($this->gmu(), 'seed_resubmitted', 'Revision received: ' . $application->reference,
-                'Round ' . $next->number . ' is open with the same reviewers.', $application);
+                'Round ' . $next->number . ' is open with the same reviewers.' . $check, $application);
 
             return $next;
         });
@@ -463,6 +466,8 @@ class Workflow
             'sections' => collect($form->sections($stage))->keys()->mapWithKeys(fn ($key) => [$key => $application->sectionText($stage, $key)])->all(),
             'choices'  => $stage === 'concept' ? collect($form->choices())->keys()->mapWithKeys(fn ($key) => [$key => $application->choice($key)])->all() : [],
             'budget'   => $application->budgetLines($stage)->map(fn ($line) => [$line->item, $line->total()])->values()->all(),
+            // For the reviewer name check only; never shown to reviewers.
+            'people'   => ['mentor' => $application->mentor_name, 'co_investigators' => $application->conceptField('co_investigators')],
         ];
     }
 
@@ -562,12 +567,13 @@ class Workflow
             }
 
             $due = now()->addHours(self::REVIEW_HOURS);
+            $others = $this->otherNotesPeople($application);
             foreach ($chosen as $label => $user) {
                 $fields = [
                     'label' => $label, 'coi_status' => 'none', 'coi_note' => null, 'coi_declared_at' => null,
                     'assigned_by' => $by->id, 'sent_at' => now(), 'due_at' => $due, 'opened_at' => null,
                     'removed_at' => null, 'declined_at' => null, 'decline_note' => null,
-                    'name_warning' => $this->nameMatch($user, $application),
+                    'name_warning' => $this->nameWarning($user, $application, $others),
                 ];
                 $existing = $application->assignments()->where('stage', 'concept')->where('reviewer_id', $user->id)->first();
                 $existing ? $existing->update($fields) : $application->assignments()->create($fields + ['stage' => 'concept', 'reviewer_id' => $user->id]);
@@ -596,35 +602,97 @@ class Workflow
     }
 
     /**
-     * A warning when one of the reviewer's names matches the mentor or a
-     * co-investigator typed in the note (owner, 15 Dec 2026). The names are
-     * typed, so it can only warn: GMU cross-checks before sending.
+     * What GMU should cross-check before this person reviews this note, worst
+     * first (owner, 15 and 21 Dec 2026): their name matches the mentor or a
+     * co-investigator typed in it, or they are likely the mentor or a
+     * co-investigator on another note in the call, and so have a stake in how
+     * its competitors do. Names are typed, so this warns and never blocks. One
+     * shared name counts only within the note itself: across a whole call it
+     * would flag almost everyone.
+     *
+     * @param  array<string, array>|null  $others  otherNotesPeople(), when checking several reviewers
+     * @return array<int, array{tone: string, text: string}>
      */
-    public function nameMatch(User $user, SeedApplication $application): ?string
+    public function nameFlags(User $user, SeedApplication $application, ?array $others = null): array
     {
-        $titles = ['dr', 'prof', 'professor', 'mr', 'mrs', 'ms', 'miss', 'eng', 'rev', 'sr', 'dkt', 'phd', 'msc'];
-        $words = fn (?string $name) => collect(preg_split('/[^\p{L}\']+/u', mb_strtolower((string) $name)))
-            ->filter(fn ($w) => mb_strlen($w) >= 3 && ! in_array($w, $titles, true))->unique()->values();
-
-        $people = [];
-        if (filled($application->mentor_name)) {
-            $people[] = ['the mentor', $application->mentor_name];
+        $flags = [];
+        if ($match = NameCheck::match($user->name, NameCheck::peopleIn($application))) {
+            $flags[] = ['tone' => $match['tone'], 'text' => $this->nameFlagText($match)];
         }
-        foreach (preg_split('/[;\n]+/', (string) $application->conceptField('co_investigators')) as $line) {
-            if (filled($name = trim(Str::before($line, ',')))) {
-                $people[] = ['a co-investigator', $name];
+
+        $elsewhere = [];
+        foreach ($others ?? $this->otherNotesPeople($application) as $reference => $people) {
+            $match = NameCheck::match($user->name, $people);
+            if ($match && $match['tone'] === NameCheck::LIKELY) {
+                $elsewhere[] = $match['who'] . ' on ' . $reference;
             }
         }
-
-        $mine = $words($user->name);
-        foreach ($people as [$who, $name]) {
-            $same = $mine->intersect($words($name))->values();
-            if ($same->isNotEmpty()) {
-                return '“' . Str::title($same->first()) . '” matches ' . $who . ' named in this note: ' . $name . '. Cross-check before sending.';
-            }
+        if ($elsewhere) {
+            $more = count($elsewhere) - 3;
+            $flags[] = ['tone' => NameCheck::LIKELY, 'text' => 'Likely involved in this call: '
+                . collect($elsewhere)->take(3)->when($more > 0, fn ($c) => $c->push($more . ' more'))->join(', ', ' and ') . '.'];
         }
 
-        return null;
+        return collect($flags)->sortBy(fn ($f) => $f['tone'] === NameCheck::LIKELY ? 0 : 1)->values()->all();
+    }
+
+    /** The flags as one line, kept on the assignment as what GMU was shown when it picked them. */
+    private function nameWarning(User $user, SeedApplication $application, ?array $others = null): ?string
+    {
+        return Str::limit(collect($this->nameFlags($user, $application, $others))->pluck('text')->implode(' '), 250) ?: null;
+    }
+
+    private function nameFlagText(array $match): string
+    {
+        $who = 'the ' . $match['who'] . ' in this note: ' . Str::limit($match['name'], 80);
+
+        return $match['tone'] === NameCheck::LIKELY
+            ? 'Likely the same person as ' . $who . '.'
+            : 'Shares “' . $match['shared'] . '” with ' . $who . '. Check it isn’t the same person.';
+    }
+
+    /**
+     * Who is named in every other note sent to GMU in this call, by reference.
+     * Drafts never sent are left out; one GMU returned for correction counts.
+     *
+     * @return array<string, array>
+     */
+    public function otherNotesPeople(SeedApplication $application): array
+    {
+        return SeedApplication::where('seed_call_id', $application->seed_call_id)->whereKeyNot($application->id)
+            ->whereNotNull('concept_submitted_at')->orderBy('reference')
+            ->get(['id', 'reference', 'mentor_name', 'concept'])
+            ->mapWithKeys(fn ($a) => [($a->reference ?? '#' . $a->id) => NameCheck::peopleIn($a)])->all();
+    }
+
+    /**
+     * Reviewers whose name matches someone the applicant named only in this
+     * revision, as a sentence for GMU, or an empty string. The new match is
+     * kept on the assignment.
+     */
+    private function newNameMatches(SeedApplication $application, SeedReviewRound $before): string
+    {
+        $was = $before->snapshot['people'] ?? null;
+        $found = [];
+        foreach ($application->assignments()->where('stage', 'concept')->active()->with('reviewer')->orderBy('label')->get() as $assignment) {
+            $now = $assignment->reviewer ? NameCheck::match($assignment->reviewer->name, NameCheck::peopleIn($application)) : null;
+            if (! $now) {
+                continue;
+            }
+            // Rounds sent before the names were kept: go by the warning GMU saw then.
+            $known = $was === null
+                ? $assignment->name_warning !== null
+                : NameCheck::match($assignment->reviewer->name, NameCheck::people($was['mentor'] ?? null, $was['co_investigators'] ?? null)) == $now;
+            if ($known) {
+                continue;
+            }
+            $assignment->update(['name_warning' => $this->nameFlagText($now)]);
+            $found[] = 'Reviewer ' . $assignment->label . ' (' . $assignment->reviewer->name . ') '
+                . ($now['tone'] === NameCheck::LIKELY ? 'is likely the same person as' : 'shares a name with')
+                . ' the ' . $now['who'] . ' now named in it: ' . Str::limit($now['name'], 80) . '.';
+        }
+
+        return $found ? ' Check this first: ' . implode(' ', $found) . ' You can withdraw a reviewer and pick someone else.' : '';
     }
 
     /** GMU withdraws a concept-note reviewer who has not submitted; they are told, and the slot is free for someone else. */
