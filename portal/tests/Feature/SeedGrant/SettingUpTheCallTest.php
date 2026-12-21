@@ -51,4 +51,16 @@ class SettingUpTheCallTest extends TestCase
         $this->actingAs($researcher)->get(route('seed.calls.create'))->assertForbidden();
         $this->actingAs($researcher)->get(route('dashboard'))->assertOk()->assertDontSee('Set up the call');
     }
+
+    /** The live build reads resources/ but not app/, so a call's colours must be listed for it. */
+    public function test_every_call_colour_is_kept_in_the_live_styles(): void
+    {
+        $config = file_get_contents(base_path('tailwind.config.js'));
+
+        preg_match_all("/'(tint-[a-z0-9]+)'/", file_get_contents(app_path('Models/Seed/SeedCall.php')), $used);
+        $this->assertContains('tint-closed', $used[1]);
+        foreach (array_unique($used[1]) as $class) {
+            $this->assertStringContainsString("'{$class}'", $config);
+        }
+    }
 }

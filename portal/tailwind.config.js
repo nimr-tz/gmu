@@ -43,7 +43,17 @@ export default {
         './resources/js/**/*.js',
         './app/Support/**/*.php',
         './app/Models/Seed/**/*.php',
-        './vendor/laravel/framework/src/Illuminate/Pagination/resources/views/tailwind.blade.php',
+        // Laravel's page-number links, kept in resources: the live build has no vendor folder.
+        './resources/views/vendor/pagination/tailwind.blade.php',
+    ],
+
+    // Classes named only in app/. The Dockerfile builds the styles from resources/ alone, so
+    // on the live site these would be dropped although they work locally. Add to this list
+    // when a class is written only in PHP.
+    safelist: [
+        'tint-1', 'tint-2', 'tint-3', 'tint-4', 'tint-5', 'tint-closed', // SeedCall::hueClass()
+        'bg-emerald-500',                                                // DonorNav
+        'bg-indigo-600', 'hover:bg-indigo-700',                          // DonorLook
     ],
 
     theme: {
