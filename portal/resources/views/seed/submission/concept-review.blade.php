@@ -4,7 +4,7 @@
     reviews are in; two Revise recommendations send it back on their own. The concept note stays on
     the left so GMU can read it while picking reviewers and again when deciding. Double-blind: the
     reviewers never see Section A; GMU does, for the name check.
-    Expects the page's shared values plus $slots, $reviewsIn and $pool (SubmissionsController).
+    Expects the page's shared values plus $slots, $reviewsIn, $pool and $flags (SubmissionsController).
 --}}
 @php
     use App\Support\SeedGrant as S;
@@ -165,7 +165,7 @@
                                         @else {{ $a->opened_at ? 'Opened' : 'Not opened yet' }} · <x-countdown :to="$a->due_at" hours done="text-danger-ink" />
                                         @endif
                                     </span>
-                                    @if($a->name_warning)<span class="mt-0.5 block text-xs text-danger-ink">{{ $a->name_warning }}</span>@endif
+                                    @foreach($flags[$label] ?? [] as $flag)<span class="mt-0.5 block text-xs {{ $flag['tone'] === 'danger' ? 'text-danger-ink' : 'text-warn-ink' }}">{{ $flag['text'] }}</span>@endforeach
                                 </span>
                                 @if($live && ! $review)
                                     <form method="POST" action="{{ route('seed.submissions.unassign', [$application, $a]) }}" onsubmit="return confirm(@js('Withdraw ' . $a->reviewer->name . ' as Reviewer ' . $label . '? They are told, and you then pick someone else with fresh ' . W::REVIEW_HOURS . ' hours.'))">
@@ -201,7 +201,7 @@
                                     <span class="min-w-0 flex-1">
                                         <span x-show="! pick['{{ $label }}']">Pick Reviewer {{ $label }} from the list</span>
                                         <span x-show="pick['{{ $label }}']" x-cloak><b class="font-semibold text-foreground" x-text="person(pick['{{ $label }}'])?.name"></b>
-                                            <span class="block text-xs text-danger-ink" x-show="person(pick['{{ $label }}'])?.warning" x-text="person(pick['{{ $label }}'])?.warning"></span></span>
+                                            <template x-for="f in person(pick['{{ $label }}'])?.flags ?? []" :key="f.text"><span class="block text-xs" :class="f.tone === 'danger' ? 'text-danger-ink' : 'text-warn-ink'" x-text="f.text"></span></template></span>
                                     </span>
                                     <x-icon name="x" class="size-3.5 text-subtle" x-show="pick['{{ $label }}']" x-cloak />
                                 </button>
@@ -219,11 +219,11 @@
                             </label>
                             <ul class="-mx-1 flex max-h-[340px] flex-col overflow-y-auto overscroll-contain px-1">
                                 <template x-for="p in pool" :key="p.id">
-                                    <li x-show="shown(p)" class="flex items-center gap-3 border-b border-gray-100 py-2.5 last:border-0" :class="p.warning && '-mx-1 rounded-lg border-transparent bg-danger-soft px-2'">
+                                    <li x-show="shown(p)" class="flex items-center gap-3 border-b border-gray-100 py-2.5 last:border-0" :class="p.tone && ('-mx-1 rounded-lg border-transparent px-2 ' + (p.tone === 'danger' ? 'bg-danger-soft' : 'bg-warn-soft'))">
                                         <span class="min-w-0 flex-1 leading-tight">
                                             <span class="block text-[13.5px] font-medium" x-text="p.name"></span>
                                             <span class="block text-xs text-muted-foreground" x-text="(p.about ? p.about + ' · ' : '') + (p.open === 1 ? '1 open review' : p.open + ' open reviews')"></span>
-                                            <span class="mt-0.5 block text-xs text-danger-ink" x-show="p.warning" x-text="p.warning"></span>
+                                            <template x-for="f in p.flags" :key="f.text"><span class="mt-0.5 block text-xs" :class="f.tone === 'danger' ? 'text-danger-ink' : 'text-warn-ink'" x-text="f.text"></span></template>
                                         </span>
                                         <x-button size="sm" x-on:click="pick[next()] = p.id" x-bind:disabled="taken(p.id) || ! next()"><span x-text="taken(p.id) ? 'Picked' : (next() ? 'Pick as ' + next() : 'Picked both')"></span></x-button>
                                     </li>
@@ -233,7 +233,7 @@
                         @endif
 
                         <x-button type="submit" variant="primary" size="lg" icon="send" class="w-full" x-bind:disabled="! ready">{{ $empty->count() === 2 ? 'Send to Reviewer A and B' : 'Send to Reviewer ' . $empty->first() }}</x-button>
-                        <p class="text-xs leading-normal text-muted-foreground">Only people with the Reviewer role are listed. The applicant, anyone else applying in this call, the DRCP and the DG never appear. Sending tells {{ $empty->count() === 2 ? 'both reviewers' : 'the reviewer' }} by email and in the portal, and starts {{ $empty->count() === 2 ? 'their' : 'their' }} {{ W::REVIEW_HOURS }} hours.</p>
+                        <p class="text-xs leading-normal text-muted-foreground">Only people with the Reviewer role are listed. The applicant, anyone else applying in this call, the DRCP and the DG never appear. Anyone who looks like a mentor or co-investigator on a note in this call is flagged: check before you send. Sending tells {{ $empty->count() === 2 ? 'both reviewers' : 'the reviewer' }} by email and in the portal, and starts {{ $empty->count() === 2 ? 'their' : 'their' }} {{ W::REVIEW_HOURS }} hours.</p>
                     </form>
                 @endif
             </x-card>
