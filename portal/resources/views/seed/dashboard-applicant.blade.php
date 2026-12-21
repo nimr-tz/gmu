@@ -156,13 +156,33 @@
         $task = $firstNeed ? V::task($firstNeed) : null;
         $callCount = $applications->pluck('seed_call_id')->unique()->count();
 
-        $sentence = $applications->count() === 1
-            ? 'You have one application, in the ' . $applications->first()->call->title . '.'
-            : 'You have ' . $applications->count() . ' applications in ' . $callCount . ' ' . str('call')->plural($callCount) . '.';
-        $sentence .= match (true) {
-            $needing->isEmpty() => ' Nothing needs you right now.',
-            $needing->count() === 1 => ' One needs you: ' . $task[3] . ($task[1] ? ' by ' . $task[1]->format('j M Y') : '') . '.',
-            default => ' ' . $words($needing->count()) . ' need you.',
+        // Still going, and those that missed their submission deadline in a call not yet closed
+        // (once GMU closes the call, the miss is old news). The latest miss first.
+        $live = $applications->reject(fn ($a) => $a->isOver());
+        $missed = $applications->filter(fn ($a) => $a->submissionClosed() && $a->call->status !== 'closed')
+            ->sortByDesc(fn ($a) => $a->closedDeadline()?->timestamp ?? PHP_INT_MAX)->values();
+        $miss = $missed->first();
+        $missWhat = fn ($a) => $a->status === S::SHORTLISTED ? 'full proposal' : 'concept note';
+        $missWhen = fn ($a) => $a->closedDeadline() ? 'before the deadline, ' . $a->closedDeadline()->format('j M Y') : 'before the call closed';
+
+        $missLine = match (true) {
+            ! $miss => '',
+            $missed->count() > 1 => $words($missed->count()) . ' of your applications were not submitted before their deadlines, so they can’t be sent now.',
+            default => 'Your ' . $missWhat($miss) . ' for the ' . $miss->call->title . ' wasn’t submitted ' . $missWhen($miss) . ', so it can’t be sent now.',
+        };
+        $liveCalls = $live->pluck('seed_call_id')->unique()->count();
+        $sentence = match (true) {
+            $live->isEmpty() && $miss => $missLine,
+            $live->isEmpty() => ($applications->count() === 1 ? 'Your application to the ' . $applications->first()->call->title . ' has closed.' : 'None of your ' . $applications->count() . ' applications is still open.') . ' New calls appear here when NIMR opens them.',
+            default => ($live->count() === 1
+                    ? 'You have one ' . ($live->count() < $applications->count() ? 'active ' : '') . 'application, in the ' . $live->first()->call->title . '.'
+                    : 'You have ' . $live->count() . ($live->count() < $applications->count() ? ' active' : '') . ' applications in ' . $liveCalls . ' ' . str('call')->plural($liveCalls) . '.')
+                . match (true) {
+                    $needing->isEmpty() => ' Nothing needs you right now.',
+                    $needing->count() === 1 => ' One needs you: ' . $task[3] . ($task[1] ? ' by ' . $task[1]->format('j M Y') : '') . '.',
+                    default => ' ' . $words($needing->count()) . ' need you.',
+                }
+                . ($miss ? ' ' . $missLine : ''),
         };
 
         // The applications tile: how many sit where.
@@ -176,7 +196,6 @@
         $byBucket = $applications->groupBy(fn ($a) => V::bucket($a))->map->count();
 
         // Money: approved first, else requested; closed applications (and those past their deadline) left out.
-        $live = $applications->reject(fn ($a) => in_array($a->status, S::CLOSED_STATUSES, true) || $a->submissionClosed());
         $approved = $live->whereIn('status', S::APPROVED_STATUSES);
         $open = $live->whereNotIn('status', S::APPROVED_STATUSES);
         $money = $live->map(fn ($a) => ['a' => $a, 'amount' => $a->approved_amount ?: $a->requestedAmount()])->filter(fn ($r) => $r['amount'] > 0)->sortByDesc('amount')->values();
@@ -198,7 +217,8 @@
             if ($c->acceptingConceptNotes() && $c->concept_deadline) {
                 $dates->push([$c->concept_deadline, 'Concept notes close', $c, '', 'call']);
             }
-            if ($c->proposal_deadline && $applications->where('seed_call_id', $c->id)->contains(fn ($a) => in_array($a->status, S::CONCEPT_STATUSES, true))) {
+            // Only while one of theirs in the call can still be shortlisted.
+            if ($c->proposal_deadline && $applications->where('seed_call_id', $c->id)->contains(fn ($a) => in_array($a->status, S::CONCEPT_STATUSES, true) && ! $a->isOver())) {
                 $dates->push([$c->proposal_deadline, 'Full proposals due', $c, ' · if shortlisted', 'call']);
             }
         }
@@ -240,6 +260,16 @@
                     <span class="text-[28px] font-semibold tracking-[-0.02em]">{{ $task[0] }}{{ $task[1] ? ' ' . $task[1]->format('j M') : '' }}</span>
                     <span class="text-[13px] {{ $late ? 'text-white/90' : 'text-amber-900' }}">{{ $late ? 'This date has passed. Send it now, or contact GMU.' : $task[2] }}</span>
                 </a>
+            @elseif($miss)
+                {{-- Nothing to do, but they missed a deadline: say so, in rose (late). --}}
+                <a href="{{ route('seed.applications.show', $miss) }}" class="flex flex-col gap-3 rounded-[14px] bg-danger p-5 text-white shadow-lift">
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="text-[13.5px] font-semibold">Needs you</span>
+                        <span class="inline-flex h-[22px] items-center rounded-md bg-white/20 px-2 text-xs font-semibold">Closed</span>
+                    </div>
+                    <span class="text-[28px] font-semibold tracking-[-0.02em]">Deadline passed{{ $miss->closedDeadline() ? ' ' . $miss->closedDeadline()->format('j M') : '' }}</span>
+                    <span class="text-[13px] text-white/90">{{ $miss->status === S::SHORTLISTED ? 'Full proposals' : 'Concept notes' }} for this call have closed.</span>
+                </a>
             @else
                 <div class="flex flex-col gap-3 rounded-[14px] border border-border bg-card p-5 shadow-lift">
                     <span class="text-[13.5px] font-medium">Needs you</span>
@@ -268,6 +298,10 @@
                     <div class="flex items-center justify-between"><span class="text-[13.5px] font-medium">Awarded to you</span><span class="inline-flex h-[22px] items-center rounded-md bg-blue-50 px-2 text-xs font-medium text-blue-700">{{ $approved->count() }} {{ str('grant')->plural($approved->count()) }}</span></div>
                     <span class="text-[28px] font-semibold tracking-[-0.02em] tabular-nums text-blue-700">{{ $m($approved->sum('approved_amount')) }}</span>
                     <span class="text-[13px] text-muted-foreground">{{ $open->isNotEmpty() ? $m($open->sum(fn ($a) => $a->requestedAmount())) . ' more requested in the ' . ($open->count() === 1 ? 'open application' : $words($open->count()) . ' open applications') : 'Nothing else requested' }}</span>
+                @elseif($live->isEmpty())
+                    <span class="text-[13.5px] font-medium">Requested</span>
+                    <span class="text-[28px] font-semibold tracking-[-0.02em]">None</span>
+                    <span class="text-[13px] text-muted-foreground">No open applications</span>
                 @else
                     <div class="flex items-center justify-between"><span class="text-[13.5px] font-medium">Requested</span><span class="text-[12.5px] text-muted-foreground">{{ $open->count() }} open</span></div>
                     <span class="text-[28px] font-semibold tracking-[-0.02em] tabular-nums text-blue-700">{{ $m($open->sum(fn ($a) => $a->requestedAmount())) }}</span>

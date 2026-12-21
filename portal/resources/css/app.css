@@ -95,6 +95,9 @@
     .tint-3 { --tint-bg:#F3FAFE; --tint-line:#D9F0FB; --tint-chip:#CFEDFB; --tint-ink:#0369A1; --tint-solid:#0EA5E9; }
     .tint-4 { --tint-bg:#F9F6FF; --tint-line:#ECE6FD; --tint-chip:#E9E1FD; --tint-ink:#6D28D9; --tint-solid:#8B5CF6; }
     .tint-5 { --tint-bg:#F6F6FF; --tint-line:#E3E4FB; --tint-chip:#E0E7FF; --tint-ink:#4338CA; --tint-solid:#6366F1; }
+    /* A call that is over (SeedCall::hueClass): neutral zinc, so it no longer looks live.
+       Its code chip keeps the call's own hue, so calls can still be told apart. */
+    .tint-closed { --tint-bg:#FAFAFA; --tint-line:#E4E4E7; --tint-chip:#F4F4F5; --tint-ink:#52525B; --tint-solid:#A1A1AA; }
 
     /* Form controls (also used bare, inside components). */
     .input, .select, .textarea {

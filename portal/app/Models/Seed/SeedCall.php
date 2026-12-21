@@ -115,6 +115,26 @@ class SeedCall extends Model
         return ['tint-1', 'tint-2', 'tint-3', 'tint-4', 'tint-5'][$position % 5];
     }
 
+    /**
+     * Whether the call is over for the person looking: closed, or, for staff, no longer
+     * taking concept notes with no live application of theirs in it. GMU still works an
+     * open call after its concept-note deadline, so to GMU it is over only once closed.
+     */
+    public function isOverFor(bool $manage, ?SeedApplication $theirs = null): bool
+    {
+        return match (true) {
+            $this->status === 'closed' => true,
+            $this->status === 'draft', $manage, $this->acceptingConceptNotes() => false,
+            default => ! $theirs || $theirs->isOver(),
+        };
+    }
+
+    /** The call's own hue while it is live, grey once it is over (the owner, 15 Dec 2026). */
+    public function hueClass(bool $over): string
+    {
+        return $over ? 'tint-closed' : $this->tintClass();
+    }
+
     public function isVisible(): bool
     {
         return $this->status !== 'draft';

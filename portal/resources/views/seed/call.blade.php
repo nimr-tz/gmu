@@ -12,6 +12,8 @@
     $days = fn ($date) => $date ? (int) now()->startOfDay()->diffInDays($date->copy()->startOfDay(), false) : null;
     $left = $days($call->concept_deadline);
     $open = $call->acceptingConceptNotes();
+    // Grey once the call is over for the person looking (closed, or no longer open to them).
+    $hue = $call->hueClass($call->isOverFor(auth()->user()->can('manage-seed-grants'), $application));
     $inDays = fn ($n) => $n === null ? null : ($n < 0 ? 'Closed' : ($n === 0 ? 'Today' : 'In ' . $n . ' ' . str('day')->plural($n)));
     $criterionColour = ['bg-primary', 'bg-violet-500', 'bg-sky-500', 'bg-indigo-500', 'bg-pink-500', 'bg-gray-400'];
     $chipColour = ['bg-blue-50 text-blue-700', 'bg-sky-50 text-sky-700', 'bg-violet-50 text-violet-700', 'bg-indigo-50 text-indigo-700'];
@@ -34,18 +36,18 @@
 
 @section('title', $call->title)
 @section('context', 'Grants · Calls · ' . $call->code)
-@section('topbar-colour', $call->tintClass() . ' bg-tint-ink')
+@section('topbar-colour', $hue . ' bg-tint-ink')
 
 @section('content')
-<div class="{{ $call->tintClass() }}">
-    {{-- The band, in the call's colour --}}
+<div class="{{ $hue }}">
+    {{-- The band, in the call's colour (grey once it is over) --}}
     <div class="-mx-4 -mt-5 flex flex-col gap-3.5 bg-tint-ink px-6 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6 lg:px-8">
         <div class="flex flex-wrap items-center gap-2.5">
             <span class="rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-xs font-medium">{{ $call->code }}</span>
             <span class="text-[13px] text-white/75">FY {{ $call->fiscal_year }}</span>
             <span class="inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md bg-white px-2 text-xs font-medium text-tint-ink">
                 <span class="size-1.5 rounded-full bg-tint-solid"></span>
-                {{ $call->lateWindowOpen() ? 'Reopened until ' . $call->concept_reopened_until->format('H:i') : ($open ? 'Concept notes open' : ($call->status === 'draft' ? 'Draft: not visible to staff' : 'Concept notes closed')) }}
+                {{ $call->lateWindowOpen() ? 'Reopened until ' . $call->concept_reopened_until->format('H:i') : ($open ? 'Concept notes open' : ($call->status === 'draft' ? 'Draft: not visible to staff' : ($call->status === 'closed' ? 'Closed' : 'Concept notes closed'))) }}
             </span>
             @can('manage-seed-grants')
                 <a href="{{ route('seed.calls.edit', $call) }}" class="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-white/30 px-3 text-[13px] font-medium text-white hover:bg-white/10">
