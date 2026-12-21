@@ -567,13 +567,12 @@ class Workflow
             }
 
             $due = now()->addHours(self::REVIEW_HOURS);
-            $others = $this->otherNotesPeople($application);
             foreach ($chosen as $label => $user) {
                 $fields = [
                     'label' => $label, 'coi_status' => 'none', 'coi_note' => null, 'coi_declared_at' => null,
                     'assigned_by' => $by->id, 'sent_at' => now(), 'due_at' => $due, 'opened_at' => null,
                     'removed_at' => null, 'declined_at' => null, 'decline_note' => null,
-                    'name_warning' => $this->nameWarning($user, $application, $others),
+                    'name_warning' => $this->nameFlag($user, $application)['text'] ?? null,
                 ];
                 $existing = $application->assignments()->where('stage', 'concept')->where('reviewer_id', $user->id)->first();
                 $existing ? $existing->update($fields) : $application->assignments()->create($fields + ['stage' => 'concept', 'reviewer_id' => $user->id]);
@@ -602,44 +601,18 @@ class Workflow
     }
 
     /**
-     * What GMU should cross-check before this person reviews this note, worst
-     * first (owner, 15 and 21 Dec 2026): their name matches the mentor or a
-     * co-investigator typed in it, or they are likely the mentor or a
-     * co-investigator on another note in the call, and so have a stake in how
-     * its competitors do. Names are typed, so this warns and never blocks. One
-     * shared name counts only within the note itself: across a whole call it
-     * would flag almost everyone.
+     * What GMU should cross-check before this person reviews this note: their
+     * name matches the mentor or a co-investigator typed in it (owner, 15 Dec
+     * 2026). Only this note counts, not the others in the call (owner, 21 Dec
+     * 2026). Names are typed, so this warns and never blocks.
      *
-     * @param  array<string, array>|null  $others  otherNotesPeople(), when checking several reviewers
-     * @return array<int, array{tone: string, text: string}>
+     * @return array{tone: string, text: string}|null
      */
-    public function nameFlags(User $user, SeedApplication $application, ?array $others = null): array
+    public function nameFlag(User $user, SeedApplication $application): ?array
     {
-        $flags = [];
-        if ($match = NameCheck::match($user->name, NameCheck::peopleIn($application))) {
-            $flags[] = ['tone' => $match['tone'], 'text' => $this->nameFlagText($match)];
-        }
+        $match = NameCheck::match($user->name, NameCheck::peopleIn($application));
 
-        $elsewhere = [];
-        foreach ($others ?? $this->otherNotesPeople($application) as $reference => $people) {
-            $match = NameCheck::match($user->name, $people);
-            if ($match && $match['tone'] === NameCheck::LIKELY) {
-                $elsewhere[] = $match['who'] . ' on ' . $reference;
-            }
-        }
-        if ($elsewhere) {
-            $more = count($elsewhere) - 3;
-            $flags[] = ['tone' => NameCheck::LIKELY, 'text' => 'Likely involved in this call: '
-                . collect($elsewhere)->take(3)->when($more > 0, fn ($c) => $c->push($more . ' more'))->join(', ', ' and ') . '.'];
-        }
-
-        return collect($flags)->sortBy(fn ($f) => $f['tone'] === NameCheck::LIKELY ? 0 : 1)->values()->all();
-    }
-
-    /** The flags as one line, kept on the assignment as what GMU was shown when it picked them. */
-    private function nameWarning(User $user, SeedApplication $application, ?array $others = null): ?string
-    {
-        return Str::limit(collect($this->nameFlags($user, $application, $others))->pluck('text')->implode(' '), 250) ?: null;
+        return $match ? ['tone' => $match['tone'], 'text' => $this->nameFlagText($match)] : null;
     }
 
     private function nameFlagText(array $match): string
@@ -649,20 +622,6 @@ class Workflow
         return $match['tone'] === NameCheck::LIKELY
             ? 'Likely the same person as ' . $who . '.'
             : 'Shares “' . $match['shared'] . '” with ' . $who . '. Check it isn’t the same person.';
-    }
-
-    /**
-     * Who is named in every other note sent to GMU in this call, by reference.
-     * Drafts never sent are left out; one GMU returned for correction counts.
-     *
-     * @return array<string, array>
-     */
-    public function otherNotesPeople(SeedApplication $application): array
-    {
-        return SeedApplication::where('seed_call_id', $application->seed_call_id)->whereKeyNot($application->id)
-            ->whereNotNull('concept_submitted_at')->orderBy('reference')
-            ->get(['id', 'reference', 'mentor_name', 'concept'])
-            ->mapWithKeys(fn ($a) => [($a->reference ?? '#' . $a->id) => NameCheck::peopleIn($a)])->all();
     }
 
     /**

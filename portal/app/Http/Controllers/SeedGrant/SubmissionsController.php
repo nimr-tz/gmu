@@ -163,13 +163,12 @@ class SubmissionsController extends Controller implements HasMiddleware
         if ($shown === 2) {
             $slots = $this->workflow->conceptSlots($application);
             $round = $application->openRound('concept');
-            $others = $this->workflow->otherNotesPeople($application);
             $data += [
                 'slots'     => $slots,
                 'reviewsIn' => $round ? $this->workflow->conceptReviewsIn($application, $round) : null,
-                'pool'      => $this->reviewerPool($application, $slots, $others),
-                // Checked afresh, so someone named after the note was sent still shows.
-                'flags'     => collect($slots)->filter(fn ($a) => $a?->reviewer)->map(fn ($a) => $this->workflow->nameFlags($a->reviewer, $application, $others)),
+                'pool'      => $this->reviewerPool($application, $slots),
+                // Checked afresh, so someone named only in a revision still shows.
+                'flags'     => collect($slots)->filter(fn ($a) => $a?->reviewer)->map(fn ($a) => $this->workflow->nameFlag($a->reviewer, $application)),
             ];
         }
         if ($application->status === SeedGrant::SUBMITTED) {
@@ -190,9 +189,9 @@ class SubmissionsController extends Controller implements HasMiddleware
      * Who GMU can pick for a concept note: people with the Reviewer role, less
      * the applicant, anyone else ruled out for this call and those already on
      * the panel, each with what helps choose (centre, section, open reviews)
-     * and the name flags against the mentors and co-investigators in this call.
+     * and the name flag against this note's mentor and co-investigators.
      */
-    private function reviewerPool(SeedApplication $application, array $slots, array $others)
+    private function reviewerPool(SeedApplication $application, array $slots)
     {
         $out = $this->workflow->excludedReviewerIds($application)
             ->push($application->pi_id)
@@ -212,8 +211,7 @@ class SubmissionsController extends Controller implements HasMiddleware
             'name'    => $u->name,
             'about'   => collect([$u->designation, $u->research_center, $u->department])->filter()->implode(' · '),
             'open'    => $open[$u->id] ?? 0,
-            'flags'   => $flags = $this->workflow->nameFlags($u, $application, $others),
-            'tone'    => $flags[0]['tone'] ?? null,
+            'flag'    => $this->workflow->nameFlag($u, $application),
         ])->values();
     }
 

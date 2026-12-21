@@ -28,7 +28,7 @@ class NameCheck
      * Everyone named in a note, one entry per name however the box was typed:
      * separated by commas, semicolons, "and", numbering or new lines.
      *
-     * @return array<int, array{who: string, name: string, words: string[], names: string[]}>
+     * @return array<int, array{who: string, name: string}>
      */
     public static function people(?string $mentor, ?string $coInvestigators): array
     {
@@ -38,22 +38,16 @@ class NameCheck
                 ->map(fn ($part) => trim($part, " \t.-*"))->filter()->values();
 
             foreach ($parts as $i => $part) {
-                $people[] = self::person($who, $part);
+                $people[] = ['who' => $who, 'name' => $part];
                 // "Kimaro, Sara": a surname and first name split by the comma.
                 $next = $parts[$i + 1] ?? null;
                 if ($next && count(self::names($part)) === 1 && count(self::names($next)) === 1) {
-                    $people[] = self::person($who, $part . ' ' . $next);
+                    $people[] = ['who' => $who, 'name' => $part . ' ' . $next];
                 }
             }
         }
 
         return $people;
-    }
-
-    /** The words are split once here, as GMU's pickers check every reviewer against every note. */
-    private static function person(string $who, string $name): array
-    {
-        return ['who' => $who, 'name' => $name, 'words' => self::words($name), 'names' => self::names($name)];
     }
 
     public static function peopleIn(SeedApplication $application): array
@@ -68,23 +62,18 @@ class NameCheck
      */
     public static function match(?string $reviewer, array $people): ?array
     {
-        // One reviewer is checked against every note in the call, so keep their split name between calls.
-        static $last = [null, [], []];
-        if ($last[0] !== $reviewer) {
-            $mine = self::words($reviewer);
-            $last = [$reviewer, $mine, array_values(array_filter($mine, fn ($w) => mb_strlen($w) >= 3))];
-        }
-        [, $mine, $myNames] = $last;
+        $mine = self::words($reviewer);
+        $myNames = array_values(array_filter($mine, fn ($w) => mb_strlen($w) >= 3));
         $weak = null;
 
         foreach ($people as $person) {
-            $found = ['who' => $person['who'], 'name' => $person['name'], 'shared' => ''];
+            $found = $person + ['shared' => ''];
 
-            if (count(array_intersect($myNames, $person['words'])) >= 2) {
+            if (count(array_intersect($myNames, self::words($person['name']))) >= 2) {
                 return ['tone' => self::LIKELY] + $found;
             }
 
-            $names = $person['names'];
+            $names = self::names($person['name']);
             $shared = array_values(array_intersect($myNames, $names));
             if (! $shared) {
                 continue;
