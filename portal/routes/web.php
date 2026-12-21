@@ -108,8 +108,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('reviews/{assignment}',         [SeedGrant\ReviewsController::class, 'show'])->name('reviews.show');
         Route::post('reviews/{assignment}/declare',[SeedGrant\ReviewsController::class, 'declare'])->name('reviews.declare');
         Route::put('reviews/{assignment}',         [SeedGrant\ReviewsController::class, 'save'])->name('reviews.save');
-    });
         Route::post('reviews/{assignment}/decline',[SeedGrant\ReviewsController::class, 'decline'])->name('reviews.decline');
+    });
 
     Route::middleware(['role:admin,coordinator'])->prefix('admin')->name('admin.')->group(function () {
         Route::resource('users', UsersController::class);
