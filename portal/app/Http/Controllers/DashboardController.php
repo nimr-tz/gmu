@@ -45,6 +45,10 @@ class DashboardController extends Controller
             return app(SeedGrant\DashboardController::class)->render($user);
         }
 
+        if (in_array($user->role?->name, User::RESEARCH_ROLES, true) && \App\Support\RoleSwitch::startsAtReviews($user)) {
+            return redirect()->route('seed.reviews.index');
+        }
+
         return in_array($user->role?->name, User::RESEARCH_ROLES, true)
             ? $this->myGrants($user, $riskEngine)
             : $this->office($user, $workflow);

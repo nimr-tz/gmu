@@ -32,6 +32,7 @@
             <p class="text-[15px] text-gray-300">Full proposals ranked by the reviewers’ mean score. The panel can change its recommendation, never the scores.</p>
         </div>
         <div class="flex flex-wrap justify-end gap-2">
+            @include('seed.partials.ranking-switch', ['shown' => 'proposal'])
             @include('seed.partials.call-picker', ['dark' => true])
             @if($awaitingCount)
                 <button type="submit" :disabled="! ticked" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3.5 text-[13px] font-semibold text-foreground hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"><span>{{ $sendTo }} (<span x-text="ticked">{{ $awaitingCount }}</span>)</span><x-icon name="arrow-right" class="size-3.5" /></button>

@@ -9,7 +9,8 @@ use App\Models\Seed\SeedReviewerAssignment;
 use App\Models\User;
 
 /**
- * The seed grant entries in the side panel, by role.
+ * The seed grant entries in the side panel, by role. Reviewing is a role of its own:
+ * its entries show only while the person works as a Reviewer (App\Support\RoleSwitch).
  * Each item: [label, url, icon, active route pattern, count or null, count style:
  * false (blue), true (red, an alert) or 'warn' (amber, waiting on this person)].
  */
@@ -37,7 +38,7 @@ final class SeedNav
                 $items[] = ['Approvals', route('seed.approvals.index'), 'shield-check', 'seed.approvals.*', $recommended ?: null, false];
             }
 
-            return ['Grants' => $items] + self::reviewing($user);
+            return ['Grants' => $items];
         }
 
         if ($level = ApprovalsController::levelFor($user)) {
@@ -47,7 +48,7 @@ final class SeedNav
             return ['Grants' => [
                 ['Approvals', route('seed.approvals.index'), 'shield-check', 'seed.approvals.*', $waiting ?: null, 'warn'],
                 ['Ranking', route('seed.ranking'), 'list-ordered', 'seed.ranking', null, false],
-            ]] + self::reviewing($user);
+            ]];
         }
 
         // Staff (the owner's "Staff Pages" design): their calls, then their account. Their
@@ -58,26 +59,76 @@ final class SeedNav
         }
         $unread = $user->unreadNotificationsCount();
 
-        return ($items ? ['My grants' => $items] : []) + self::reviewing($user) + ['Account' => [
+        return ($items ? ['My grants' => $items] : []) + ['Account' => [
             ['Notifications', route('notifications.index'), 'bell', 'notifications.*', $unread ?: null, false],
             ['Profile', route('profile.edit'), 'user', 'profile.*', null, false],
         ]];
     }
 
-    private static function reviewing(User $user): array
+    /**
+     * The Reviewer's panel (components/reviewer-panel): how far they have come, and the few
+     * figures that help them review (the owner, 21 Dec 2026: only if the figure is useful).
+     *   left   reviews still to do: every answer marked but not submitted, part marked, not started
+     *   marks  their own marks on the call's concept notes, to stay consistent: how many notes, the
+     *          mean total, the lowest and highest, and the mean by criterion [name, mean, max].
+     *          Null before two are submitted: one note is no average.
+     *
+     * @return array{todo: list<int>, done: list<int>, left: array<string, int>, marks: ?array}
+     */
+    public static function reviews(User $user): array
     {
-        $assignments = SeedReviewerAssignment::with('application.rounds.reviews')
-            ->where('reviewer_id', $user->id)->whereNull('removed_at')->get();
+        [$todo, $done] = self::assignments($user);
 
-        if ($assignments->isEmpty()) {
-            return [];
-        }
+        $left = $todo->countBy(fn ($a) => self::progress($a));
 
+        // Their latest submitted review of each concept note, in the call they last reviewed for. A note
+        // back with them after a revision is still to do, so its earlier mark no longer counts.
+        $given = $done->where('stage', 'concept')
+            ->map(fn ($a) => ['call' => $a->application->call, 'review' => $a->application->stageRounds('concept')->map(fn ($r) => $a->submittedIn($r))->filter()->last()])
+            ->filter(fn ($g) => $g['review']?->total !== null)
+            ->sortByDesc(fn ($g) => $g['review']->submitted_at);
+        $call = $given->first()['call'] ?? null;
+        $reviews = $call ? $given->filter(fn ($g) => $g['call']->id === $call->id)->pluck('review') : collect();
+        $marks = $reviews->count() < 2 ? null : [
+            'count'    => $reviews->count(),
+            'mean'     => round($reviews->avg('total'), 1),
+            'low'      => $reviews->min('total'),
+            'high'     => $reviews->max('total'),
+            'max'      => $call->form()->maxTotal('concept'),
+            'criteria' => array_map(fn ($c, $key) => [$key, $c[0], round($reviews->avg(fn ($r) => $r->score($key) ?? 0), 1), $c[2]],
+                $call->form()->criteria('concept'), array_keys($call->form()->criteria('concept'))),
+        ];
+
+        return ['todo' => $todo->pluck('id')->all(), 'done' => $done->pluck('id')->all(), 'left' => $left->all(), 'marks' => $marks];
+    }
+
+    /** How far a review still to do has come: every answer marked but not submitted, started, or new. */
+    public static function progress(SeedReviewerAssignment $assignment): string
+    {
+        $draft = $assignment->application->openRound($assignment->stage)?->reviews->firstWhere('seed_reviewer_assignment_id', $assignment->id);
+        $asked = $assignment->stage === 'concept' ? count($assignment->application->call->form()->conceptQuestions()) : 0;
+        $marked = count(array_filter($draft?->question_scores ?? [], fn ($m) => $m !== null));
+
+        return match (true) {
+            $asked > 0 && $marked >= $asked => 'marked',
+            $draft !== null                 => 'started',
+            default                         => 'new',
+        };
+    }
+
+    /** How many reviews wait on this person. */
+    public static function reviewsWaiting(User $user): int
+    {
+        return self::assignments($user)[0]->count();
+    }
+
+    /** This person's reviews: [those waiting on them, the rest]. */
+    private static function assignments(User $user): array
+    {
         $controller = app(\App\Http\Controllers\SeedGrant\ReviewsController::class);
-        $todo = $assignments->filter(fn ($a) => $controller->needsAction($a))->count();
 
-        return ['Review panel' => [
-            ['My reviews', route('seed.reviews.index'), 'clipboard-check', 'seed.reviews.*', $todo ?: null, 'warn'],
-        ]];
+        return SeedReviewerAssignment::with(['application.rounds.reviews', 'application.call'])
+            ->where('reviewer_id', $user->id)->whereNull('removed_at')->get()
+            ->partition(fn ($a) => $controller->needsAction($a))->all();
     }
 }

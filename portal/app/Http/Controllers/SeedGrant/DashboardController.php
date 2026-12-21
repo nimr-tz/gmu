@@ -32,7 +32,7 @@ class DashboardController extends Controller
             ->where('pi_id', $user->id)->latest('id')->get();
 
         $reviewing = SeedReviewerAssignment::where('reviewer_id', $user->id)->whereNull('removed_at')->exists();
-        if ($applications->isEmpty() && $reviewing) {
+        if (\App\Support\RoleSwitch::startsAtReviews($user)) {
             return redirect()->route('seed.reviews.index');
         }
 
@@ -64,6 +64,7 @@ class DashboardController extends Controller
      */
     private function gmu()
     {
+        $this->workflow->releaseOverdue();
         $applications = SeedApplication::with(['pi', 'budgetItems', 'assignments.reviewer', 'rounds.reviews', 'call'])->get();
         $submitted = $applications->where('status', '!=', S::DRAFT);
 

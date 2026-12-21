@@ -92,6 +92,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('start-review',                 [SeedGrant\SubmissionsController::class, 'startReview'])->name('start-review');
             Route::post('decide',                       [SeedGrant\SubmissionsController::class, 'decide'])->name('decide');
             Route::post('send-to-reviewers',            [SeedGrant\SubmissionsController::class, 'sendToReviewers'])->name('send-to-reviewers');
+            Route::post('mentorship',                   [SeedGrant\SubmissionsController::class, 'markDevelopment'])->name('mark-development');
             Route::post('issue-agreement',              [SeedGrant\SubmissionsController::class, 'issueAgreement'])->name('issue-agreement');
             Route::post('signed-agreement',             [SeedGrant\SubmissionsController::class, 'uploadSignedAgreement'])->name('signed-agreement');
         });
@@ -105,6 +106,9 @@ Route::middleware(['auth'])->group(function () {
 
         // Reviewers
         Route::get('reviews',                      [SeedGrant\ReviewsController::class, 'index'])->name('reviews.index');
+        Route::get('reviews/agreement',            [SeedGrant\ReviewsController::class, 'agreement'])->name('reviews.agreement');
+        Route::post('reviews/agreement',           [SeedGrant\ReviewsController::class, 'agree'])->name('reviews.agree');
+        Route::get('reviews/reviewed',             [SeedGrant\ReviewsController::class, 'reviewed'])->name('reviews.done');
         Route::get('reviews/{assignment}',         [SeedGrant\ReviewsController::class, 'show'])->name('reviews.show');
         Route::post('reviews/{assignment}/declare',[SeedGrant\ReviewsController::class, 'declare'])->name('reviews.declare');
         Route::put('reviews/{assignment}',         [SeedGrant\ReviewsController::class, 'save'])->name('reviews.save');

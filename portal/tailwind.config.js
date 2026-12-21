@@ -140,9 +140,12 @@ export default {
             },
             keyframes: {
                 'fade-in': { from: { opacity: 0, transform: 'translateY(-4px)' }, to: { opacity: 1, transform: 'none' } },
+                // A mark or total settling as it changes (the concept review page).
+                settle: { '0%': { transform: 'scale(1)' }, '35%': { transform: 'scale(1.14)' }, '100%': { transform: 'scale(1)' } },
             },
             animation: {
                 'fade-in': 'fade-in .15s ease-out',
+                settle: 'settle .28s ease-out',
             },
         },
     },

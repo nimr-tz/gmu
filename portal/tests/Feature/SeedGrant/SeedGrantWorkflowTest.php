@@ -132,6 +132,7 @@ class SeedGrantWorkflowTest extends TestCase
             'action' => 'submit', 'recommendation' => $recommendation,
             'comments' => 'The implementation question is clear.', 'confidential_note' => 'Only for GMU.',
             'scores' => $scores ?? [],
+            'marks' => array_map(fn ($q) => $q['max'] - 0.5, $assignment->application->call->form()->conceptQuestions()),
         ])->assertSessionHasNoErrors();
     }
 
@@ -214,7 +215,7 @@ class SeedGrantWorkflowTest extends TestCase
             ->assertOk()->assertSee('Reviewer A')->assertSee('Name a framework.')
             ->assertDontSee('Peter Mboya')->assertDontSee('Sara Kimaro')->assertDontSee('Only for GMU.');
 
-        // Response opens round 2 straight away, with the same two reviewers and fresh 72 hours each.
+        // Response opens round 2 straight away, with the same two reviewers.
         $this->travel(2)->days();
         $this->actingAs($this->pi)->post(route('seed.applications.submit', $application), $this->conceptForm(['response' => 'Added CFIR.']))
             ->assertSessionHasNoErrors();
@@ -223,7 +224,8 @@ class SeedGrantWorkflowTest extends TestCase
         $this->assertSame(2, $application->latestRound()->number);
         $this->assertNull($application->latestRound()->due_at);
         foreach (SeedReviewerAssignment::where('stage', 'concept')->get() as $slot) {
-            $this->assertEqualsWithDelta(now()->addHours(72)->timestamp, $slot->due_at->timestamp, 1);
+            $this->assertEqualsWithDelta(now()->timestamp, $slot->sent_at->timestamp, 1);
+            $this->assertEqualsWithDelta(now()->addHours(48)->timestamp, $slot->due_at->timestamp, 1);
             $this->assertNull($slot->opened_at);
             $this->assertSame(2, $slot->reviewer->notifications()->where('type', 'seed_review')->count());
         }

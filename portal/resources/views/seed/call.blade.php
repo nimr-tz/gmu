@@ -21,8 +21,8 @@
         ['Concept note', 'border-sky-100 bg-sky-50', 'bg-sky-500', 'text-sky-700', null, [
             ['You submit', 'Online form, ≤ ' . SeedGrant::CONCEPT_MAX_PAGES . ' pages, simple budget'],
             ['GMU screens', 'Eligibility, completeness, budget range'],
-            ['Reviewers respond', 'Accept, revise or reject'],
-            ['Shortlist', 'Invited to stage 2'],
+            $form->scored('concept') ? ['Reviewers score it', count($form->criteria('concept')) . ' weighted criteria'] : ['Reviewers comment', 'Two reviewers read it, blind'],
+            ['Shortlist', $form->scored('concept') ? 'Notes are ranked, then invited to stage 2' : 'Invited to stage 2'],
         ]],
         ['Full proposal', 'border-violet-100 bg-violet-50', 'bg-violet-500', 'text-violet-700',
             'shortlisted applicants' . ($call->proposal_deadline ? ', due ' . $call->proposal_deadline->format('j M Y') : ''), [
@@ -127,7 +127,7 @@
                 <section class="flex flex-col gap-3.5">
                     <div class="flex flex-col gap-1.5">
                         <h2 class="text-[19px] font-semibold tracking-[-0.015em]">How it works</h2>
-                        <p class="max-w-[760px] text-[15px] text-gray-700">Two stages. Reviewers may send your concept note or proposal back for revision; you respond and it goes round again.</p>
+                        <p class="max-w-[760px] text-[15px] text-gray-700">Two stages. After the reviews, GMU may send your concept note or proposal back for revision; you respond and it goes round again.</p>
                     </div>
                     <div class="overflow-hidden rounded-[14px] border border-border">
                         @foreach($stages as $n => [$name, $head, $badge, $ink, $note, $steps])
@@ -166,7 +166,7 @@
                 @if($form->scored())
                     @php $max = max(1, $form->maxTotal()); $pass = $form->passMark() / $max * 100; @endphp
                     <section class="flex flex-col gap-3.5">
-                        <h2 class="text-[19px] font-semibold tracking-[-0.015em]">How full proposals are scored</h2>
+                        <h2 class="text-[19px] font-semibold tracking-[-0.015em]">{{ $form->scored('concept') ? 'How applications are scored' : 'How full proposals are scored' }}</h2>
                         <div class="overflow-hidden rounded-[14px] border border-border">
                             <div class="flex flex-col gap-2.5 border-b border-border bg-muted px-5 pb-4 pt-[18px]">
                                 <div class="relative" role="img" aria-label="Weights of the criteria, out of {{ SeedGrant::trimNumber($form->maxTotal()) }}; pass mark {{ SeedGrant::trimNumber($form->passMark()) }}">
@@ -185,20 +185,28 @@
                             </div>
                             <div class="overflow-x-auto">
                                 <table class="data-table min-w-[560px]">
-                                    <thead><tr><th>Criterion</th><th>What reviewers look for</th><th class="text-right">Maximum score</th></tr></thead>
+                                    <thead><tr><th>Criterion</th><th>What reviewers look for</th>@if($form->scored('concept'))<th class="text-right">Concept note</th><th class="text-right">Full proposal</th>@else<th class="text-right">Maximum score</th>@endif</tr></thead>
                                     <tbody>
-                                        @foreach(array_values($form->criteria()) as $i => [$name, $what, $weight])
+                                        @foreach($form->criteria() as $key => [$name, $what, $weight])
+                                            @php $i = $loop->index; @endphp
                                             <tr>
                                                 <td class="whitespace-nowrap font-medium"><span class="inline-flex items-center gap-2"><span class="size-2 rounded-sm {{ $criterionColour[$i % 6] }}"></span>{{ $name }}</span></td>
                                                 <td class="text-[13px] text-muted-foreground">{{ $what }}</td>
+                                                @if($form->scored('concept'))<td class="num">{!! isset($form->criteria('concept')[$key]) ? SeedGrant::trimNumber($weight) : ($key === SeedGrant::GMU_CONCEPT_CRITERION[0] && $form->gmuCriterion() ? SeedGrant::trimNumber($weight) . '<span class="block font-sans text-xs text-muted-foreground">by GMU</span>' : '<span class="font-sans text-muted-foreground">Not scored</span>') !!}</td>@endif
                                                 <td class="num">{{ SeedGrant::trimNumber($weight) }}</td>
                                             </tr>
                                         @endforeach
+                                        @if($form->scored('concept'))
+                                            <tr class="font-semibold"><td colspan="2">Total</td><td class="num">{{ SeedGrant::trimNumber($form->conceptMax()) }}</td><td class="num">{{ SeedGrant::trimNumber($form->maxTotal()) }}</td></tr>
+                                        @endif
                                     </tbody>
                                 </table>
                             </div>
                         </div>
-                        <p class="max-w-[820px] text-sm leading-relaxed text-gray-700">Recommended for funding at <strong class="font-mono font-semibold">{{ SeedGrant::trimNumber($form->passMark()) }}/{{ SeedGrant::trimNumber($form->maxTotal()) }}</strong> or above{{ $form->minimumsPhrase(', and only with at least ', ' for ') }}.
+                        @if($form->scored('concept'))
+                            <p class="max-w-[820px] text-sm leading-relaxed text-gray-700"><b class="font-semibold text-foreground">Concept notes</b> are ranked by the reviewers’ mean score{{ $form->gmuCriterion() ? ' plus GMU’s mark for applicant development and mentorship, as reviewers do not see who the applicant or mentor is' : '' }}, and shortlisted from the ranking. There is no pass mark.</p>
+                        @endif
+                        <p class="max-w-[820px] text-sm leading-relaxed text-gray-700"><b class="font-semibold text-foreground">Full proposals</b> are recommended for funding at <strong class="font-mono font-semibold">{{ SeedGrant::trimNumber($form->passMark()) }}/{{ SeedGrant::trimNumber($form->maxTotal()) }}</strong> or above{{ $form->minimumsPhrase(', and only with at least ', ' for ') }}.
                             {{ $form->tieBreak() ? 'Ties go to the stronger ' . collect($form->tieBreak())->map(fn ($k) => mb_strtolower($form->criteria()[$k][0]))->implode(', then ') . ' score.' : '' }}</p>
                     </section>
                 @endif

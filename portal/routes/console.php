@@ -24,11 +24,11 @@ Schedule::command('gmu:seed-reminders')
     ->timezone('Africa/Dar_es_Salaam')
     ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/seed-reminders.log'));
 
-// Concept-note reviewers' 72-hour clocks, every quarter hour: GMU when a review
-// has not been opened after a day, the reviewer with a day left, both when time is up.
+// Concept-note reviewers' 48-hour clocks, every minute: a note goes back to GMU when time runs
+// out; before that, the reviewer hears with a day left and GMU if it has not been opened.
 Schedule::command('gmu:seed-review-clocks')
-    ->everyFifteenMinutes()
-    ->withoutOverlapping()
+    ->everyMinute()
+    ->withoutOverlapping(10)
     ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/seed-reminders.log'));
 
 // External grants only (GMU_EXTERNAL_GRANTS). While those features are hidden

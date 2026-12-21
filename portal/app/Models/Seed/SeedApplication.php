@@ -30,6 +30,8 @@ class SeedApplication extends Model
             'agreement_accepted_at'         => 'datetime',
             'signed_agreement_uploaded_at'  => 'datetime',
             'approved_amount'               => 'integer',
+            'development_mark'              => 'float',
+            'development_marked_at'         => 'datetime',
         ];
     }
 
@@ -37,7 +39,7 @@ class SeedApplication extends Model
     protected function auditableFields(): array
     {
         return ['title', 'status', 'mentor_name', 'screened_at', 'approved_amount', 'agreement_issued_at',
-            'agreement_accepted_at', 'signed_agreement_uploaded_at'];
+            'agreement_accepted_at', 'signed_agreement_uploaded_at', 'development_mark'];
     }
 
     public function auditLabel(): string
@@ -85,6 +87,12 @@ class SeedApplication extends Model
     public function screener()
     {
         return $this->belongsTo(User::class, 'screened_by');
+    }
+
+    /** Who in GMU marked applicant development and mentorship on the concept note. */
+    public function developmentMarker()
+    {
+        return $this->belongsTo(User::class, 'development_marked_by');
     }
 
     /** Every screening GMU recorded, oldest first. The columns above hold only the latest. */
@@ -336,26 +344,60 @@ class SeedApplication extends Model
     }
 
     /**
-     * Mean scores of the submitted reviews in the latest full-proposal round,
-     * keyed by criterion plus 'total', or null if nothing is scored yet.
+     * Mean scores of the submitted reviews in the latest round of a stage, keyed by
+     * criterion plus 'total', or null if nothing is scored yet. Concept notes reviewed
+     * before they were scored (21 Dec 2026) have no total, and count as not scored.
      */
-    public function meanScores(): ?array
+    public function meanScores(string $stage = 'proposal'): ?array
     {
-        $round = $this->latestRound('proposal');
-        $reviews = $round ? $round->reviews->filter->isSubmitted() : collect();
+        $round = $this->latestRound($stage);
+        $reviews = $round ? $round->reviews->filter(fn (SeedReview $r) => $r->isSubmitted() && $r->total !== null) : collect();
 
         if ($reviews->isEmpty()) {
             return null;
         }
 
         $means = [];
-        foreach (array_keys($this->call->form()->criteria()) as $key) {
+        foreach (array_keys($this->call->form()->criteria($stage)) as $key) {
             $means[$key] = round($reviews->avg(fn (SeedReview $r) => $r->score($key) ?? 0), 1);
         }
         $means['total'] = round($reviews->avg('total'), 1);
         $means['count'] = $reviews->count();
 
         return $means;
+    }
+
+    /**
+     * A concept note's score for GMU: the reviewers' mean, GMU's own mark for development and
+     * mentorship, and what they come to. The total is null until both reviewers have marked it and
+     * GMU has too (where the call has that criterion), so no note ranks low for a missing mark.
+     *
+     * @return array{means:?array, reviewers:?float, count:int, development:?float, total:?float}
+     */
+    public function conceptScore(): array
+    {
+        $means = $this->meanScores('concept');
+        $count = $means['count'] ?? 0;
+        $asked = $this->call->form()->gmuCriterion() !== null;
+        $mark  = $asked ? $this->development_mark : null;
+        $done  = $count >= \App\Services\SeedGrant\Workflow::MIN_REVIEWERS && (! $asked || $mark !== null);
+
+        return ['means' => $means, 'reviewers' => $means['total'] ?? null, 'count' => $count, 'development' => $mark,
+            'total' => $done ? round($means['total'] + ($mark ?? 0), 1) : null];
+    }
+
+    /**
+     * GMU can mark development and mentorship from screening on, whatever the reviewers are doing,
+     * and change it until the note is decided. A mark still missing then can be added, once.
+     */
+    public function canMarkDevelopment(): bool
+    {
+        if ($this->call->form()->gmuCriterion() === null) {
+            return false;
+        }
+
+        return in_array($this->status, [SeedGrant::SCREENED, SeedGrant::CONCEPT_REVIEW, SeedGrant::CONCEPT_REVISION], true)
+            || ($this->development_mark === null && ! in_array($this->status, [SeedGrant::DRAFT, SeedGrant::SUBMITTED, SeedGrant::INELIGIBLE], true));
     }
 
     public function meetsThreshold(): bool

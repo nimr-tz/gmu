@@ -24,6 +24,10 @@
                         if ($r->responded_at) $events->push($event('Applicant responded', $r->responded_at, \Illuminate\Support\Str::limit($r->response, 160)));
                     }
                     if ($application->proposal_submitted_at) $events->push($event('Full proposal submitted', $application->proposal_submitted_at));
+                    if ($application->development_marked_at) {
+                        $events->push($event('Mentorship marked ' . S::trimNumber($application->development_mark) . ' out of ' . S::trimNumber($application->call->form()->gmuCriterion()[2] ?? 10), $application->development_marked_at,
+                            trim(($application->developmentMarker?->name ?? '') . ($application->development_note ? ' — ' . $application->development_note : ''))));
+                    }
                     foreach ($application->approvals->sortBy('id') as $ap) {
                         $events->push($event(\App\Models\Seed\SeedApproval::LEVELS[$ap->level] . ': ' . \App\Models\Seed\SeedApproval::DECISIONS[$ap->decision], $ap->created_at, trim(($ap->decider?->name ?? '') . ($ap->note ? ' — ' . $ap->note : ''))));
                     }

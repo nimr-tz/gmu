@@ -60,7 +60,7 @@
             </div>
             @php
                 [$head, $body, $buttons] = match (true) {
-                    $a->isRevising() => ['Reviewers asked you to revise', $round?->decision_note,
+                    $a->isRevising() => [$a->status === S::CONCEPT_REVISION ? 'GMU asked you to revise' : 'Reviewers asked you to revise', $round?->decision_note,
                         [['Read their comments', route('seed.applications.show', $a), false], ['Respond to reviewers', route('seed.applications.edit', $a), true]]],
                     $a->status === S::DRAFT && $a->screened_at && $a->screening_note => ['GMU returned your concept note for correction', $a->screening_note,
                         [['Correct and submit', route('seed.applications.edit', $a), true]]],

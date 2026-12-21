@@ -98,7 +98,7 @@ final class SeedGrant
     public const TRACK = [
         ['Concept note', 'Submit online', [self::DRAFT]],
         ['GMU screening', 'Eligibility check', [self::SUBMITTED, self::INELIGIBLE]],
-        ['Concept review', 'Accept, revise or reject', [self::SCREENED, self::CONCEPT_REVIEW, self::CONCEPT_REVISION, self::CONCEPT_DECLINED]],
+        ['Concept review', 'Scored and ranked', [self::SCREENED, self::CONCEPT_REVIEW, self::CONCEPT_REVISION, self::CONCEPT_DECLINED]],
         ['Full proposal', 'If shortlisted', [self::SHORTLISTED]],
         ['Scored review', 'Six criteria', [self::PROPOSAL_SUBMITTED, self::PROPOSAL_REVIEW, self::PROPOSAL_REVISION, self::NOT_RECOMMENDED]],
         ['Approval', 'GMU · DRCP · DG', [self::RECOMMENDED, self::WITH_DRCP, self::WITH_DG]],
@@ -202,7 +202,7 @@ final class SeedGrant
         'support_letter' => ['Institutional or site support letter', false],
     ];
 
-    // ── Scoring (full proposal only) ────────────────────────────────────────
+    // ── Scoring (both stages, on the call's published criteria) ─────────────
 
     /** key => [criterion, what reviewers assess, maximum score] */
     public const CRITERIA = [
@@ -212,6 +212,51 @@ final class SeedGrant
         'impact'      => ['Impact and use of findings', 'Practical value; stakeholder engagement; dissemination and uptake pathway.', 15],
         'development' => ['Applicant development and mentorship', 'PI potential and readiness; meaningful mentorship; skills plan.', 10],
         'innovation'  => ['Innovation and translation', 'Novelty, validation, adoption, scale-up or IP pathway where it applies. Not mandatory: do not penalise its absence.', 10],
+    ];
+
+    /**
+     * The criteria a concept note can be scored on, at the same maximum scores (the owner,
+     * 21 Dec 2026): key => [what reviewers assess in a concept note, on unless the call says
+     * otherwise]. Applicant development is left out: the note is read blind, so its reviewers
+     * never see the applicant or the mentor. GMU marks that one (GMU_CONCEPT_CRITERION).
+     * The scores rank the notes; there is no pass mark.
+     */
+    public const CONCEPT_CRITERIA = [
+        'relevance'   => ['Fits the call’s priorities; the implementation problem is real, important and clearly put.', true],
+        'science'     => ['The question, objectives, framework, design and methods fit together, with the right implementation outcomes.', true],
+        'feasibility' => ['Can be done within the study length, with realistic milestones and a proportionate budget.', true],
+        'impact'      => ['Someone will use the findings, and there is a practical plan to get them there.', true],
+        'innovation'  => ['Something new or newly adapted, with a believable next step, where that applies.', true],
+    ];
+
+    /**
+     * The one criterion of a concept note GMU marks itself, as only GMU sees Section A (the owner,
+     * 21 Dec 2026): [criterion, what GMU judges]. It waits for nobody and nobody waits for it.
+     */
+    public const GMU_CONCEPT_CRITERION = ['development', 'Is the applicant ready to lead this study, and does the mentor’s expertise fit it?'];
+
+    /**
+     * What a reviewer is asked about each answer in a concept note, from the marking guide the
+     * owner gave (21 Dec 2026), in the note's order: key => [section it is about, what the
+     * reviewer judges, marks, the criterion the marks count towards]. Reviewers mark answers;
+     * the portal adds them up by criterion. A criterion's marks here come to its maximum in
+     * CRITERIA; CallForm::conceptQuestions() shares them out again when a call changes that.
+     */
+    public const CONCEPT_QUESTIONS = [
+        'problem'      => ['problem', 'Does the applicant show a clear local problem, back it with evidence, and explain why it matters?', 16, 'relevance'],
+        'objectives'   => ['objectives', 'Are the objectives and research questions clear?', 3, 'science'],
+        'fit'          => ['approach', 'Does the proposed approach fit the problem?', 4, 'relevance'],
+        'approach'     => ['approach', 'Is the approach described clearly?', 2, 'science'],
+        'methods'      => ['methodology', 'Do the study design and methods suit the research question?', 15, 'science'],
+        'outcomes'     => ['outcomes', 'Are the outcomes suitable, and is it clear how they will be measured?', 5, 'science'],
+        'benefit'      => ['outcomes', 'Is it clear how services, programmes or policy would benefit?', 4, 'impact'],
+        'stakeholders' => ['stakeholders', 'Are the right stakeholders named, with clear roles?', 5, 'impact'],
+        'innovation'   => ['innovation', 'Does the applicant show how the solution is new, or adapted to the setting?', 7, 'innovation'],
+        'pathway'      => ['ip', 'Is there a believable next step for testing, adoption, scale-up or commercialisation, where it applies?', 3, 'innovation'],
+        'risks'        => ['feasibility', 'Are the main risks identified, with a plan to manage them?', 5, 'feasibility'],
+        'outputs'      => ['outputs', 'Are the outputs and intended users clear, and how findings will reach them?', 6, 'impact'],
+        'workplan'     => ['workplan', 'Are the activities and milestones realistic for the study period?', 7, 'feasibility'],
+        'budget'       => ['budget', 'Do the costs fit the planned activities and the funding range?', 8, 'feasibility'],
     ];
 
     public const PASS_TOTAL = 70;

@@ -31,7 +31,7 @@
                                 <span class="grid size-6 place-items-center rounded-full bg-muted font-mono text-xs">{{ $review->assignment->label }}</span>
                                 Reviewer {{ $review->assignment->label }}
                             </span>
-                            <x-badge :tone="$tones[$review->recommendation] ?? 'neutral'">{{ \App\Models\Seed\SeedReview::RECOMMENDATIONS[$review->recommendation] ?? '' }}</x-badge>
+                            @if($review->recommendation)<x-badge :tone="$tones[$review->recommendation] ?? 'neutral'">{{ \App\Models\Seed\SeedReview::RECOMMENDATIONS[$review->recommendation] ?? '' }}</x-badge>@endif
                         </div>
                         <p class="prose-text mt-2">{{ $review->comments }}</p>
                     </div>

@@ -27,7 +27,7 @@ class GmuNext
             default               => null,
         };
 
-        // Concept notes: Reviewer A and B, each on their own 72 hours (no round due date).
+        // Concept notes: Reviewer A and B, with no due date, so never late.
         if ($a->status === S::CONCEPT_REVIEW && ($round = $a->openRound('concept'))) {
             $slots = $a->stageAssignments('concept')->filter->isActive();
             $waiting = $slots->reject(fn ($as) => $as->submittedIn($round));
@@ -35,7 +35,8 @@ class GmuNext
             return match (true) {
                 $slots->count() < count(Workflow::SLOTS) => ['Pick a reviewer', 'danger', false],
                 $waiting->isEmpty()                      => ['Decide', 'warn', false],
-                $waiting->contains->isLate()             => ['Review time is up', 'danger', false],
+                // The reviewers are busy; GMU's own mark waits for nobody.
+                $a->development_mark === null && $a->canMarkDevelopment() => ['Mark mentorship', '', false],
                 default                                  => null,
             };
         }

@@ -39,6 +39,7 @@ class SubmissionsController extends Controller implements HasMiddleware
 
     public function index(Request $request)
     {
+        $this->workflow->releaseOverdue();
         // ?call=all shows every call at once, grouped by call; otherwise one call.
         $all = $request->query('call') === 'all';
         $call = $all ? null : \App\Support\CallPicker::pick($request, self::FILTERS['action'][1]);
@@ -84,14 +85,15 @@ class SubmissionsController extends Controller implements HasMiddleware
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // so Excel reads the file as UTF-8
             fputcsv($out, ['Call code', 'Call', 'Reference', 'Title', 'Lead applicant', 'Centre', 'Status', 'Stage',
-                'Concept submitted', 'Proposal submitted', 'Requested (TZS)', 'Mean score', 'Approved (TZS)', 'Last activity']);
+                'Concept submitted', 'Proposal submitted', 'Requested (TZS)', 'Concept note mean score', 'Mentorship mark (GMU)', 'Concept note total', 'Full proposal mean score', 'Approved (TZS)', 'Last activity']);
             foreach ($rows as $a) {
                 $means = $a->meanScores();
+                $score = $a->conceptScore();
                 fputcsv($out, [
                     $a->call->code, $a->call->title, $a->reference, $a->title, $a->pi->name, $a->pi->research_center,
                     $a->statusLabel(), $a->stage() === 'proposal' ? 'Full proposal' : 'Concept note',
                     $a->concept_submitted_at?->format('Y-m-d H:i'), $a->proposal_submitted_at?->format('Y-m-d H:i'),
-                    $a->requestedAmount(), $means['total'] ?? '', $a->approved_amount ?? '', $a->updated_at->format('Y-m-d H:i'),
+                    $a->requestedAmount(), $score['reviewers'] ?? '', $score['development'] ?? '', $score['total'] ?? '', $means['total'] ?? '', $a->approved_amount ?? '', $a->updated_at->format('Y-m-d H:i'),
                 ]);
             }
             fclose($out);
@@ -125,6 +127,9 @@ class SubmissionsController extends Controller implements HasMiddleware
      */
     public function show(Request $request, SeedApplication $application)
     {
+        if ($this->workflow->releaseOverdue(['seed_application_id' => $application->id])) {
+            $application->refresh();
+        }
         $application->load(['call', 'pi', 'budgetItems', 'documents', 'screener', 'screenings.screener', 'approvals.decider',
             'assignments.reviewer', 'rounds.reviews.assignment.reviewer', 'rounds.decider']);
 
@@ -163,13 +168,24 @@ class SubmissionsController extends Controller implements HasMiddleware
         if ($shown === 2) {
             $slots = $this->workflow->conceptSlots($application);
             $round = $application->openRound('concept');
+            // Where this note stands among the call's, so GMU decides with the ranking in view.
+            $ranked = $application->call->form()->scored('concept') ? RankingController::rankConcept($application->call)->whereNotNull('means')->values() : collect();
+            $at = $ranked->search(fn ($row) => $row['application']->id === $application->id);
+            $application->loadMissing('developmentMarker');
             $data += [
+                'score'     => $application->conceptScore(),
+                'standing'  => $at === false ? null : ['rank' => $at + 1, 'of' => $ranked->count(), 'means' => $ranked[$at]['means']],
                 'slots'     => $slots,
                 'reviewsIn' => $round ? $this->workflow->conceptReviewsIn($application, $round) : null,
                 'pool'      => $this->reviewerPool($application, $slots),
                 // Checked afresh, so someone named only in a revision still shows.
                 'flags'     => collect($slots)->filter(fn ($a) => $a?->reviewer)->map(fn ($a) => $this->workflow->nameFlag($a->reviewer, $application)),
             ];
+        }
+        if ($shown === 4) {
+            // The same name flag as at concept review, by person: those GMU can add and those on the panel.
+            $data['flags'] = $data['candidates']->concat($application->stageAssignments('proposal')->pluck('reviewer')->filter())
+                ->mapWithKeys(fn (User $u) => [$u->id => $this->workflow->nameFlag($u, $application)])->filter();
         }
         if ($application->status === SeedGrant::SUBMITTED) {
             $waiting = $this->waitingToScreen($application->call);
@@ -206,12 +222,16 @@ class SubmissionsController extends Controller implements HasMiddleware
             ->reject(fn ($a) => $a->submittedIn($a->application->openRound($a->stage)) !== null)
             ->countBy('reviewer_id');
 
+        // Anyone whose 48 hours on this very note already ran out: GMU may pick them again, knowing it.
+        $ranOut = $application->assignments()->where('stage', 'concept')->whereNotNull('released_at')->pluck('reviewer_id');
+
         return $people->map(fn (User $u) => [
             'id'      => $u->id,
             'name'    => $u->name,
             'about'   => collect([$u->designation, $u->research_center, $u->department])->filter()->implode(' · '),
             'open'    => $open[$u->id] ?? 0,
             'flag'    => $this->workflow->nameFlag($u, $application),
+            'ranOut'  => $ranOut->contains($u->id),
         ])->values();
     }
 
@@ -296,6 +316,19 @@ class SubmissionsController extends Controller implements HasMiddleware
 
         return redirect()->route('seed.submissions.show', $application)
             ->with('success', 'Sent. Each reviewer has been told and has ' . Workflow::REVIEW_HOURS . ' hours from now.');
+    }
+
+    /** GMU's own mark on a concept note: applicant development and mentorship, at any time. */
+    public function markDevelopment(Request $request, SeedApplication $application)
+    {
+        $data = $request->validate([
+            'development_mark' => ['required', 'numeric', 'min:0'],
+            'development_note' => ['nullable', 'string', 'max:1000'],
+        ], ['development_mark.required' => 'Choose a mark for mentorship.']);
+
+        $this->workflow->markDevelopment($application, $request->user(), (float) $data['development_mark'], $data['development_note'] ?? null);
+
+        return back()->with('success', 'Mentorship marked ' . SeedGrant::trimNumber($application->development_mark) . ' out of ' . SeedGrant::trimNumber($application->call->form()->gmuCriterion()[2]) . '.');
     }
 
     public function startReview(Request $request, SeedApplication $application)

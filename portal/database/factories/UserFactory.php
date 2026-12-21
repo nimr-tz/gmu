@@ -32,6 +32,8 @@ class UserFactory extends Factory
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
             'is_active' => true,
+            // Agreed, so review pages open; a test of the declaration clears it.
+            'reviewer_agreed_at' => now(),
             'department' => 'Grants Management Unit',
         ];
     }

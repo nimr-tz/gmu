@@ -74,6 +74,9 @@ class SeedGrantNotice extends Mailable
         if ($type === 'seed_reminder' && $kind === 'review') {
             $style['kicker'] = 'Reminder';
         }
+        if ($type === 'seed_review_withdrawn') {
+            $style['kicker'] = 'Review ended';
+        }
 
         return new self(
             $user->name, $headline, $body,
@@ -81,13 +84,13 @@ class SeedGrantNotice extends Mailable
             $application ? $application->reference : 'Call ' . $subject->code,
             NotificationLook::button($type, $user, $subject),
             $style,
-            self::facts($kind, $type, $application, $subject),
+            self::facts($kind, $type, $application, $subject, $user),
             NotificationLook::why($type, $user, $subject),
         );
     }
 
     /** @return array<int, array{0:string,1:string}> */
-    private static function facts(string $kind, string $type, ?SeedApplication $application, SeedApplication|SeedCall $subject): array
+    private static function facts(string $kind, string $type, ?SeedApplication $application, SeedApplication|SeedCall $subject, User $user): array
     {
         if ($subject instanceof SeedCall) {
             return array_values(array_filter([
@@ -101,7 +104,10 @@ class SeedGrantNotice extends Mailable
 
         return array_values(array_filter(match (true) {
             $kind === 'action'   => [['Award', S::tzs($application->approved_amount)], ['Project', $application->title]],
-            $kind === 'review'   => [$round?->due_at ? ['Review due', $round->due_at->format('j M Y')] : null],
+            // A concept note: this reviewer's own 48 hours; a full proposal: the round's due day.
+            $kind === 'review'   => [($own = $application->assignments()->where('reviewer_id', $user->id)->where('stage', 'concept')->active()->latest('id')->first()?->due_at) && $round?->stage === 'concept'
+                ? ['Your time ends', $own->format('j M Y H:i') . ' EAT']
+                : ($round?->due_at ? ['Review due', $round->due_at->format('j M Y')] : null)],
             $kind === 'deadline' => [($due = NotificationLook::deadline($application)) ? ['Deadline', $due] : null],
             $type === 'seed_reviews_late' => [$round?->due_at ? ['Reviews were due', $round->due_at->format('j M Y')] : null],
             $kind === 'approval' => [[$application->reference, ($means ? 'Mean ' . $means['total'] . ' · ' : '') . 'TZS ' . number_format($application->requestedAmount() / 1e6, 1) . 'M']],

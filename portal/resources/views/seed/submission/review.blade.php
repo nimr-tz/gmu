@@ -88,6 +88,9 @@
                                         @elseif($a->coi_status === 'none') No conflict · {{ $a->coi_declared_at?->format('j M Y') }}
                                         @else Conflict declared @endif
                                     </span>
+                                    @if($a->isActive())
+                                        @if($flag = $flags[$a->reviewer_id] ?? null)<span class="mt-0.5 block text-xs {{ $flag['tone'] === 'danger' ? 'text-danger-ink' : 'text-warn-ink' }}">{{ $flag['text'] }}</span>@endif
+                                    @endif
                                 </span>
                                 @if($a->removed_at === null)
                                     <form method="POST" action="{{ route('seed.submissions.unassign', [$application, $a]) }}" onsubmit="return confirm('Remove {{ addslashes($a->reviewer->name) }} from this review?')">
@@ -100,18 +103,22 @@
                             <li class="py-2 text-[13px] text-muted-foreground">No reviewers yet.</li>
                         @endforelse
                     </ul>
-                    <form method="POST" action="{{ route('seed.submissions.assign', $application) }}" class="flex gap-2 px-4 pb-3 pt-1">
+                    <form method="POST" action="{{ route('seed.submissions.assign', $application) }}" class="flex flex-wrap gap-2 px-4 pb-3 pt-1"
+                          x-data="{ who: '', flags: @js($flags->only($candidates->pluck('id'))->all() ?: (object) []) }">
                         @csrf
                         <label for="reviewer_id" class="sr-only">Add a reviewer</label>
-                        <select id="reviewer_id" name="reviewer_id" class="select h-[34px] min-w-0 flex-1 text-[13px]" required>
+                        <select id="reviewer_id" name="reviewer_id" class="select h-[34px] min-w-0 flex-1 text-[13px]" x-model="who" required>
                             <option value="">Add a reviewer…</option>
                             @foreach($candidates as $c)
-                                <option value="{{ $c->id }}">{{ $c->name }}{{ $c->research_center ? ' · ' . $c->research_center : '' }}</option>
+                                <option value="{{ $c->id }}">{{ $c->name }}{{ $c->research_center ? ' · ' . $c->research_center : '' }}{{ isset($flags[$c->id]) ? ($flags[$c->id]['tone'] === 'danger' ? ' · flagged' : ' · shares a name') : '' }}</option>
                             @endforeach
                         </select>
                         <button type="submit" class="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-[13px] font-medium hover:bg-gray-100"><x-icon name="plus" class="size-3.5" />Add</button>
+                        <div class="w-full" aria-live="polite">
+                            <p class="rounded-lg px-2.5 py-2 text-xs" x-show="flags[who]" x-cloak :class="flags[who]?.tone === 'danger' ? 'bg-danger-soft text-danger-ink' : 'bg-warn-soft text-warn-ink'" x-text="flags[who]?.text"></p>
+                        </div>
                     </form>
-                    <p class="px-4 pb-3.5 text-xs leading-normal text-muted-foreground">Reviewers are anonymous to the applicant and declare conflicts before they can see the application. Applicants in this call, the DRCP and the DG are not listed.</p>
+                    <p class="px-4 pb-3.5 text-xs leading-normal text-muted-foreground">Reviewers are anonymous to the applicant and declare conflicts before they can see the application. Applicants in this call, the DRCP and the DG are not listed. Anyone who looks like this application’s mentor or a co-investigator is flagged: check before you add them.</p>
                 </section>
             @endif
 

@@ -57,7 +57,7 @@ class SeedGrantDemoSeeder extends Seeder
             $this->person('Dr Peter Mboya', 'p.mboya', 'research_scientist', 'Muhimbili Centre', 9),
             $this->person('Dr Sara Kimaro', 's.kimaro', 'research_scientist', 'Tanga Centre', 12),
             $this->person('Dr Anna Mkumbo', 'a.mkumbo', 'research_scientist', 'Mwanza Centre', 14),
-            $this->person('Dr Musa Mwita', 'm.mwita', 'research_scientist', 'Amani Centre', 10),
+            $this->person('Dr Rehema Mallya', 'standin.reviewer', 'research_scientist', 'Amani Centre', 10),
         ];
         // GMU picks concept-note reviewers only from people with the Reviewer role.
         foreach ($this->reviewers as $reviewer) {
@@ -147,10 +147,119 @@ class SeedGrantDemoSeeder extends Seeder
             S::INELIGIBLE => ['Automated malaria slide staining for health centres'],
         ]);
 
+        $this->desks($seed);
+
         // The fund has run its course: close it, with last year's dates.
         $lab->update(['status' => 'closed', 'concept_deadline' => now()->subYear()->toDateString(), 'proposal_deadline' => now()->subMonths(9)->toDateString()]);
 
         $this->command?->info('Demo data added: 3 calls, ' . SeedApplication::count() . ' applications. Demo sign-ins use @demo.nimr.or.tz with the password "demo-password".');
+    }
+
+    // ── Two reviewers to sign in as ─────────────────────────────────────────
+
+    /**
+     * Dr Musa Mwita has only concept notes, one in each state a note can be in. Dr Neema Kaaya has never
+     * signed in, so she meets the reviewer declaration first. Hours count back from the moment of
+     * seeding, because each note runs on its own 48 hours.
+     */
+    private function desks(SeedCall $grant): void
+    {
+        $w = $this->workflow;
+        $real = now();
+        $at = fn (float $hoursAgo) => Carbon::setTestNow($real->copy()->subMinutes((int) round($hoursAgo * 60)));
+        [$peter, $sara, $anna] = $this->reviewers;
+        $musa  = $this->person('Dr Musa Mwita', 'm.mwita', 'research_scientist', 'Amani Centre', 10);
+        $neema = $this->person('Dr Neema Kaaya', 'neema.kaaya', 'research_scientist', 'Mwanza Centre', 9);
+        $musa->forceFill(['is_reviewer' => true, 'reviewer_agreed_at' => $musa->reviewer_agreed_at ?? now()])->save();
+        $neema->forceFill(['is_reviewer' => true])->save();
+
+        $n = 0;
+        $note = function (User $who, string $slot, User $other, float $sentAgo, string $name, string $centre, string $title) use (&$n, $w, $grant, $at) {
+            $pi = $this->person($name, 'rev.' . Str::slug(Str::after($name, 'Dr '), '.'), 'pi', $centre, 1 + $n % 4);
+            $at(24 * 11 - $n++);
+            $app = $w->start($pi, $grant);
+            $this->writeConcept($app, $title);
+            $w->submitConcept($app->fresh());
+            $at($sentAgo + 3);
+            $w->screen($app->fresh(), $this->gmu, ['mentor' => true, 'pages' => true, 'scope' => true], 'eligible', null);
+            $at($sentAgo);
+            $w->sendToReviewers($app->fresh(), $slot === 'A' ? ['A' => $who->id, 'B' => $other->id] : ['A' => $other->id, 'B' => $who->id], $this->gmu);
+
+            return $app->fresh();
+        };
+        $slotOf = fn (SeedApplication $app, User $who) => $app->assignments()->where('stage', 'concept')->where('reviewer_id', $who->id)->firstOrFail();
+        $open = fn (SeedApplication $app, User $who, float $ago) => $slotOf($app, $who)->forceFill(['opened_at' => $real->copy()->subMinutes((int) round($ago * 60))])->saveQuietly();
+        // $answers: how many answers are marked, for a review still being written.
+        $mark = function (SeedApplication $app, User $who, float $ago, float $share, string $comments, bool $submit = true, ?int $answers = null) use ($w, $grant, $at, $slotOf, $open) {
+            $open($app, $who, $ago + 1);
+            $at($ago);
+            $marks = [];
+            foreach (array_slice($grant->form()->conceptQuestions(), 0, $answers) as $key => $q) {
+                $marks[$key] = max(0, min($q['max'], round($q['max'] * ($share + (crc32($key . $who->id . $app->title) % 15 - 7) / 100) * 2) / 2));
+            }
+            $marks = $this->markNo($app, $marks);
+            $w->saveReview($slotOf($app, $who)->fresh(), ['marks' => $marks, 'comments' => $comments, 'confidential_note' => null], $submit);
+        };
+        $good = 'The problem is clear and the setting is well chosen. Say which of the three objectives is the main one.';
+        $fix  = 'Name an implementation framework, and break down the travel line in the budget.';
+        $weak = 'The question is whether the treatment works, not how to deliver it, so it is outside this call.';
+
+        try {
+            // Still to do: new, opened, part marked, in the last 12 hours, in the last 3 hours, and back after a revision.
+            $note($musa, 'A', $peter, 2, 'Dr Lulu Kessy', 'Tanga Centre', 'Text reminders to improve second-dose measles vaccination in Korogwe');
+            $a = $note($musa, 'B', $sara, 14, 'Dr Imani Shirima', 'Mwanza Centre', 'Peer supporters to improve insulin use among young people in Mwanza');
+            $open($a, $musa, 9);
+            $a = $note($musa, 'A', $anna, 26, 'Dr Zawadi Mlay', 'Dodoma Centre', 'Pharmacy refill clubs to keep people on blood pressure treatment in Dodoma');
+            $mark($a, $musa, 6, 0.78, 'The case for refill clubs is well made.', false, 5);
+            $a = $note($musa, 'B', $peter, 39, 'Dr Baraka Temba', 'Tabora Centre', 'Motorcycle transport to shorten sputum sample delays in Tabora');
+            $open($a, $musa, 20);
+            $a = $note($musa, 'A', $sara, 45.5, 'Dr Neema Sarakikya', 'Tukuyu Centre', 'Checklist use to improve newborn referral in Rungwe');
+            $mark($a, $musa, 4, 0.8, $good, false);
+            $a = $note($musa, 'B', $anna, 96, 'Dr Joel Mushumbusi', 'Muhimbili Centre', 'School health teams to improve deworming coverage in Temeke');
+            $mark($a, $anna, 80, 0.6, $fix);
+            $mark($a, $musa, 76, 0.62, $fix);
+            $at(70);
+            $w->decide($a->fresh(), $this->gmu, 'revise', 'Name the framework you will use.');
+            $at(5);
+            $a = $a->fresh();
+            $concept = $a->concept;
+            $concept['approach'] = 'We will use the Consolidated Framework for Implementation Research to plan and study the school health teams. ' . ($concept['approach'] ?? '');
+            $a->forceFill(['concept' => $concept])->save();
+            $this->markMentorship($a);
+            $w->resubmit($a->fresh(), 'We named the framework and explained how the school health teams will use it.');
+
+            // Reviewed: the other reviewer still marking, both in, then each decision GMU can take.
+            $a = $note($musa, 'A', $peter, 28, 'Dr Fatuma Kihampa', 'Amani Centre', 'Village health talks to raise bed net use in Muheza');
+            $mark($a, $musa, 12, 0.81, $good);
+            foreach ([
+                ['B', $sara, 60, 0.84, 'Dr Edwin Massamu', 'Mbeya Medical Research Centre', 'Nurse mentorship to improve cervical screening in Mbeya', $good, null, null],
+                ['A', $anna, 100, 0.6, 'Dr Rahma Mdee', 'Dodoma Centre', 'Community scorecards to improve antenatal care in Chamwino', $fix, 'revise', 'Say how the scorecards will be run each month, and name your framework.'],
+                ['B', $peter, 110, 0.64, 'Dr Kelvin Mosha', 'Mwanza Centre', 'Tablet decision support to improve malaria testing in Sengerema', $fix, 'revise', 'Name the framework you will use, and break down the travel costs.'],
+                ['A', $sara, 160, 0.88, 'Dr Salma Mbaruku', 'Tanga Centre', 'Fast-track visits to improve return to TB care in Handeni', $good, 'advance', null],
+                ['B', $anna, 170, 0.38, 'Dr Omari Ndunguru', 'Headquarters', 'Herbal supplement trial for adults with type 2 diabetes', $weak, 'decline', 'The study asks whether a treatment works, which this call does not fund.'],
+            ] as [$slot, $other, $sent, $share, $name, $centre, $title, $comments, $decision, $reason]) {
+                $a = $note($musa, $slot, $other, $sent, $name, $centre, $title);
+                $mark($a, $other, $sent - 20, $share - 0.03, $comments);
+                $mark($a, $musa, $sent - 26, $share, $comments);
+                if ($decision) {
+                    $this->markMentorship($a);
+                    $at($sent - 40);
+                    $w->decide($a->fresh(), $this->gmu, $decision, $reason);
+                }
+            }
+
+            foreach ([
+                ['Dr Halima Msuya', 'Tanga Centre', 'Home visits to improve postnatal checks in Lushoto', 38, 'A'],
+                ['Dr Daniel Kavishe', 'Tabora Centre', 'Stock alerts to prevent malaria test shortages in Igunga', 30, 'B'],
+                ['Dr Asha Mwinuka', 'Dodoma Centre', 'Group counselling to improve HIV treatment adherence in Kondoa', 20, 'A'],
+                ['Dr Peter Lema', 'Mbeya Medical Research Centre', 'Triage training to shorten emergency waiting times in Mbeya', 10, 'B'],
+                ['Dr Mariam Chande', 'Muhimbili Centre', 'Pharmacist follow-up to improve asthma care in Ilala', 3, 'A'],
+            ] as [$name, $centre, $title, $sent, $slot]) {
+                $note($neema, $slot, $peter, $sent, $name, $centre, $title);
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     // ── The three calls ─────────────────────────────────────────────────────
@@ -284,13 +393,26 @@ class SeedGrantDemoSeeder extends Seeder
             return;
         }
 
-        $this->openRound($app);
         if ($target === S::CONCEPT_REVIEW) {
+            // Still with its reviewers, so inside their 48 hours: sent 5 to 40 hours before now, whatever
+            // day the story began. Reviewer A has opened it; anything already in came two hours later.
+            $hoursAgo = [5, 14, 30, 40][crc32($app->reference . 'clock') % 4];
+            $sent = Carbon::createFromTimestamp(time(), config('app.timezone'))->subHours($hoursAgo)->subMinutes(17);
+            Carbon::setTestNow($sent);
+            $this->openRound($app);
+            Carbon::setTestNow($sent->copy()->addHours(2));
+            // GMU has marked mentorship on two in three so far.
+            if (crc32($app->reference) % 3) {
+                $this->markMentorship($app);
+            }
+            $app->assignments()->where('stage', 'concept')->where('label', 'A')->update(['opened_at' => now()]);
             $this->reviewPartly($app, null);
 
             return;
         }
-        $this->reviewAll($app, 2, $target === S::CONCEPT_DECLINED ? ['reject', 'revise'] : ['accept', 'revise']);
+        $this->openRound($app);
+        $this->markMentorship($app);
+        $this->reviewAll($app, 2, $target === S::CONCEPT_DECLINED ? ['weak', 'weak'] : ['strong', 'fair']);
         if ($target === S::CONCEPT_REVISION) {
             $w->decide($app->fresh(), $this->gmu, 'revise', 'Please describe the referral pathway, and narrow the outcomes to adoption and fidelity.');
 
@@ -370,23 +492,25 @@ class SeedGrantDemoSeeder extends Seeder
         $w->recordSignedAgreement($app->fresh(), $path, 'Signed grant agreement.pdf');
     }
 
+    /** GMU's own mark on a concept note, 5 to 9.5 out of 10, fixed by its title; nothing where the call leaves it out. */
+    private function markMentorship(SeedApplication $app): void
+    {
+        if ($criterion = $app->call->form()->gmuCriterion()) {
+            $share = (50 + crc32('mentor' . $app->title) % 46) / 100;
+            $this->workflow->markDevelopment($app->fresh(), $this->gmu, round($criterion[2] * $share * 2) / 2,
+                $share > 0.8 ? 'The mentor has led studies like this one and is at the same centre.' : null);
+        }
+    }
+
     private function openRound(SeedApplication $app): void
     {
         // Two of the four reviewers, in turn, so each has a realistic share.
         $pairs = [[0, 1], [0, 2], [1, 3], [0, 3], [1, 2], [2, 3]];
         $pair = $pairs[crc32($app->reference) % count($pairs)];
 
-        // Concept notes: Reviewer A and B together. Their clocks are set back by a varied
-        // amount (fixed by the reference), so the demo shows fresh, unopened, nearly out and
-        // out-of-time reviews.
+        // Concept notes: Reviewer A and B together.
         if ($app->fresh()->stage() === 'concept') {
             $this->workflow->sendToReviewers($app->fresh(), ['A' => $this->reviewers[$pair[0]]->id, 'B' => $this->reviewers[$pair[1]]->id], $this->gmu);
-            $hoursAgo = [[5, 5], [30, 30], [60, 60], [75, 50]][crc32($app->reference . 'clock') % 4];
-            foreach ($app->assignments()->where('stage', 'concept')->active()->get() as $i => $slot) {
-                $sent = now()->subHours($hoursAgo[$i] ?? 5)->subMinutes(17 * ($i + 1));
-                $slot->update(['sent_at' => $sent, 'due_at' => $sent->copy()->addHours(\App\Services\SeedGrant\Workflow::REVIEW_HOURS),
-                    'opened_at' => $i === 0 ? $sent->copy()->addHours(2) : null]);
-            }
 
             return;
         }
@@ -433,6 +557,18 @@ class SeedGrantDemoSeeder extends Seeder
         return implode(' ', $out);
     }
 
+    /** An applicant who answers No is still marked on it, and gets nothing for it. */
+    private function markNo(SeedApplication $application, array $marks): array
+    {
+        foreach ($application->call->form()->conceptQuestions() as $key => $q) {
+            if (isset($marks[$key]) && $application->choice($q['section']) === 'no') {
+                $marks[$key] = 0;
+            }
+        }
+
+        return $marks;
+    }
+
     private function writeConcept(SeedApplication $application, string $title): void
     {
         $form = $application->call->form();
@@ -442,10 +578,12 @@ class SeedGrantDemoSeeder extends Seeder
             $concept[$key] = $this->text((int) ($limit * 0.6), $topic);
         }
         foreach (array_keys($form->choices()) as $key) {
-            $concept[$key . '_answer'] = $key === 'innovation' ? 'yes' : 'no';
-        }
-        if (isset($concept['ip'])) {
-            $concept['ip'] = '';
+            // About one note in four has nothing innovative to describe; half of the others see a way to market.
+            $innovative = crc32($title) % 4 !== 0;
+            $concept[$key . '_answer'] = $innovative && ($key === 'innovation' || crc32($title) % 2) ? 'yes' : 'no';
+            if ($concept[$key . '_answer'] === 'no') {
+                $concept[$key] = '';
+            }
         }
         $concept['prior_grant'] = 'no';
         $concept['co_investigators'] = 'Dr Halima Said, Medical Officer, district hospital; Mr Ally Juma, Data Manager, NIMR.';
@@ -501,15 +639,28 @@ class SeedGrantDemoSeeder extends Seeder
         }
     }
 
-    /** @param  string|null  $scores  'good' or 'low' for the full proposal, null for a concept note */
-    private function reviewAll(SeedApplication $application, int $howMany, array $recommendations, ?string $scores = null, ?array $plan = null): void
+    /**
+     * @param  array        $says    a concept note: how well each reviewer marks it (strong, fair or weak), as they
+     *                               do not recommend; a full proposal: each reviewer's recommendation
+     * @param  string|null  $scores  'good' or 'low' for the full proposal
+     */
+    private function reviewAll(SeedApplication $application, int $howMany, array $says, ?string $scores = null, ?array $plan = null): void
     {
         $application->refresh()->load('assignments.application');
-        $criteria = $application->call->form()->criteria();
+        $stage = $application->stage();
+        // What is scored: each answer of a concept note, or each criterion of a full proposal.
+        $form = $application->call->form();
+        $asked = $stage === 'concept' ? array_map(fn ($q) => $q['max'], $form->conceptQuestions()) : array_map(fn ($c) => $c[2], $form->criteria());
         $comments = [
             'The implementation question is clear and the facilities are committed. The outcomes are well chosen.',
             'Name an implementation framework and narrow the outcomes to adoption and fidelity for a 12-month study.',
         ];
+        if ($stage === 'concept' && ($says[0] ?? null) === 'weak') {
+            $comments = [
+                'The question is too broad for one study, and it is not clear who would use the findings.',
+                'The methods do not match the objectives, and the outcomes are not implementation outcomes.',
+            ];
+        }
         foreach ($application->activeAssignments()->values() as $i => $assignment) {
             // By default the first $howMany submit; $plan picks who submits (true) or saves a draft (false).
             $submit = $plan === null ? ($i < $howMany ? true : null) : ($plan[$i] ?? null);
@@ -517,20 +668,24 @@ class SeedGrantDemoSeeder extends Seeder
                 continue;
             }
             $marks = [];
-            if ($scores) {
-                // A share of each criterion's maximum: strong, or weak on science.
+            if ($scores || $stage === 'concept') {
+                // A share of each maximum: strong, or weak on science.
                 // Varied by title, so the ranking has a spread; 'good' always clears the pass mark.
                 $spread = crc32($application->title) % 12 / 100;
-                foreach ($criteria as $key => [, , $max]) {
-                    $share = $scores === 'good' ? 0.8 + $spread - $i * 0.03 : ($key === 'science' ? 0.4 : 0.52 + $spread);
-                    $marks[$key] = round($max * $share * 2) / 2;
+                foreach ($asked as $key => $max) {
+                    $share = $stage === 'concept' ? ['strong' => 0.76, 'fair' => 0.66, 'weak' => 0.40][$says[$i] ?? 'strong'] + $spread - $i * 0.04
+                        : ($scores === 'good' ? 0.8 + $spread - $i * 0.03 : ($key === 'science' ? 0.4 : 0.52 + $spread));
+                    // Answers differ a little from each other, as a reader's marks do.
+                    $share += $stage === 'concept' ? (crc32($key . $application->title) % 21 - 10) / 100 : 0;
+                    $marks[$key] = max(0, min($max, round($max * $share * 2) / 2));
                 }
             }
+            $marks = $stage === 'concept' ? $this->markNo($application, $marks) : $marks;
             $this->workflow->saveReview($assignment->fresh(), [
-                'recommendation' => $recommendations[$i] ?? 'accept',
+                'recommendation' => $stage === 'concept' ? null : ($says[$i] ?? 'accept'),
                 'comments'       => $comments[$i] ?? $comments[0],
                 'confidential_note' => $i === 1 ? 'The budget looks tight for the travel planned.' : null,
-                'scores'         => $marks,
+                $stage === 'concept' ? 'marks' : 'scores' => $marks,
             ], $submit);
         }
     }
@@ -542,6 +697,6 @@ class SeedGrantDemoSeeder extends Seeder
     private function reviewPartly(SeedApplication $application, ?string $scores): void
     {
         $plan = [[], [0 => true], [1 => true], [0 => true, 1 => false]][crc32($application->title) % 4];
-        $this->reviewAll($application, 0, ['accept', 'accept'], $scores, $plan);
+        $this->reviewAll($application, 0, $application->fresh()->stage() === 'concept' ? ['strong', 'fair'] : ['accept', 'accept'], $scores, $plan);
     }
 }

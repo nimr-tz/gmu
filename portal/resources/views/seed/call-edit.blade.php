@@ -232,7 +232,7 @@
         {{-- Scored review --}}
         <section id="scoring" class="{{ $card }}">
             <header class="flex items-center justify-between gap-3 {{ $head }}">
-                <div><h2 class="text-sm font-semibold">Scored review</h2><p class="text-[13px] text-muted-foreground">How reviewers score full proposals. Switch every criterion off for a call without scoring.</p></div>
+                <div><h2 class="text-sm font-semibold">Scored review</h2><p class="text-[13px] text-muted-foreground">Full proposals are scored on each criterion. In a concept note, reviewers mark each answer and the marks add up by criterion. Switch every criterion off for a call without scoring.</p></div>
                 <span class="shrink-0 font-mono text-sm font-semibold">{{ SeedGrant::trimNumber($critTotal) }} pts</span>
             </header>
             <div class="px-[18px] pb-1 pt-3.5">
@@ -245,6 +245,7 @@
                     <thead><tr>
                         <th class="h-[38px] w-14 border-b border-border pl-[18px] text-[12.5px] font-medium text-muted-foreground">Use</th>
                         <th class="border-b border-border px-3 text-[12.5px] font-medium text-muted-foreground">Criterion</th>
+                        <th class="w-[130px] border-b border-border px-3 text-[12.5px] font-medium text-muted-foreground">Concept note too</th>
                         <th class="w-[130px] border-b border-border px-3 text-right text-[12.5px] font-medium text-muted-foreground">Maximum score</th>
                         <th class="w-[170px] border-b border-border pl-3 pr-[18px] text-right text-[12.5px] font-medium text-muted-foreground">Minimum to be funded</th>
                     </tr></thead>
@@ -260,6 +261,14 @@
                                     <span class="flex items-center gap-2 font-medium"><span class="size-2 rounded-sm {{ $critColour[$key] ?? 'bg-gray-400' }}"></span>{{ $name }}</span>
                                     <span class="mt-0.5 block text-xs leading-normal text-muted-foreground">{{ $what }}</span>
                                 </td>
+                                <td class="border-b border-gray-100 p-3">
+                                    @isset(SeedGrant::CONCEPT_CRITERIA[$key])
+                                        <input type="hidden" name="features[criteria][{{ $key }}][concept]" value="0">
+                                        <input type="checkbox" class="switch checked:bg-foreground" name="features[criteria][{{ $key }}][concept]" value="1" aria-label="Score concept notes on {{ $name }}" @checked($isOn("criteria.$key.concept")) @disabled($locked)>
+                                    @else
+                                        <span class="text-xs leading-normal text-muted-foreground">GMU marks it, as reviewers read notes blind</span>
+                                    @endisset
+                                </td>
                                 <td class="border-b border-gray-100 p-3 text-right"><input type="number" class="{{ $num }} ml-auto w-[76px]" step="0.5" min="1" max="100" name="features[criteria][{{ $key }}][max]" value="{{ SeedGrant::trimNumber((float) $f("criteria.$key.max")) }}" aria-label="{{ $name }} maximum" @disabled($locked)></td>
                                 <td class="border-b border-gray-100 py-3 pl-3 pr-[18px] text-right">
                                     <input type="number" class="{{ $num }} ml-auto w-[76px]" step="0.5" min="0" name="features[criteria][{{ $key }}][min]" value="{{ $f("criteria.$key.min") !== null ? SeedGrant::trimNumber((float) $f("criteria.$key.min")) : '' }}" placeholder="None" aria-label="{{ $name }} minimum" @disabled($locked)>
@@ -272,7 +281,7 @@
             </div>
             <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-[18px] py-4">
                 <span><span class="block text-sm font-medium">Pass mark</span>
-                    <span class="mt-0.5 block text-[13px] {{ $errors->has('features.pass_mark') ? 'text-danger-ink' : 'text-muted-foreground' }}">{{ $errors->first('features.pass_mark') ?: 'The mean total a proposal needs to be recommended. Currently out of ' . SeedGrant::trimNumber($critTotal) . '.' }}</span></span>
+                    <span class="mt-0.5 block text-[13px] {{ $errors->has('features.pass_mark') ? 'text-danger-ink' : 'text-muted-foreground' }}">{{ $errors->first('features.pass_mark') ?: 'The mean total a full proposal needs to be recommended, out of ' . SeedGrant::trimNumber($critTotal) . '. Concept notes are ranked' . ($form->scored('concept') ? ' out of ' . SeedGrant::trimNumber($form->conceptMax()) : '') . ', with no pass mark.' }}</span></span>
                 <label class="{{ $set }}">At least <input type="number" class="{{ $num }}" step="0.5" min="0" name="features[pass_mark]" value="{{ SeedGrant::trimNumber((float) $f('pass_mark')) }}" aria-label="Pass mark" @disabled($locked)></label>
             </div>
         </section>

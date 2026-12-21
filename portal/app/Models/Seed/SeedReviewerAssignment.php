@@ -16,12 +16,12 @@ class SeedReviewerAssignment extends Model
     use LogsActivity;
 
     protected $fillable = ['stage', 'reviewer_id', 'label', 'coi_status', 'coi_note', 'coi_declared_at', 'assigned_by', 'removed_at',
-        'sent_at', 'due_at', 'opened_at', 'declined_at', 'decline_note', 'name_warning'];
+        'sent_at', 'due_at', 'opened_at', 'released_at', 'declined_at', 'decline_note', 'name_warning'];
 
     protected function casts(): array
     {
         return ['coi_declared_at' => 'datetime', 'removed_at' => 'datetime', 'sent_at' => 'datetime', 'due_at' => 'datetime',
-            'opened_at' => 'datetime', 'declined_at' => 'datetime'];
+            'opened_at' => 'datetime', 'released_at' => 'datetime', 'declined_at' => 'datetime'];
     }
 
     public function application()
@@ -50,10 +50,10 @@ class SeedReviewerAssignment extends Model
         return $this->removed_at === null && $this->coi_status !== 'conflict';
     }
 
-    /** The reviewer's 72 hours have run out (concept notes: the clock starts when GMU sends it). */
-    public function isLate(): bool
+    /** A concept-note reviewer's 48 hours have run out (the clock starts when GMU sends the note). */
+    public function timeIsUp(): bool
     {
-        return $this->due_at !== null && $this->due_at->isPast();
+        return $this->due_at !== null && $this->due_at->lte(now());
     }
 
     /** This reviewer's review in a round, if they have submitted one. */

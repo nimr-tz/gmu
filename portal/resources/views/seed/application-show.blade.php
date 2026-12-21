@@ -22,7 +22,7 @@
     // Which of the design's cards this status uses, its headline, and one line for the band.
     [$card, $headline, $lead] = match ($s) {
         S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW => ['review', 'With reviewers', 'Round ' . ($round?->number ?? 1) . ' is under review' . ($round?->due_at ? ', due ' . $round->due_at->format('j M Y') : '') . '. You will be told when GMU decides.'],
-        S::CONCEPT_REVISION, S::PROPOSAL_REVISION => ['revision', 'Reviewers asked you to revise', 'Read their comments below, revise, and send your response' . ($round?->response_due_at ? ' by ' . $round->response_due_at->format('j M Y') : '') . '.'],
+        S::CONCEPT_REVISION, S::PROPOSAL_REVISION => ['revision', $application->status === S::CONCEPT_REVISION ? 'GMU asked you to revise' : 'Reviewers asked you to revise', ($application->status === S::CONCEPT_REVISION ? 'Read the reviewers’ comments below,' : 'Read their comments below,') . ' revise, and send your response' . ($round?->response_due_at ? ' by ' . $round->response_due_at->format('j M Y') : '') . '.'],
         S::SHORTLISTED => ['shortlisted', 'You are shortlisted', 'Shortlisting does not guarantee an award.' . ($call->proposal_deadline ? ' Your full proposal is due ' . $call->proposal_deadline->format('j M Y') . '.' : '')],
         S::CONCEPT_DECLINED => ['closed', 'Not shortlisted', 'Thank you for applying. The reviewers’ comments are below.'],
         S::NOT_RECOMMENDED => ['closed', 'Not recommended for funding', 'The reviewers’ comments are below.'],
@@ -257,7 +257,7 @@
                                 <div class="grid grid-cols-[32px_minmax(0,1fr)] gap-3">
                                     <span class="grid size-8 place-items-center rounded-full text-[13px] font-semibold {{ $avatar[$letter] ?? 'bg-gray-100 text-gray-700' }}">{{ $letter }}</span>
                                     <div class="flex flex-col gap-1.5 border-b border-gray-100 pb-3.5">
-                                        <div class="flex min-h-8 items-center justify-between gap-2.5"><span class="text-sm font-semibold">Reviewer {{ $letter }}</span><span class="inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $rec[$review->recommendation] ?? 'bg-gray-100 text-gray-700' }}">{{ \App\Models\Seed\SeedReview::RECOMMENDATIONS[$review->recommendation] ?? '' }}</span></div>
+                                        <div class="flex min-h-8 items-center justify-between gap-2.5"><span class="text-sm font-semibold">Reviewer {{ $letter }}</span>@if($review->recommendation)<span class="inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $rec[$review->recommendation] ?? 'bg-gray-100 text-gray-700' }}">{{ \App\Models\Seed\SeedReview::RECOMMENDATIONS[$review->recommendation] ?? '' }}</span>@endif</div>
                                         <p class="whitespace-pre-line text-pretty text-[13.5px] leading-relaxed text-gray-800">{{ $review->comments }}</p>
                                     </div>
                                 </div>

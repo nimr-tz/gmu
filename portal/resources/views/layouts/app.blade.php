@@ -33,10 +33,19 @@
     // Seed grant entries come from App\Support\SeedNav. With the external grants switched on,
     // the owner's "Side panel by role" design applies: the seed grant and donor funding in
     // their own marked groups (App\Support\DonorNav), then resources and insight.
-    $seedGroups = \App\Support\SeedNav::groups($user);
+    // A person with more than one role works in one at a time, and the panel shows only that
+    // role's pages (App\Support\RoleSwitch): a Reviewer sees their reviews and nothing else.
+    $roles = \App\Support\RoleSwitch::options($user);
+    $role = \App\Support\RoleSwitch::current($user);
+    $asReviewer = $role === \App\Support\RoleSwitch::REVIEWER;
+    // A Reviewer's panel is dark, on the reviewer's green, and shows how far they have come (components/reviewer-panel).
+    $reviews = $asReviewer ? \App\Support\SeedNav::reviews($user) : null;
+    $reviewsWaiting = $asReviewer ? count($reviews['todo']) : (count($roles) > 1 ? \App\Support\SeedNav::reviewsWaiting($user) : 0);
+
+    $seedGroups = $asReviewer ? [] : \App\Support\SeedNav::groups($user);
     $staffHome = $external && in_array($user->role?->name, \App\Models\User::RESEARCH_ROLES, true);
     // The System administrator has no grant pages: People and roles is their home.
-    $panel = $user->isSystemAdmin() ? [] : ['Home' => [$external ? 'bg-gray-400' : null, [[$staffHome ? 'My grants' : 'Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]]]];
+    $panel = $user->isSystemAdmin() || $asReviewer ? [] : ['Home' => [$external ? 'bg-gray-400' : null, [[$staffHome ? 'My grants' : 'Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]]]];
     foreach ($seedGroups as $heading => $items) {
         if ($external && $heading === 'Account') {
             continue; // the account menu at the foot holds notifications and the profile
@@ -47,12 +56,12 @@
         }
         $panel[$heading] = [$external ? (\App\Support\DonorNav::MARKS[$heading] ?? null) : null, $items];
     }
-    if ($external) {
+    if ($external && ! $asReviewer) {
         foreach (\App\Support\DonorNav::groups($user) as $heading => $items) {
             $panel[$heading] = [\App\Support\DonorNav::MARKS[$heading], array_map(fn ($i) => [...$i, false], $items)];
         }
     }
-    if ($user->managesPeople()) {
+    if ($user->managesPeople() && ! $asReviewer) {
         $panel['Administration'] = [$external ? 'bg-gray-400' : null, [
             ['People and roles', route('admin.users.index'), 'users', 'admin.users.*', null, false],
             ['Audit register', route('admin.activity-log.index'), 'history', 'admin.activity-log.*', null, false],
@@ -63,26 +72,33 @@
         . ($active ? 'bg-card font-medium text-foreground shadow-xs ring-1 ring-border' : 'text-gray-700 hover:bg-gray-200/60 hover:text-foreground');
     $icon = fn (bool $active) => 'size-4 ' . ($active ? 'text-foreground' : 'text-subtle group-hover:text-gray-600');
 @endphp
-<body class="h-full bg-background" x-data="{ nav: false }" @keydown.escape.window="nav = false">
+<body class="h-full {{ $asReviewer ? 'bg-emerald-950 print:bg-white' : 'bg-background' }}" x-data="{ nav: false }" @keydown.escape.window="nav = false">
 
 {{-- Side panel: the only navigation. Fixed on desktop, slides in on small screens. --}}
 <div x-cloak x-show="nav" x-transition.opacity class="fixed inset-0 z-40 bg-foreground/30 lg:hidden" @click="nav = false"></div>
 <aside id="sidebar" aria-label="Side panel"
-       class="fixed inset-y-0 left-0 z-50 flex w-60 -translate-x-full flex-col bg-background transition-transform duration-200 lg:translate-x-0 print:hidden max-lg:shadow-pop"
+       class="fixed inset-y-0 left-0 z-50 flex -translate-x-full flex-col {{ $asReviewer ? 'w-64 bg-emerald-950' : 'w-60 bg-background' }} transition-transform duration-200 lg:translate-x-0 print:hidden max-lg:shadow-pop"
        :class="nav && 'translate-x-0'">
     <div class="flex h-14 shrink-0 items-center justify-between gap-2 px-4">
-        <a href="{{ route('dashboard') }}" class="flex min-w-0 items-center gap-2.5">
+        <a href="{{ $roles[$role]['url'] }}" class="flex min-w-0 items-center gap-2.5">
             <img src="{{ asset('images/nimr-logo.png') }}" alt="" class="size-9 shrink-0 rounded-full bg-white object-contain">
             <span class="min-w-0 leading-tight">
-                <span class="block text-sm font-semibold">NIMR Grants</span>
-                <span class="block truncate text-xs text-muted-foreground">Grants Management Unit</span>
+                <span class="block text-sm font-semibold {{ $asReviewer ? 'text-white' : '' }}">NIMR Grants</span>
+                <span class="block truncate text-xs {{ $asReviewer ? 'text-emerald-200' : 'text-muted-foreground' }}">Grants Management Unit</span>
             </span>
         </a>
-        <button type="button" class="grid size-7 place-items-center rounded-md text-subtle hover:bg-gray-200/60 hover:text-foreground lg:hidden" @click="nav = false" aria-label="Close menu">
+        <button type="button" class="grid size-7 place-items-center rounded-md lg:hidden {{ $asReviewer ? 'text-emerald-200 hover:bg-white/10 hover:text-white' : 'text-subtle hover:bg-gray-200/60 hover:text-foreground' }}" @click="nav = false" aria-label="Close menu">
             <x-icon name="x" />
         </button>
     </div>
 
+    @if(count($roles) > 1)
+        <div class="shrink-0 px-3 pb-2 pt-1"><x-role-switch :options="$roles" :current="$role" :waiting="$reviewsWaiting" :dark="$asReviewer" /></div>
+    @endif
+
+    @if($asReviewer)
+        <x-reviewer-panel :reviews="$reviews" :agreed="$user->reviewer_agreed_at !== null" />
+    @else
     <nav class="flex-1 space-y-5 overflow-y-auto px-3 pb-4 pt-2" aria-label="Main">
         @foreach($panel as $heading => [$mark, $items])
             @continue(empty($items))
@@ -105,18 +121,19 @@
             </div>
         @endforeach
     </nav>
+    @endif
 
     {{-- The account, at the foot of the panel --}}
     <div class="shrink-0 p-2">
         <x-dropdown direction="up" align="left" width="w-56">
             <x-slot:trigger>
-                <button type="button" class="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-gray-200/60" aria-label="Account menu">
-                    <span class="relative grid size-8 shrink-0 place-items-center rounded-full bg-review-soft text-xs font-semibold text-review-ink">{{ $initials }}</span>
+                <button type="button" class="flex w-full items-center gap-2.5 rounded-lg p-2 text-left {{ $asReviewer ? 'text-white hover:bg-white/10 focus-visible:ring-white' : 'hover:bg-gray-200/60' }}" aria-label="Account menu">
+                    <span class="relative grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold {{ $asReviewer ? 'bg-emerald-300 text-emerald-950' : 'bg-review-soft text-review-ink' }}">{{ $initials }}</span>
                     <span class="min-w-0 flex-1 leading-tight">
                         <span class="block truncate text-[13px] font-semibold">{{ $user->name }}</span>
-                        <span class="block truncate text-xs text-muted-foreground">{{ $user->role ? \App\Support\RoleLook::label($user->role->name, $user->role->display_name) : 'No role assigned' }}</span>
+                        <span class="block truncate text-xs {{ $asReviewer ? 'text-emerald-200' : 'text-muted-foreground' }}">{{ $user->role ? \App\Support\RoleLook::label($user->role->name, $user->role->display_name) : 'No role assigned' }}</span>
                     </span>
-                    <x-icon name="chevrons-up-down" class="size-3.5 text-subtle" />
+                    <x-icon name="chevrons-up-down" class="size-3.5 {{ $asReviewer ? 'text-emerald-200' : 'text-subtle' }}" />
                 </button>
             </x-slot:trigger>
             <div class="border-b border-border px-2.5 pb-2 pt-1.5">
@@ -136,8 +153,8 @@
 </aside>
 
 {{-- The page: a white panel set in the frame, using the full width beside the side panel --}}
-<div class="flex min-h-full lg:pl-60 print:pl-0">
-    <div class="flex min-w-0 flex-1 flex-col bg-card lg:my-2 lg:mr-2 lg:rounded-xl lg:border lg:border-border lg:shadow-xs print:m-0 print:border-0 print:shadow-none">
+<div class="flex min-h-full print:pl-0 {{ $asReviewer ? 'lg:pl-64' : 'lg:pl-60' }}">
+    <div class="flex min-w-0 flex-1 flex-col bg-card lg:my-2 lg:mr-2 lg:rounded-xl lg:shadow-xs {{ $asReviewer ? '' : 'lg:border lg:border-border' }} print:m-0 print:border-0 print:shadow-none">
         @if($band)<div class="h-[3px] shrink-0 lg:rounded-t-xl print:hidden {{ $band }}" aria-hidden="true"></div>@endif
         {{-- Top bar: where you are, and notifications. Never navigation. --}}
         <header class="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 px-3 lg:px-5 print:hidden {{ $band ? '' : 'lg:rounded-t-xl' }} {{ $bar ? $bar . ' text-white' : 'border-b border-border bg-card/90 backdrop-blur' }}">

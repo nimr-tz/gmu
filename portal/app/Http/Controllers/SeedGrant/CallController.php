@@ -299,6 +299,7 @@ class CallController extends Controller
             foreach ($current['criteria'] as $key => $crit) {
                 $f = $in['criteria'][$key] ?? [];
                 $c['criteria'][$key]['on'] = $on($f['on'] ?? null);
+                $c['criteria'][$key]['concept'] = isset(SeedGrant::CONCEPT_CRITERIA[$key]) && $on($f['concept'] ?? null);
                 $c['criteria'][$key]['max'] = $num($f['max'] ?? null, 1, 100) ?? $crit['max'];
                 $min = $f['min'] ?? null;
                 $c['criteria'][$key]['min'] = ($min === null || $min === '') ? null : $num($min, 0, 100);

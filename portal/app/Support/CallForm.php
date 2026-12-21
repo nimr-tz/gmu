@@ -17,7 +17,8 @@ use App\Models\Seed\SeedCall;
  *   prior_grant       on, usd, words  declarations       on
  *   service_limit     on, years       equipment_cap      on (percent is the call's own column)
  *   documents.<kind>  off | optional | required
- *   criteria.<key>    on, max, min    pass_mark          number
+ *   criteria.<key>    on, max, min, concept (scored on the concept note too)
+ *   pass_mark         number (full proposals only; concept notes are ranked)
  */
 final class CallForm
 {
@@ -52,7 +53,8 @@ final class CallForm
 
         $criteria = [];
         foreach (SeedGrant::CRITERIA as $key => [, , $max]) {
-            $criteria[$key] = ['on' => true, 'max' => $max, 'min' => $key === 'science' ? $max * SeedGrant::MIN_SCIENCE_SHARE : null];
+            $criteria[$key] = ['on' => true, 'max' => $max, 'min' => $key === 'science' ? $max * SeedGrant::MIN_SCIENCE_SHARE : null,
+                'concept' => SeedGrant::CONCEPT_CRITERIA[$key][1] ?? false];
         }
 
         return [
@@ -130,6 +132,26 @@ final class CallForm
         return $out;
     }
 
+    /**
+     * How a section is pointed to in a review: its code on the call's form (B1, C, D), its
+     * name, and the words put into the comments. Keyed as sections(), plus 'budget' at stage 1.
+     *
+     * @return array<string, array{0: string, 1: string, 2: string}>
+     */
+    public function sectionCodes(string $stage): array
+    {
+        $codes = [];
+        foreach ($this->sections($stage) as $key => [$heading]) {
+            $codes[$key] = match (true) {
+                (bool) preg_match('/^(\d+)\.\s*(.+)$/', $heading, $m) => ['B' . $m[1], $m[2], 'B' . $m[1] . ' ' . $m[2]],
+                str_starts_with($heading, 'C.') => ['C', trim(substr($heading, 2)), 'C ' . trim(substr($heading, 2))],
+                default => [(string) (count($codes) + 1), $heading, $heading],
+            };
+        }
+
+        return $codes + ($stage === 'concept' ? ['budget' => ['D', 'Estimated budget', 'D Estimated budget']] : []);
+    }
+
     /** The tick-box questions (7 and 8) this call asks. */
     public function choices(): array
     {
@@ -204,28 +226,99 @@ final class CallForm
 
     // ── Scored review ───────────────────────────────────────────────────────
 
-    /** Switched-on criteria: key => [name, what reviewers assess, maximum score]. */
-    public function criteria(): array
+    /**
+     * Switched-on criteria of a stage: key => [name, what reviewers assess, maximum score].
+     * A concept note is scored on those of the call's criteria marked for it, at the same maximums:
+     * its reviewers mark each answer (conceptQuestions()) and the marks add up by criterion.
+     */
+    public function criteria(string $stage = 'proposal'): array
     {
         $out = [];
+        $asked = $stage === 'concept' ? array_column($this->conceptQuestions(), 'criterion') : [];
         foreach (SeedGrant::CRITERIA as $key => [$name, $what]) {
             $c = $this->config['criteria'][$key] ?? null;
-            if ($c && ! empty($c['on'])) {
-                $out[$key] = [$name, $what, (float) $c['max']];
+            if (! $c || empty($c['on'])) {
+                continue;
+            }
+            if ($stage === 'concept') {
+                if (! in_array($key, $asked, true)) {
+                    continue;
+                }
+                $what = SeedGrant::CONCEPT_CRITERIA[$key][0];
+            }
+            $out[$key] = [$name, $what, (float) $c['max']];
+        }
+
+        return $out;
+    }
+
+    /**
+     * What reviewers mark in this call's concept notes, in the note's order, from
+     * SeedGrant::CONCEPT_QUESTIONS: key => [section, question, max, criterion]. Only the
+     * questions about sections the call asks for, on criteria it scores notes on. A criterion's
+     * maximum is shared among its questions in the guide's proportions, in half marks.
+     *
+     * @return array<string, array{section: string, question: string, max: float, criterion: string}>
+     */
+    public function conceptQuestions(): array
+    {
+        $sections = $this->sections('concept') + ['budget' => true];
+        $max = [];
+        foreach (array_keys(SeedGrant::CONCEPT_CRITERIA) as $criterion) {
+            $c = $this->config['criteria'][$criterion] ?? null;
+            $mine = array_filter(SeedGrant::CONCEPT_QUESTIONS, fn ($q) => $q[3] === $criterion && isset($sections[$q[0]]));
+            if (empty($c['on']) || empty($c['concept']) || ! $mine) {
+                continue;
+            }
+            $halves = (int) round((float) $c['max'] * 2);
+            $weight = array_sum(array_column($mine, 2));
+            $exact = array_map(fn ($q) => $halves * $q[2] / $weight, $mine);
+            $share = array_map(fn ($n) => (int) floor($n + 1e-9), $exact);
+            // The half marks left over go where rounding down took most.
+            $lost = array_map(fn ($k) => $exact[$k] - $share[$k], array_combine(array_keys($mine), array_keys($mine)));
+            arsort($lost);
+            foreach (array_slice(array_keys($lost), 0, $halves - array_sum($share)) as $key) {
+                $share[$key]++;
+            }
+            $max += array_map(fn ($n) => $n / 2, $share);
+        }
+
+        $out = [];
+        foreach (SeedGrant::CONCEPT_QUESTIONS as $key => [$section, $question, , $criterion]) {
+            if (($max[$key] ?? 0) > 0) {
+                $out[$key] = ['section' => $section, 'question' => $question, 'max' => (float) $max[$key], 'criterion' => $criterion];
             }
         }
 
         return $out;
     }
 
-    public function scored(): bool
+    public function scored(string $stage = 'proposal'): bool
     {
-        return $this->criteria() !== [];
+        return $this->criteria($stage) !== [];
     }
 
-    public function maxTotal(): float
+    public function maxTotal(string $stage = 'proposal'): float
     {
-        return array_sum(array_column($this->criteria(), 2));
+        return array_sum(array_column($this->criteria($stage), 2));
+    }
+
+    /**
+     * What GMU marks on a concept note itself, or null when the call leaves that criterion out or
+     * does not score its notes: [name, what GMU judges, maximum].
+     */
+    public function gmuCriterion(): ?array
+    {
+        [$key, $question] = SeedGrant::GMU_CONCEPT_CRITERION;
+        $c = $this->config['criteria'][$key] ?? null;
+
+        return $this->scored('concept') && ! empty($c['on']) ? [SeedGrant::CRITERIA[$key][0], $question, (float) $c['max']] : null;
+    }
+
+    /** What a concept note is ranked out of: the reviewers' marks and GMU's own. */
+    public function conceptMax(): float
+    {
+        return $this->maxTotal('concept') + ($this->gmuCriterion()[2] ?? 0);
     }
 
     public function passMark(): float
@@ -274,9 +367,9 @@ final class CallForm
     }
 
     /** Criteria that break ties, strongest first, from those switched on. */
-    public function tieBreak(): array
+    public function tieBreak(string $stage = 'proposal'): array
     {
-        return array_values(array_intersect(SeedGrant::TIE_BREAK, array_keys($this->criteria())));
+        return array_values(array_intersect(SeedGrant::TIE_BREAK, array_keys($this->criteria($stage))));
     }
 
     // ── Approval ────────────────────────────────────────────────────────────

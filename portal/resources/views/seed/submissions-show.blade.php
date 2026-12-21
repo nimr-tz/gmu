@@ -130,6 +130,11 @@
         @if($means)
             <x-kpi tone="pink" title="Mean score" :value="S::trimNumber($means['total']) . ' / ' . S::trimNumber($maxTotal)"
                    :note="$meets ? 'Above the funding line of ' . S::trimNumber($form->passMark()) : 'Below the funding line of ' . S::trimNumber($form->passMark())" />
+        @elseif($standing ?? null)
+            <x-kpi tone="pink" title="Score" :value="S::trimNumber($standing['means']['total']) . ' / ' . S::trimNumber($form->conceptMax())"
+                   :note="'Ranked ' . $standing['rank'] . ' of ' . $standing['of'] . ' concept notes'" />
+        @elseif(($score['count'] ?? 0) >= W::MIN_REVIEWERS && $score['total'] === null)
+            <x-kpi tone="pink" title="Reviewers’ mean" :value="S::trimNumber($score['reviewers']) . ' / ' . S::trimNumber($form->maxTotal('concept'))" note="Mentorship is not marked yet" />
         @elseif($open && $stage === 'proposal')
             <x-kpi tone="pink" title="Reviews in" :value="$open->reviews->filter->isSubmitted()->count() . ' of ' . $application->activeAssignments()->count()" :note="'Due ' . $due($open->due_at)" />
         @else
