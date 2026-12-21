@@ -17,8 +17,8 @@
     $next = $isConcept ? [
         ['GMU screens your concept note', 'Eligibility, completeness and the budget range. If something needs correcting, GMU returns it to you with a note and you can submit again.', 'bg-blue-50 text-blue-700'],
         $call->form()->scored('concept')
-            ? ['Reviewers score it', 'They mark each answer against the call’s criteria. GMU ranks the concept notes and shortlists, or asks you to revise first. Reviewers stay anonymous; you see their comments by letter only.', 'bg-violet-50 text-violet-700']
-            : ['Reviewers comment', 'GMU then shortlists it, asks you to revise, or closes it. Reviewers stay anonymous; you see their comments by letter only.', 'bg-violet-50 text-violet-700'],
+            ? ['Two reviewers mark it', 'They mark each answer against the call’s criteria, without seeing your name' . ($call->form()->gmuCriterion() ? '; GMU marks applicant development and mentorship' : '') . '. GMU ranks the concept notes and shortlists from the ranking, or not. Reviewers stay anonymous; you see their comments by letter only.', 'bg-violet-50 text-violet-700']
+            : ['Reviewers comment', 'GMU then shortlists it, or not. Reviewers stay anonymous; you see their comments by letter only.', 'bg-violet-50 text-violet-700'],
         ['If shortlisted, you write the full proposal', ($call->proposal_deadline ? 'Due ' . $call->proposal_deadline->format('j M Y') . ', with' : 'With') . ' the mentor’s commitment letter and your CV.', 'bg-gray-100 text-gray-700'],
     ] : [
         ['GMU assigns reviewers', 'For the scored review of your full proposal.', 'bg-blue-50 text-blue-700'],

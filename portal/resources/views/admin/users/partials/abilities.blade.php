@@ -7,7 +7,7 @@
 @if($alpine ?? false)
     <section class="overflow-hidden rounded-[14px] border bg-card shadow-pop" :class="roles[role]?.approver ? 'border-indigo-100' : 'border-border'">
         <header class="flex items-center gap-2.5 border-b px-4 py-3" :class="roles[role]?.approver ? 'border-indigo-100 bg-indigo-50/60' : 'border-border bg-muted'">
-            <span class="grid size-7 place-items-center rounded-lg" :class="roles[role] ? (roles[role].approver ? 'bg-indigo-500 text-white' : 'bg-foreground text-white') : 'bg-gray-200 text-muted-foreground'"><x-icon name="shield-check" class="size-3.5" /></span>
+            <span class="grid size-7 place-items-center rounded-lg" :class="roles[role] ? (roles[role].approver ? 'bg-indigo-500 text-white' : 'bg-office text-white') : 'bg-gray-200 text-muted-foreground'"><x-icon name="shield-check" class="size-3.5" /></span>
             <div><h3 class="text-sm font-semibold">What this role can do</h3><p class="text-[12.5px] text-muted-foreground" x-text="roles[role]?.label ?? 'Choose a role to see it'">Choose a role to see it</p></div>
         </header>
         <ul class="flex flex-col gap-2.5 px-4 py-3.5 text-[13.5px] leading-snug">
@@ -21,7 +21,7 @@
     @php $approver = R::isApprover($roleName); @endphp
     <section class="overflow-hidden rounded-[14px] border bg-card shadow-pop {{ $approver ? 'border-indigo-100' : 'border-border' }}">
         <header class="flex items-center gap-2.5 border-b px-4 py-3 {{ $approver ? 'border-indigo-100 bg-indigo-50/60' : 'border-border bg-muted' }}">
-            <span class="grid size-7 place-items-center rounded-lg {{ $roleName ? ($approver ? 'bg-indigo-500 text-white' : 'bg-foreground text-white') : 'bg-gray-200 text-muted-foreground' }}"><x-icon name="shield-check" class="size-3.5" /></span>
+            <span class="grid size-7 place-items-center rounded-lg {{ $roleName ? ($approver ? 'bg-indigo-500 text-white' : 'bg-office text-white') : 'bg-gray-200 text-muted-foreground' }}"><x-icon name="shield-check" class="size-3.5" /></span>
             <div><h3 class="text-sm font-semibold">What this role can do</h3><p class="text-[12.5px] text-muted-foreground">{{ $roleLabel ?? 'No role' }}</p></div>
         </header>
         <ul class="flex flex-col gap-2.5 px-4 py-3.5 text-[13.5px] leading-snug">

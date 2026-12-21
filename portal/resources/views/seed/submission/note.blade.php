@@ -93,7 +93,7 @@
         {{-- The outline --}}
         <nav aria-label="Sections of the concept note" class="p-2.5 md:pr-0">
           {{-- An inset ink panel that stays in view while the text scrolls (the owner, 15 Dec 2026). --}}
-          <div class="rounded-xl bg-foreground p-2 text-white md:sticky md:top-14 md:max-h-[calc(100vh-4.5rem)] md:overflow-y-auto md:overscroll-contain">
+          <div class="rounded-xl bg-office p-2 text-white md:sticky md:top-14 md:max-h-[calc(100vh-4.5rem)] md:overflow-y-auto md:overscroll-contain">
             <ol class="flex flex-col gap-0.5">
                 @foreach($outline as $key => [$letter, $title])
                     @php $target = $key === 'B' ? array_key_first($questions) : $key; @endphp
@@ -101,10 +101,10 @@
                         <button type="button" @click="{{ $key === 'B' ? "toggleB('$target')" : "show('$target')" }}" @if($key === 'B') :aria-expanded="bOpen.toString()" @endif
                                 :aria-current="{{ $key === 'B' ? "p.startsWith('B')" : "p === '$key'" }} ? 'true' : 'false'"
                                 class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                :class="[{{ $key === 'B' ? "p.startsWith('B')" : "p === '$key'" }} ? 'bg-white/15' : 'text-gray-300 hover:bg-white/10 hover:text-white']">
+                                :class="[{{ $key === 'B' ? "p.startsWith('B')" : "p === '$key'" }} ? 'bg-white/15' : 'text-office-bright hover:bg-white/10 hover:text-white']">
                             <span class="{{ $chip }} {{ $hue[$letter] ?? $hue['C'] }}">@if($key === 'R')<x-icon name="book" class="size-3" />@else{{ $letter }}@endif</span>
                             <span class="min-w-0 flex-1 text-[13px] font-semibold leading-tight">{{ $title }}</span>
-                            @if($key === 'B')<x-icon name="chevron-down" class="size-4 text-gray-400 transition-transform" x-bind:class="bOpen && 'rotate-180'" />@endif
+                            @if($key === 'B')<x-icon name="chevron-down" class="size-4 text-office-bright transition-transform" x-bind:class="bOpen && 'rotate-180'" />@endif
                         </button>
                         @if($key === 'B')
                             {{-- Folded until B is chosen, so the other sections stay in sight (the owner, 15 Dec 2026). --}}
@@ -114,7 +114,7 @@
                                     <li>
                                         <button type="button" @click="show('{{ $qk }}')" :aria-current="p === '{{ $qk }}' ? 'true' : 'false'"
                                                 class="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-                                                :class="p === '{{ $qk }}' ? 'bg-white/15 font-medium text-white' : 'text-gray-300 hover:bg-white/10 hover:text-white'">
+                                                :class="p === '{{ $qk }}' ? 'bg-white/15 font-medium text-white' : 'text-office-bright hover:bg-white/10 hover:text-white'">
                                             <span class="w-6 shrink-0 pt-px font-mono text-[11.5px] font-semibold text-violet-300">{{ $qk }}</span>
                                             <span class="min-w-0 flex-1">{{ $qn['title'] }}</span>
                                             @if($flag)<span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-danger" title="{{ $qn['text'] === '' ? 'Not answered' : 'Over the word limit' }}"></span>@endif

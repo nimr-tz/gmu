@@ -17,7 +17,7 @@
 
 @section('title', 'Screening · ' . $call->code)
 @section('context', 'Grants · Submissions · Screening ' . $call->code)
-@section('topbar-colour', 'bg-foreground')
+@section('topbar-colour', 'bg-office')
 @section('own-flash', '1')
 
 @section('content')

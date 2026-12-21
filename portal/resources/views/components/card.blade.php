@@ -22,7 +22,7 @@
         'sky'    => 'bg-sky-100 text-sky-700',
         'pink'   => 'bg-pink-100 text-pink-700',
         'indigo' => 'bg-indigo-100 text-indigo-700',
-        'ink'    => 'bg-foreground text-white',
+        'ink'    => 'bg-office text-white',
     ][$iconTone] ?? 'border border-border bg-card text-gray-600';
 @endphp
 <section {{ $attributes->merge(['class' => "flex flex-col overflow-hidden supports-[overflow:clip]:overflow-clip rounded-xl border {$edge}"]) }} @if($collapsible) x-data="{ expanded: @js((bool) $open) }" @endif>

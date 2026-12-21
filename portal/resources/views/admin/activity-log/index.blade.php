@@ -21,12 +21,12 @@
 
 @section('title', 'Audit register')
 @section('context', 'Administration · Audit register')
-@section('topbar-colour', 'bg-foreground')
+@section('topbar-colour', 'bg-office')
 
 @section('content')
-<div class="-mx-4 -mt-5 flex flex-col gap-2 bg-foreground px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
+<div class="-mx-4 -mt-5 flex flex-col gap-2 bg-office px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
     <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">Audit register</h1>
-    <p class="text-[15px] text-gray-300">{{ number_format($logs->total()) }} recorded {{ Str::plural('change', $logs->total()) }} · who changed what, when, and from where</p>
+    <p class="text-[15px] text-office-bright">{{ number_format($logs->total()) }} recorded {{ Str::plural('change', $logs->total()) }} · who changed what, when, and from where</p>
 </div>
 
 <div class="-mt-[72px]">
@@ -41,7 +41,7 @@
             <label class="flex flex-col gap-[5px]"><span class="text-[12.5px] font-medium">From</span><input type="date" name="date_from" class="{{ $control }}" value="{{ request('date_from') }}"></label>
             <label class="flex flex-col gap-[5px]"><span class="text-[12.5px] font-medium">To</span><input type="date" name="date_to" class="{{ $control }}" value="{{ request('date_to') }}"></label>
             <label class="flex flex-col gap-[5px]"><span class="text-[12.5px] font-medium">Search</span><input type="search" name="search" class="{{ $control }}" value="{{ request('search') }}" placeholder="Record or description"></label>
-            <noscript><button type="submit" class="h-8 rounded-lg bg-foreground px-3 text-[13px] font-medium text-white">Apply filters</button></noscript>
+            <noscript><button type="submit" class="h-8 rounded-lg bg-office px-3 text-[13px] font-medium text-white">Apply filters</button></noscript>
         </form>
         <div class="flex items-center justify-between gap-3 border-b border-border px-[18px] py-[9px] text-[12.5px] text-muted-foreground">
             <span>{{ $filtered ? number_format($logs->total()) . ' ' . Str::plural('entry', $logs->total()) . ' match' : 'Latest entries first · showing ' . $logs->count() . ' of ' . number_format($logs->total()) }}</span>

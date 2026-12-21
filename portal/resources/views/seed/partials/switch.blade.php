@@ -7,7 +7,7 @@
 @if($row ?? false)<div class="border-t border-gray-100 px-[18px] py-3.5">@endif
 <label class="flex flex-[1_1_360px] items-start gap-3 {{ $locked ? 'cursor-not-allowed' : 'cursor-pointer' }}">
     <input type="hidden" name="{{ $name }}" value="0">
-    <input type="checkbox" class="switch mt-px checked:bg-foreground" name="{{ $name }}" value="1" @checked($isOn($path)) @disabled($locked)>
+    <input type="checkbox" class="switch mt-px checked:bg-office" name="{{ $name }}" value="1" @checked($isOn($path)) @disabled($locked)>
     <span class="min-w-0">
         <span class="block text-sm font-medium">{{ $label }}</span>
         @if($help)<span class="mt-0.5 block text-[13px] leading-normal text-muted-foreground">{{ $help }}</span>@endif

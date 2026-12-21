@@ -207,7 +207,7 @@ class ConceptReviewTest extends TestCase
             $this->send(['A' => $this->a->id, 'B' => $this->b->id])->assertSessionHasNoErrors();
             $this->review('A');
             $this->review('B');
-            $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'revise'])->assertSessionHasNoErrors();
+            $this->sentBackEarlier();
             $application = $this->application->fresh();
             $application->forceFill(['concept' => ['co_investigators' => $team] + $application->concept])->save();
 
@@ -238,13 +238,21 @@ class ConceptReviewTest extends TestCase
         $this->assertSame(0, $this->told($this->pi, 'seed_decision'));
         $this->assertStringStartsWith('Both reviewers have marked it. Its mean score is 33 out of 90.', $this->gmu->notifications()->where('type', 'seed_reviews_in')->firstOrFail()->message);
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()
-            ->assertSee('Your decision')->assertSee('Shortlist')->assertSee('Send for revision')->assertSee('Do not shortlist')
+            ->assertSee('Your decision')->assertSee('Shortlist')->assertDontSee('Send for revision')->assertSee('Do not shortlist')
             ->assertSee('Reviewer A gave it 66 and Reviewer B gave it 0.');
 
-        // GMU decides; the note is optional and a concept revision has no response date.
-        $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'revise'])->assertSessionHasNoErrors();
-        $this->assertSame(S::CONCEPT_REVISION, $this->application->fresh()->status);
-        $this->assertNull($this->application->fresh()->latestRound('concept')->response_due_at);
+        // GMU decides: shortlisted or not, never sent back for revision (the owner, 22 Dec 2026).
+        $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'revise'])->assertSessionHasErrors('decision');
+        $this->assertSame(S::CONCEPT_REVIEW, $this->application->fresh()->status);
+        $this->post(route('seed.submissions.decide', $this->application), ['decision' => 'advance'])->assertSessionHasNoErrors();
+        $this->assertSame(S::SHORTLISTED, $this->application->fresh()->status);
+    }
+
+    /** A note GMU sent back before concept notes were only shortlisted or not (22 Dec 2026): such notes still exist. */
+    private function sentBackEarlier(): void
+    {
+        $this->application->latestRound('concept')->update(['decision' => 'revise', 'decided_by' => $this->gmu->id, 'decided_at' => now()]);
+        $this->application->forceFill(['status' => S::CONCEPT_REVISION])->save();
     }
 
     // ── The reviewer declaration (owner, 21 Dec 2026) ───────────────────────
@@ -441,9 +449,9 @@ class ConceptReviewTest extends TestCase
         $this->assertNull($rows[2]['means']);
 
         // Both orders on GMU's page, which opens on the concept notes while none is at the proposal review.
-        $this->actingAs($this->gmu)->get(route('seed.ranking'))->assertOk()->assertSee('Rank and shortlist')
+        $this->actingAs($this->gmu)->get(route('seed.ranking'))->assertOk()->assertSee('2 concept notes need a reviewer')
             ->assertSeeInOrder(['Stronger on science', 'Nurse-led follow-up calls', 'Not ranked yet', 'Half reviewed', '1 of 2 reviews in']);
-        $this->actingAs($this->gmu)->get(route('seed.ranking', ['stage' => 'proposal']))->assertOk()->assertSee('Rank and recommend');
+        $this->actingAs($this->gmu)->get(route('seed.ranking', ['stage' => 'proposal']))->assertOk()->assertSee('No full proposals yet');
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $first))->assertOk()->assertSee('Ranked 2 of 2 concept notes');
     }
 
@@ -496,7 +504,7 @@ class ConceptReviewTest extends TestCase
 
         // Not ranked low for a missing mark: not ranked yet.
         $this->assertNull(RankingController::rankConcept($this->application->call)->first()['means']);
-        $this->actingAs($this->gmu)->get(route('seed.ranking', ['stage' => 'concept']))->assertOk()->assertSee('Mark mentorship to rank it')->assertSee('1 need GMU’s mentorship mark');
+        $this->actingAs($this->gmu)->get(route('seed.ranking', ['stage' => 'concept']))->assertOk()->assertSee('Needs your mark')->assertSee('1 needs your mentorship mark');
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()->assertSee('You can still decide without it');
         $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'advance'])->assertSessionHasNoErrors();
 
@@ -538,7 +546,7 @@ class ConceptReviewTest extends TestCase
         $this->send(['A' => $this->a->id, 'B' => $this->b->id]);
         $this->review('A');
         $this->review('B');
-        $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'revise'])->assertSessionHasNoErrors();
+        $this->sentBackEarlier();
 
         $this->assertSame(66.0, $this->application->fresh()->meanScores('concept')['total']);
         $this->assertNull(RankingController::rankConcept($this->application->call)->first()['means']);
@@ -556,7 +564,7 @@ class ConceptReviewTest extends TestCase
 
         foreach (['drcp', 'dg'] as $role) {
             $this->actingAs($this->user($role))->get(route('seed.ranking', ['stage' => 'concept']))->assertOk()
-                ->assertDontSee('Rank and shortlist')->assertDontSee('Nurse-led follow-up calls');
+                ->assertSee('Read only')->assertDontSee('GMU’s mark for mentorship')->assertDontSee('Nurse-led follow-up calls');
         }
         $this->actingAs($this->a)->get(route('seed.ranking', ['stage' => 'concept']))->assertForbidden();
         $this->actingAs($this->pi)->get(route('seed.ranking', ['stage' => 'concept']))->assertForbidden();
@@ -569,7 +577,7 @@ class ConceptReviewTest extends TestCase
         $this->review('B');
         \App\Models\Seed\SeedReview::query()->update(['scores' => null, 'question_scores' => null, 'total' => null]);
 
-        $this->actingAs($this->gmu)->get(route('seed.ranking', ['stage' => 'concept']))->assertOk()->assertSee('Reviewed without scores');
+        $this->actingAs($this->gmu)->get(route('seed.ranking', ['stage' => 'concept']))->assertOk()->assertSee('No scores given');
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()->assertDontSee('Rank so far');
         $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'advance'])->assertSessionHasNoErrors();
     }
@@ -894,8 +902,8 @@ class ConceptReviewTest extends TestCase
         $this->assertSame(78.0, array_sum(array_column($marks['criteria'], 2)));
         $this->actingAs($this->a)->get(route('seed.reviews.index'))->assertOk()->assertSee('Your average mark')->assertSee('2 concept notes, from 66 to 90');
 
-        // A note sent back and revised is to do again, and its old mark leaves the average.
-        $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'revise'])->assertSessionHasNoErrors();
+        // A note sent back earlier and revised is to do again, and its old mark leaves the average.
+        $this->sentBackEarlier();
         $this->application->rounds()->create(['stage' => 'concept', 'number' => 2]);
         $this->application->fresh()->forceFill(['status' => S::CONCEPT_REVIEW])->save();
         $this->assertSame(['new' => 1], $figures()['left']);

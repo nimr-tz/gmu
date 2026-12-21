@@ -180,6 +180,11 @@ class ReportsController extends Controller
             app(Notifier::class)->reportDecision($report->fresh(['submittedBy', 'award.proposal.leadPi']));
         }
 
+        // Recorded from GMU's desk: back to the calendar, for the next one.
+        if ($request->input('from') === 'desk') {
+            return redirect()->route('dashboard', ['pile' => 'send'])->with('success', $report->title . ' is recorded as sent to the donor.');
+        }
+
         return redirect()->route('reports.show', $report)
             ->with('success', 'Report updated successfully.');
     }

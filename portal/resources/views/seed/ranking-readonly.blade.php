@@ -91,7 +91,7 @@
                                         </span>
                                     </div>
                                 @else
-                                    <span class="text-[13px] text-muted-foreground">Not scored yet</span>
+                                    <span class="text-[13px] text-muted-foreground">Not ranked yet</span>
                                 @endif
                             </td>
                             @if($minKey)

@@ -58,6 +58,15 @@
         --award: 22 163 74;     --award-soft: 240 253 244;  --award-ink: 21 128 61;  --award-line: 187 247 208;
         --neutral: 161 161 170; --neutral-soft: 244 244 245; --neutral-ink: 63 63 70; --neutral-line: 228 228 231;
 
+        /* The office pages' colour: bands, side panel, primary buttons, what is selected.
+           Ink for every office role except the Coordinator, who has their own (.as-coordinator). */
+        --office: 24 24 27;        --office-deep: 39 39 42;     --office-panel: 24 24 27;  --office-line: 63 63 70;
+        --office-bright: 212 212 216; --office-soft: 247 247 248; --office-edge: 230 230 233;
+        /* The approval pages: the DRCP's and the DG's indigo. The Coordinator signs off there in their own colour. */
+        --approve: 67 56 202; --approve-deep: 55 48 163; --approve-bright: 224 231 255; --approve-soft: 238 242 255; --approve-edge: 199 210 254;
+        /* The Coordinator's own colour, plum, wherever the role is named. */
+        --coordinator: 109 31 94;
+
         /* Charts, in the order an application moves: sky, violet, blue, indigo; grey for closed.
            No pink in stages: it reads too close to rose (stopped or late). */
         --chart-1: 56 189 248;
@@ -68,6 +77,12 @@
 
         /* Call tints default to blue. */
         --tint-bg: #F5F8FF; --tint-line: #E3EBFD; --tint-chip: #DCE6FD; --tint-ink: #1D4FC4; --tint-solid: #2664EB;
+    }
+
+    .as-coordinator {
+        --office: var(--coordinator); --office-deep: 87 22 75;  --office-panel: 53 16 45;  --office-line: 147 80 132;
+        --office-bright: 235 201 225; --office-soft: 251 244 249; --office-edge: 240 220 234;
+        --approve: var(--office); --approve-deep: var(--office-deep); --approve-bright: var(--office-bright); --approve-soft: var(--office-soft); --approve-edge: var(--office-edge);
     }
 
     html { -webkit-text-size-adjust: 100%; }

@@ -69,7 +69,7 @@ class SeedGrantDemoSeeder extends Seeder
         // ── 2627: the seed grant, open, applications at every stage ─────────
         foreach ([
             ['Dr Neema Mushi', 'n.mushi', 'Mwanza Centre', 'Nurse-led follow-up calls to improve retention in HIV care', S::WITH_DRCP],
-            ['Dr Elia Lyimo', 'e.lyimo', 'Mbeya Medical Research Centre', 'Task-shifting depression screening to antenatal nurses', S::CONCEPT_REVISION],
+            ['Dr Elia Lyimo', 'e.lyimo', 'Mbeya Medical Research Centre', 'Task-shifting depression screening to antenatal nurses', S::CONCEPT_DECLINED],
             ['Dr Asha Mwakyusa', 'a.mwakyusa', 'Muhimbili Centre', 'Community health worker referral for hypertension in Kinondoni', S::CONCEPT_REVIEW],
             ['Dr Baraka Mollel', 'b.mollel', 'Tanga Centre', 'SMS reminders for malaria RDT use in Muheza dispensaries', S::SUBMITTED],
             ['Dr Grace Massawe', 'g.massawe', 'Mwanza Centre', 'Fidelity of TB contact tracing in Ilemela', S::DRAFT],
@@ -115,9 +115,8 @@ class SeedGrantDemoSeeder extends Seeder
             S::INELIGIBLE => ['Digital adherence technology to support TB treatment in Ilala'],
             S::SCREENED => ['Mobile outreach to increase cervical screening in rural Morogoro', 'Supportive supervision to improve IMCI practice in Singida', 'Linkage officers to speed ART start after community testing in Geita', 'Family planning counselling during child immunisation visits in Rukwa'],
             S::CONCEPT_REVIEW => ['School bed net distribution to sustain coverage in Ruvuma', 'Clinical mentorship to improve sepsis care in district hospitals', 'WhatsApp groups to support community health workers in Njombe', 'Kangaroo mother care champions to improve uptake in Mara', 'Community pharmacists to screen for diabetes in Mwanza', 'Household visits to improve exclusive breastfeeding in Manyara'],
-            S::CONCEPT_REVISION => ['Community score cards to improve accountability for maternal health in Pwani', 'Integrated outreach to improve trachoma surgery uptake in Dodoma'],
-            S::CONCEPT_DECLINED => ['Solar lighting to improve night deliveries in rural dispensaries', 'Mobile money incentives to improve clinic attendance in Tabora', 'Drone delivery of blood products to remote hospitals'],
-            S::SHORTLISTED => ['Triage training to reduce waiting times in paediatric outpatients', 'Community case management to improve malaria treatment in Kilombero', 'Same-day ART initiation to improve retention in Temeke', 'Male partner invitations to improve antenatal HIV testing in Chunya'],
+            S::CONCEPT_DECLINED => ['Integrated outreach to improve trachoma surgery uptake in Dodoma', 'Solar lighting to improve night deliveries in rural dispensaries', 'Mobile money incentives to improve clinic attendance in Tabora', 'Drone delivery of blood products to remote hospitals'],
+            S::SHORTLISTED => ['Community score cards to improve accountability for maternal health in Pwani', 'Triage training to reduce waiting times in paediatric outpatients', 'Community case management to improve malaria treatment in Kilombero', 'Same-day ART initiation to improve retention in Temeke', 'Male partner invitations to improve antenatal HIV testing in Chunya'],
             S::PROPOSAL_SUBMITTED => ['Electronic reminders to improve immunisation timeliness in Meru', 'Task-sharing to improve hypertension care in Kibaha'],
             S::PROPOSAL_REVIEW => ['Adolescent-friendly services to improve HIV retention in Mufindi', 'Community screening to find child malnutrition early in Bahi', 'Peer navigators to improve TB treatment completion in Ilemela'],
             S::PROPOSAL_REVISION => ['Quality improvement teams to reduce stillbirths in Kasulu'],
@@ -205,7 +204,7 @@ class SeedGrantDemoSeeder extends Seeder
         $weak = 'The question is whether the treatment works, not how to deliver it, so it is outside this call.';
 
         try {
-            // Still to do: new, opened, part marked, in the last 12 hours, in the last 3 hours, and back after a revision.
+            // Still to do: new, opened, part marked, in the last 12 hours and in the last 3 hours.
             $note($musa, 'A', $peter, 2, 'Dr Lulu Kessy', 'Tanga Centre', 'Text reminders to improve second-dose measles vaccination in Korogwe');
             $a = $note($musa, 'B', $sara, 14, 'Dr Imani Shirima', 'Mwanza Centre', 'Peer supporters to improve insulin use among young people in Mwanza');
             $open($a, $musa, 9);
@@ -215,26 +214,14 @@ class SeedGrantDemoSeeder extends Seeder
             $open($a, $musa, 20);
             $a = $note($musa, 'A', $sara, 45.5, 'Dr Neema Sarakikya', 'Tukuyu Centre', 'Checklist use to improve newborn referral in Rungwe');
             $mark($a, $musa, 4, 0.8, $good, false);
-            $a = $note($musa, 'B', $anna, 96, 'Dr Joel Mushumbusi', 'Muhimbili Centre', 'School health teams to improve deworming coverage in Temeke');
-            $mark($a, $anna, 80, 0.6, $fix);
-            $mark($a, $musa, 76, 0.62, $fix);
-            $at(70);
-            $w->decide($a->fresh(), $this->gmu, 'revise', 'Name the framework you will use.');
-            $at(5);
-            $a = $a->fresh();
-            $concept = $a->concept;
-            $concept['approach'] = 'We will use the Consolidated Framework for Implementation Research to plan and study the school health teams. ' . ($concept['approach'] ?? '');
-            $a->forceFill(['concept' => $concept])->save();
-            $this->markMentorship($a);
-            $w->resubmit($a->fresh(), 'We named the framework and explained how the school health teams will use it.');
 
-            // Reviewed: the other reviewer still marking, both in, then each decision GMU can take.
+            // Reviewed: the other reviewer still marking, both in and waiting on GMU, then shortlisted and not.
             $a = $note($musa, 'A', $peter, 28, 'Dr Fatuma Kihampa', 'Amani Centre', 'Village health talks to raise bed net use in Muheza');
             $mark($a, $musa, 12, 0.81, $good);
             foreach ([
                 ['B', $sara, 60, 0.84, 'Dr Edwin Massamu', 'Mbeya Medical Research Centre', 'Nurse mentorship to improve cervical screening in Mbeya', $good, null, null],
-                ['A', $anna, 100, 0.6, 'Dr Rahma Mdee', 'Dodoma Centre', 'Community scorecards to improve antenatal care in Chamwino', $fix, 'revise', 'Say how the scorecards will be run each month, and name your framework.'],
-                ['B', $peter, 110, 0.64, 'Dr Kelvin Mosha', 'Mwanza Centre', 'Tablet decision support to improve malaria testing in Sengerema', $fix, 'revise', 'Name the framework you will use, and break down the travel costs.'],
+                ['A', $anna, 100, 0.6, 'Dr Rahma Mdee', 'Dodoma Centre', 'Community scorecards to improve antenatal care in Chamwino', $fix, null, null],
+                ['B', $peter, 110, 0.64, 'Dr Kelvin Mosha', 'Mwanza Centre', 'Tablet decision support to improve malaria testing in Sengerema', $fix, 'decline', 'The study names no framework, and the travel costs are not broken down.'],
                 ['A', $sara, 160, 0.88, 'Dr Salma Mbaruku', 'Tanga Centre', 'Fast-track visits to improve return to TB care in Handeni', $good, 'advance', null],
                 ['B', $anna, 170, 0.38, 'Dr Omari Ndunguru', 'Headquarters', 'Herbal supplement trial for adults with type 2 diabetes', $weak, 'decline', 'The study asks whether a treatment works, which this call does not fund.'],
             ] as [$slot, $other, $sent, $share, $name, $centre, $title, $comments, $decision, $reason]) {
@@ -413,11 +400,6 @@ class SeedGrantDemoSeeder extends Seeder
         $this->openRound($app);
         $this->markMentorship($app);
         $this->reviewAll($app, 2, $target === S::CONCEPT_DECLINED ? ['weak', 'weak'] : ['strong', 'fair']);
-        if ($target === S::CONCEPT_REVISION) {
-            $w->decide($app->fresh(), $this->gmu, 'revise', 'Please describe the referral pathway, and narrow the outcomes to adoption and fidelity.');
-
-            return;
-        }
         if ($target === S::CONCEPT_DECLINED) {
             $w->decide($app->fresh(), $this->gmu, 'decline', 'The panel found the implementation question too broad for this fund.');
 

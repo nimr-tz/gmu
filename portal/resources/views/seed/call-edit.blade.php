@@ -37,21 +37,34 @@
 
 @section('title', $isNew ? 'New call' : 'Call settings')
 @section('context', 'Grants · Calls · ' . ($isNew ? 'New call' : 'Settings · ' . $call->code))
-@section('topbar-colour', 'bg-foreground')
+@section('topbar-colour', 'bg-office')
 
 @section('content')
-<div class="-mx-4 -mt-5 flex flex-col gap-2.5 bg-foreground px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
-    <a href="{{ route('seed.calls.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-gray-300 hover:text-white"><x-icon name="arrow-left" class="size-3.5" />Calls</a>
+<div class="-mx-4 -mt-5 flex flex-col gap-2.5 bg-office px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
+    <a href="{{ route('seed.calls.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-office-bright hover:text-white"><x-icon name="arrow-left" class="size-3.5" />Calls</a>
     <div class="flex flex-wrap items-center gap-2">
         @if($call->code)<span class="{{ $call->exists ? $call->tintClass() : 'tint-3' }} rounded-md bg-tint-chip px-1.5 py-0.5 font-mono text-xs font-medium text-tint-ink">{{ $call->code }}</span>@endif
         <span class="inline-flex h-[22px] items-center gap-1.5 rounded-md bg-white px-2 text-xs font-semibold {{ $chip[0] }}"><span class="size-1.5 rounded-full {{ $chip[1] }}"></span>{{ ['draft' => 'Draft', 'open' => 'Open', 'closed' => 'Closed'][$call->status ?? 'draft'] }}</span>
     </div>
     <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">{{ $isNew ? 'New call' : 'Call settings' }}</h1>
-    <p class="max-w-[860px] text-[15px] text-gray-300">
+    <p class="max-w-[860px] text-[15px] text-office-bright">
         {{ $isNew
             ? ($copiedFrom ? 'Started from the settings of “' . $copiedFrom->title . '”. Change what differs. It stays hidden from staff until you set it to Open.' : 'Set the call up, then open it when you are ready.')
             : 'What staff see on the call page, and what this call asks for.' }}
     </p>
+    @if($isNew && ($others ?? collect())->isNotEmpty())
+        {{-- Which call to start from: its settings fill the form below. --}}
+        <form method="GET" action="{{ route('seed.calls.create') }}" class="flex flex-wrap items-center gap-2" x-data>
+            <label for="from" class="text-[13px] font-medium text-office-bright">Start from</label>
+            <select id="from" name="from" class="select h-8 w-auto min-w-[280px] py-0 text-[13px]" @change="$el.form.submit()">
+                @foreach($others as $o)
+                    <option value="{{ $o->id }}" @selected($copiedFrom?->id === $o->id)>{{ $o->code }} · {{ $o->title }}{{ $o->status === 'open' ? ' (open)' : ($o->status === 'closed' ? ' (closed)' : ' (draft)') }}</option>
+                @endforeach
+                <option value="none" @selected(! $copiedFrom)>No call: the standard settings</option>
+            </select>
+            <noscript><button type="submit" class="inline-flex h-8 items-center rounded-md border border-white/30 px-3 text-[13px] font-medium text-white">Use these settings</button></noscript>
+        </form>
+    @endif
 </div>
 
 <form method="POST" action="{{ $isNew ? route('seed.calls.store') : route('seed.calls.update', $call) }}"
@@ -69,7 +82,7 @@
         <ol class="flex flex-col gap-px">
             @foreach($sections as $i => [$id, $name])
                 <li><a href="#{{ $id }}" class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium hover:bg-gray-100">
-                    <span class="grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold" :class="ready[{{ $i }}] ? 'bg-foreground text-white' : 'bg-card text-muted-foreground ring-[1.5px] ring-inset ring-gray-300'">
+                    <span class="grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold" :class="ready[{{ $i }}] ? 'bg-office text-white' : 'bg-card text-muted-foreground ring-[1.5px] ring-inset ring-gray-300'">
                         <x-icon name="check" class="size-2.5" x-show="ready[{{ $i }}]" /><span x-show="! ready[{{ $i }}]" x-cloak>{{ $i + 1 }}</span>
                     </span>
                     <span class="flex-1">{{ $name }}</span>
@@ -255,7 +268,7 @@
                             <tr class="{{ $critOn ? '' : 'opacity-45' }}">
                                 <td class="border-b border-gray-100 py-3 pl-[18px]">
                                     <input type="hidden" name="features[criteria][{{ $key }}][on]" value="0">
-                                    <input type="checkbox" class="switch checked:bg-foreground" name="features[criteria][{{ $key }}][on]" value="1" aria-label="Use {{ $name }}" @checked($critOn) @disabled($locked)>
+                                    <input type="checkbox" class="switch checked:bg-office" name="features[criteria][{{ $key }}][on]" value="1" aria-label="Use {{ $name }}" @checked($critOn) @disabled($locked)>
                                 </td>
                                 <td class="border-b border-gray-100 p-3">
                                     <span class="flex items-center gap-2 font-medium"><span class="size-2 rounded-sm {{ $critColour[$key] ?? 'bg-gray-400' }}"></span>{{ $name }}</span>
@@ -264,7 +277,7 @@
                                 <td class="border-b border-gray-100 p-3">
                                     @isset(SeedGrant::CONCEPT_CRITERIA[$key])
                                         <input type="hidden" name="features[criteria][{{ $key }}][concept]" value="0">
-                                        <input type="checkbox" class="switch checked:bg-foreground" name="features[criteria][{{ $key }}][concept]" value="1" aria-label="Score concept notes on {{ $name }}" @checked($isOn("criteria.$key.concept")) @disabled($locked)>
+                                        <input type="checkbox" class="switch checked:bg-office" name="features[criteria][{{ $key }}][concept]" value="1" aria-label="Score concept notes on {{ $name }}" @checked($isOn("criteria.$key.concept")) @disabled($locked)>
                                     @else
                                         <span class="text-xs leading-normal text-muted-foreground">GMU marks it, as reviewers read notes blind</span>
                                     @endisset
@@ -302,11 +315,11 @@
             </ul>
         </section>
 
-        <div class="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-foreground/95 py-3 pl-[18px] pr-3.5 text-white shadow-pop">
-            <span class="text-[13px]" :class="tried && ! ready[0] ? 'text-rose-300' : 'text-gray-400'"
+        <div class="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-office/95 py-3 pl-[18px] pr-3.5 text-white shadow-pop">
+            <span class="text-[13px]" :class="tried && ! ready[0] ? 'text-rose-300' : 'text-office-bright'"
                   x-text="tried && ! ready[0] ? 'Fill in the title, a reference code and the concept note deadline.' : readyCount + ' of {{ count($sections) }} sections ready'"></span>
             <div class="flex gap-2">
-                <a href="{{ $isNew ? route('seed.calls.index') : route('seed.calls.show', $call) }}" class="inline-flex h-9 items-center rounded-lg border border-gray-700 px-3.5 text-[13px] font-medium text-white hover:bg-gray-800">Cancel</a>
+                <a href="{{ $isNew ? route('seed.calls.index') : route('seed.calls.show', $call) }}" class="inline-flex h-9 items-center rounded-lg border border-office-line px-3.5 text-[13px] font-medium text-white hover:bg-office-deep">Cancel</a>
                 <button type="submit" class="h-9 rounded-lg bg-white px-4 text-[13px] font-semibold text-foreground hover:bg-gray-100">{{ $isNew ? 'Create the call' : 'Save settings' }}</button>
             </div>
         </div>

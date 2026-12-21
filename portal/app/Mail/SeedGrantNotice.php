@@ -14,7 +14,7 @@ use Illuminate\Mail\Mailables\Envelope;
 /**
  * The email copy of a seed grant notification, from the owner's "Email" design: the same
  * headline and message the person sees in the portal, a band in the colour of who it is for
- * (staff blue, reviewers emerald, approvers indigo, decisions and GMU ink), the key facts,
+ * (staff blue, reviewers emerald, approvers indigo, GMU the Coordinator's plum, decisions ink), the key facts,
  * one button to the page where they act, and why they got it.
  */
 class SeedGrantNotice extends Mailable
@@ -27,7 +27,7 @@ class SeedGrantNotice extends Mailable
         'review'   => ['band' => '#047857', 'muted' => '#A7F3D0', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Review assigned'],
         'approval' => ['band' => '#4338CA', 'muted' => '#C7D2FE', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Awaiting decision'],
         'outcome'  => ['band' => '#18181B', 'muted' => '#A1A1AA', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Decision'],
-        'gmu'      => ['band' => '#18181B', 'muted' => '#A1A1AA', 'chip' => '#F59E0B', 'chipInk' => '#451A03', 'kicker' => 'Action needed'],
+        'gmu'      => ['band' => '#6D1F5E', 'muted' => '#EBC9E1', 'chip' => '#F59E0B', 'chipInk' => '#451A03', 'kicker' => 'Action needed'],
         'update'   => ['band' => '#18181B', 'muted' => '#A1A1AA', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Update'],
     ];
 

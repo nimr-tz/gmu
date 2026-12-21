@@ -15,7 +15,9 @@ use App\Services\AI\ComplianceRiskEngine;
 use App\Services\SeedGrant\Workflow;
 use App\Support\ApplicantView;
 use App\Support\Days;
+use App\Support\DeskWork;
 use App\Support\DonorLook;
+use App\Support\GmuDesk;
 use App\Support\GmuWaiting;
 use App\Support\SeedGrant as S;
 use Illuminate\Support\Collection;
@@ -23,12 +25,11 @@ use Illuminate\Support\Collection;
 /**
  * The home page. While the donor funding part is switched off, everyone lands on
  * the seed grant dashboard. With it on, the owner's external grant pages design
- * puts both parts on one page, each row marked with its part: GMU and the other
- * office roles get "Dashboard" (what waits on GMU, calls closing, deliverables due,
- * awards at a glance); staff get "My grants" (their applications and proposals,
- * deliverables, awards and open calls). The two processes stay separate: this
- * page only reads them side by side. GMU's seed grant overview stays at its own
- * address (seed.overview).
+ * puts both parts on one page, each row marked with its part. GMU and the other
+ * office roles get GMU's desk, with or without the donor part: what waits on them in
+ * piles, where applications stand, reviewers, dates ahead and awards. Staff get
+ * "My grants" (their applications and proposals, deliverables, awards and open
+ * calls). The two processes stay separate: this page only reads them side by side.
  */
 class DashboardController extends Controller
 {
@@ -56,53 +57,60 @@ class DashboardController extends Controller
 
     // ── GMU and the office roles ─────────────────────────────────────────────
 
-    private function office(User $user, Workflow $workflow)
+    /**
+     * GMU's desk (App\Support\GmuDesk). The seed grant half is for those who run it; the donor
+     * half shows while that part is switched on.
+     */
+    public function office(User $user, Workflow $workflow)
     {
-        $seed = $user->can('manage-seed-grants') ? GmuWaiting::seed($workflow) : collect();
-        $donor = GmuWaiting::donor();
-        $waiting = GmuWaiting::order($seed->concat($donor));
+        $donor = (bool) config('gmu.external_grants');
+        $applications = collect();
+        if ($runsSeed = $user->can('manage-seed-grants')) {
+            $workflow->releaseOverdue();
+            $applications = GmuDesk::applications();
+        }
+
+        $piles = GmuDesk::piles(GmuWaiting::seed($workflow, $applications)->concat($donor ? GmuWaiting::donor() : []));
+        $rows = $piles->pluck('rows')->flatten(1);
 
         $seedCalls = SeedCall::where('status', 'open')->get()->filter->acceptingConceptNotes();
-        $donorCalls = FundingCall::with('donor:id,name,acronym')->withCount('interests')->where('status', 'open')->get();
-
-        $inProgress = Proposal::whereNotIn('status', ['awarded', 'declined', 'withdrawn'])
-            ->with('approvals')
-            ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])
-            ->get();
-        $holding = $inProgress->where('status', 'approved')->countBy(fn ($p) => DonorLook::awaiting($p));
-
-        $awards = Award::withHealth()->with('donor:id,name,acronym')->where('status', 'active')->get()
-            ->each(fn (Award $award) => $award->setAttribute('health', DonorLook::awardHealth($award)));
-        $health = $awards->countBy(fn (Award $award) => $award->health[0]);
-
-        $pending = Report::where('status', 'pending')->whereNotNull('due_date')->get();
-        $overdue = $pending->filter(fn ($r) => Days::isPast($r->due_date))->sortBy('due_date');
-        $dueSoon = $pending->filter(fn ($r) => ! Days::isPast($r->due_date) && Days::until($r->due_date) <= 14);
-
-        $tiles = [
-            ['Waiting on GMU', $waiting->count(), $user->can('manage-seed-grants') ? $seed->count() . ' seed grant · ' . $donor->count() . ' donor funding' : 'donor funding', 'neutral'],
-            ['Open calls', $seedCalls->count() + $donorCalls->count(), $seedCalls->count() . ' seed grant · ' . $donorCalls->count() . ' donor funding', 'blue'],
-            ['Proposals in progress', $inProgress->count(), collect([($holding['drcp'] ?? 0) ? $holding['drcp'] . ' with the DRCP' : null, ($holding['dg'] ?? 0) ? $holding['dg'] . ' with the DG' : null])->filter()->implode(' · ') ?: 'None waiting on sign-off', 'violet'],
-            ['Active awards', $awards->count(), collect([($health['atrisk'] ?? 0) ? $health['atrisk'] . ' at risk' : null, ($health['offtrack'] ?? 0) ? $health['offtrack'] . ' off track' : null])->filter()->implode(' · ') ?: ($awards->count() ? 'All on track' : 'None yet'), 'violet'],
-            ['Reports due in 14 days', $dueSoon->count(), $overdue->count() ? $overdue->count() . ' overdue since ' . DonorLook::date($overdue->first()->due_date) : 'None overdue', 'neutral'],
-        ];
+        $donorCalls = $donor ? FundingCall::with('donor:id,name,acronym')->withCount('interests')->where('status', 'open')->get() : collect();
 
         $closing = $seedCalls->map(fn (SeedCall $c) => [
-            'part' => 'seed', 'title' => $c->title, 'meta' => 'Concept notes close',
+            'part' => 'seed', 'title' => $c->title, 'meta' => 'Concept notes close', 'late' => false,
             'date' => $c->concept_deadline, 'url' => route('seed.calls.show', $c),
         ])->concat($donorCalls->filter(fn ($c) => $c->deadline && ! Days::isPast($c->deadline))->map(fn (FundingCall $c) => [
-            'part' => 'donor', 'title' => $c->title,
-            'meta' => collect([$c->donor?->name, $c->interests_count ? $c->interests_count . ' interested' : null])->filter()->implode(' · '),
+            'part' => 'donor', 'title' => $c->title, 'late' => false,
+            'meta' => collect(['Call closes', $c->donor?->name, $c->interests_count ? $c->interests_count . ' interested' : null])->filter()->implode(' · '),
             'date' => $c->deadline, 'url' => route('calls.show', $c),
-        ]))->filter(fn ($row) => $row['date'])->sortBy(fn ($row) => $row['date']->timestamp)->take(5)->values();
+        ]))->filter(fn ($row) => $row['date']);
+        // A late report is already in a pile; other late deliverables show only here. One award's
+        // coming ethics renewals share a row, so they never push the calls off the list.
+        $deliverables = $donor ? $this->deliverables(null, 60)->map(fn ($row) => [
+            'part' => 'donor', 'title' => $row['title'] . ($row['ethics'] && $row['detail'] ? ', ' . $row['detail'] : ''),
+            'meta' => $row['meta'], 'date' => $row['date'], 'url' => $row['url'], 'late' => $row['late'], 'report' => $row['report'], 'ethics' => $row['ethics'],
+        ])->reject(fn ($row) => $row['late'] && $row['report'])
+            ->groupBy(fn ($row, $i) => $row['ethics'] && ! $row['late'] ? 'ethics ' . $row['url'] : $i)
+            ->map(fn ($same) => $same->count() === 1 ? $same->first() : ['title' => $same->count() . ' ethics renewals, the first on this date'] + $same->sortBy('date')->first())->values() : collect();
+
+        $awards = $donor ? Award::withHealth()->with('donor:id,name,acronym')->where('status', 'active')->get()
+            ->each(fn (Award $award) => $award->setAttribute('health', DonorLook::awardHealth($award))) : null;
+
+        $first = $piles->has(request('pile')) ? request('pile') : GmuDesk::first($piles);
 
         return view('dashboard.index', [
-            'user'         => $user,
-            'tiles'        => $tiles,
-            'waiting'      => $waiting,
-            'closing'      => $closing,
-            'deliverables' => $this->deliverables(null, 60)->take(6),
-            'glance'       => $this->glance($awards),
+            'user'      => $user,
+            'runsSeed'  => $runsSeed,
+            'donor'     => $donor,
+            'piles'     => DeskWork::prepare($piles, $applications, $workflow),
+            'open'      => $first,
+            'late'      => $rows->where('late', true)->count(),
+            'counts'    => $rows->countBy('part'),
+            'standing'  => $runsSeed ? GmuDesk::standing($applications, $workflow) : null,
+            'reviewers' => $runsSeed ? GmuDesk::reviewers($applications) : null,
+            'openCalls' => ['seed' => $seedCalls->count(), 'donor' => $donorCalls->count()],
+            'ahead'     => $closing->concat($deliverables)->sortBy(fn ($row) => $row['date']->timestamp)->values(),
+            'glance'    => $awards === null ? null : $this->glance($awards),
         ]);
     }
 
@@ -119,17 +127,17 @@ class DashboardController extends Controller
         $reports = $scope(Report::with('award.donor:id,name,acronym'))->whereIn('status', ['pending', 'rejected'])
             ->whereNotNull('due_date')->where('due_date', '<=', $until)->get()
             ->map(fn (Report $r) => ['title' => $r->title, 'detail' => $r->period_start ? DonorLook::period($r->period_start, $r->period_end) : DonorLook::reportType($r->report_type),
-                'award' => $r->award, 'meta' => $label($r->award), 'date' => $r->due_date, 'late' => Days::isPast($r->due_date), 'url' => route('reports.show', $r), 'ethics' => false]);
+                'award' => $r->award, 'meta' => $label($r->award), 'date' => $r->due_date, 'late' => Days::isPast($r->due_date), 'url' => route('reports.show', $r), 'ethics' => false, 'report' => true]);
 
         $items = $scope(ComplianceCalendar::with('award.donor:id,name,acronym'))->whereIn('status', ['upcoming', 'overdue'])
             ->where('due_date', '<=', $until)->get()
             ->map(fn (ComplianceCalendar $c) => ['title' => $c->title, 'detail' => ucfirst(str_replace('_', ' ', (string) $c->deliverable_type)),
-                'award' => $c->award, 'meta' => $label($c->award), 'date' => $c->due_date, 'late' => Days::isPast($c->due_date), 'url' => $c->award ? route('awards.show', $c->award) : null, 'ethics' => false]);
+                'award' => $c->award, 'meta' => $label($c->award), 'date' => $c->due_date, 'late' => Days::isPast($c->due_date), 'url' => $c->award ? route('awards.show', $c->award) : null, 'ethics' => false, 'report' => false]);
 
         $ethics = $scope(EthicsRenewal::with('award.donor:id,name,acronym'))->whereNotIn('renewal_status', ['renewed', 'expired'])
             ->where('expiry_date', '<=', $until)->get()
             ->map(fn (EthicsRenewal $e) => ['title' => 'Ethics renewal', 'detail' => $e->ethics_number,
-                'award' => $e->award, 'meta' => $label($e->award), 'date' => $e->expiry_date, 'late' => Days::isPast($e->expiry_date), 'url' => $e->award ? route('awards.show', $e->award) : null, 'ethics' => true]);
+                'award' => $e->award, 'meta' => $label($e->award), 'date' => $e->expiry_date, 'late' => Days::isPast($e->expiry_date), 'url' => $e->award ? route('awards.show', $e->award) : null, 'ethics' => true, 'report' => false]);
 
         return $reports->concat($items)->concat($ethics)
             ->filter(fn ($row) => $row['award'] && $row['award']->status === 'active')
@@ -188,6 +196,7 @@ class DashboardController extends Controller
                 return ['part' => 'seed', 'title' => $a->title, 'meta' => $a->reference . ' · ' . $a->call?->title,
                     'url' => route('seed.applications.show', $a), 'application' => $a, 'proposal' => null,
                     'next' => $task ? $words[$task[4]] . ($task[1] ? ' by ' . DonorLook::date($task[1]) : '') : ($a->submissionClosed() ? 'Deadline passed: see why' : null),
+                    'waiting' => $task || $a->submissionClosed() ? null : ApplicantView::waiting($a),
                     'nextUrl' => $task ? route($task[4] === 'agreement' ? 'seed.applications.agreement' : 'seed.applications.edit', $a) : ($a->submissionClosed() ? route('seed.applications.show', $a) : null)];
             });
         $donor = Proposal::with('fundingCall.donor:id,name,acronym', 'approvals')
@@ -200,7 +209,7 @@ class DashboardController extends Controller
 
                 return ['part' => 'donor', 'title' => $p->title, 'meta' => $p->reference() . ' · ' . ($p->fundingCall?->donor?->name ?? 'No donor'),
                     'url' => route('proposals.show', $p), 'application' => null, 'proposal' => $p,
-                    'next' => $revise ? 'Answer the review comments' : null, 'nextUrl' => $revise ? route('proposals.show', $p) : null];
+                    'next' => $revise ? 'Answer the review comments' : null, 'nextUrl' => $revise ? route('proposals.show', $p) : null, 'waiting' => null];
             });
 
         $calls = SeedCall::where('status', 'open')->get()->filter->acceptingConceptNotes()
@@ -213,7 +222,7 @@ class DashboardController extends Controller
         return view('dashboard.researcher', [
             'user'         => $user,
             'centre'       => $user->researcherProfile?->research_center ?: $user->research_center,
-            'tiles'        => $tiles,
+            'tiles'        => $awards->isNotEmpty() || $deliverables->isNotEmpty() ? $tiles : [],
             'applications' => $seed->concat($donor)->values(),
             'deliverables' => $deliverables->take(8),
             'awards'       => $awards,

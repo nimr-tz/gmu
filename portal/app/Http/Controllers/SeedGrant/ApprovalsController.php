@@ -32,9 +32,13 @@ class ApprovalsController extends Controller
     {
         $level = self::levelFor($request->user());
         abort_unless($level, 403);
-        $call = \App\Support\CallPicker::pick($request, [self::QUEUE_STATUS[$level]], $level === 'gmu');
+        // GMU signs off on its ranking, where the money is; this list is the DRCP's and the DG's.
+        if ($level === 'gmu') {
+            return redirect()->route('seed.ranking', array_filter(['call' => $request->query('call'), 'stage' => 'proposal']));
+        }
+        $call = \App\Support\CallPicker::pick($request, [self::QUEUE_STATUS[$level]], false);
         abort_unless($call, 404);
-        $calls = \App\Support\CallPicker::options($level === 'gmu');
+        $calls = \App\Support\CallPicker::options(false);
 
         $base = SeedApplication::with(['pi', 'budgetItems', 'rounds.reviews', 'approvals'])->where('seed_call_id', $call->id);
 
@@ -82,8 +86,9 @@ class ApprovalsController extends Controller
             default                            => 'Approved. The PI has been told, and GMU will issue the grant agreement.',
         };
 
-        // Back to the list, which shows the confirmation (the owner's Approvals design).
-        return redirect()->route('seed.approvals.index', ['call' => $application->seed_call_id])
+        // Back to the list, which shows the confirmation (the owner's Approvals design); GMU's is the ranking.
+        return ($level === 'gmu' ? redirect()->route('seed.ranking', ['call' => $application->seed_call_id, 'stage' => 'proposal', 'open' => $application->id])
+            : redirect()->route('seed.approvals.index', ['call' => $application->seed_call_id]))
             ->with('success', $application->reference . ' · ' . $message);
     }
 }

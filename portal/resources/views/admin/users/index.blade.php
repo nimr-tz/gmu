@@ -11,13 +11,13 @@
 
 @section('title', 'People and roles')
 @section('context', 'Administration · People and roles')
-@section('topbar-colour', 'bg-foreground')
+@section('topbar-colour', 'bg-office')
 
 @section('content')
-<div class="-mx-4 -mt-5 flex flex-wrap items-start justify-between gap-5 bg-foreground px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
+<div class="-mx-4 -mt-5 flex flex-wrap items-start justify-between gap-5 bg-office px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
     <div class="flex min-w-0 flex-col gap-2">
         <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">People and roles</h1>
-        <p class="text-[15px] text-gray-300">{{ $total }} {{ Str::plural('account', $total) }} · {{ $sso ? 'people appear here when they first sign in with NREIMS, or when you add them' : 'accounts are created here, never by self-registration' }}</p>
+        <p class="text-[15px] text-office-bright">{{ $total }} {{ Str::plural('account', $total) }} · {{ $sso ? 'people appear here when they first sign in with NREIMS, or when you add them' : 'accounts are created here, never by self-registration' }}</p>
     </div>
     <a href="{{ route('admin.users.create') }}" class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white px-3.5 text-[13px] font-semibold text-foreground hover:bg-gray-100"><x-icon name="user-plus" class="size-3.5" />{{ $sso ? 'Add a person' : 'Create an account' }}</a>
 </div>
@@ -30,7 +30,7 @@
                 $warn = $t['key'] === 'none' && $t['n'] > 0;
             @endphp
             <a href="{{ $on ? route('admin.users.index') : route('admin.users.index', ['role' => $t['key']]) }}" @if($on) aria-current="page" @endif
-               class="flex flex-col gap-1 rounded-[14px] border px-4 py-3.5 shadow-lift {{ $on ? 'border-foreground bg-foreground text-white' : ($warn ? 'border-danger-line bg-danger-soft text-danger-ink' : 'border-border bg-card hover:border-gray-300') }}">
+               class="flex flex-col gap-1 rounded-[14px] border px-4 py-3.5 shadow-lift {{ $on ? 'border-office bg-office text-white' : ($warn ? 'border-danger-line bg-danger-soft text-danger-ink' : 'border-border bg-card hover:border-gray-300') }}">
                 <span class="flex items-center gap-2 text-[13px] font-medium"><span class="size-2 rounded-sm {{ $t['key'] === 'none' ? 'bg-danger' : R::dot($t['key']) }} {{ $on && $t['key'] === 'coordinator' ? 'bg-white' : '' }}"></span>{{ $t['label'] }}</span>
                 <span class="text-2xl font-semibold tracking-[-0.02em] tabular-nums">{{ $t['n'] }}</span>
             </a>

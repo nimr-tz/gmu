@@ -4,7 +4,7 @@
 
 @section('title', 'Edit account')
 @section('context', 'Administration · People and roles')
-@section('topbar-colour', 'bg-foreground')
+@section('topbar-colour', 'bg-office')
 
 @section('content')
 @include('admin.users.partials.form', ['user' => $user, 'sso' => $sso ?? app(\App\Services\Auth\NreimsOAuth::class)->enabled()])

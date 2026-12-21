@@ -209,8 +209,8 @@
                 $dates->push([$round->response_due_at, 'Your revision is due', $a->call, '', 'mine']);
             } elseif ($a->status === S::SHORTLISTED && $a->call->proposal_deadline && ! $a->submissionClosed()) {
                 $dates->push([$a->call->proposal_deadline, 'Your full proposal is due', $a->call, '', 'mine']);
-            } elseif (in_array($a->status, [S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW], true) && $round?->due_at) {
-                $dates->push([$round->due_at, 'Reviews due', $a->call, '', 'theirs']);
+            } elseif (in_array($a->status, [S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW], true) && ($due = $a->conceptReviewsDue() ?? $round?->due_at)) {
+                $dates->push([$due, 'Reviews due', $a->call, '', 'theirs']);
             }
         }
         foreach ($applications->pluck('call')->unique('id') as $c) {

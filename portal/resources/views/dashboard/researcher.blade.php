@@ -4,7 +4,9 @@
     A staff member's home page with the donor funding part switched on, from the owner's
     external grant pages design ("My grants"): their seed grant applications and donor
     proposals side by side, the deliverables on awards they lead, their awards and the
-    calls open to them. Each row says which part it belongs to.
+    calls open to them. Each row says which part it belongs to. Before they hold an award,
+    the award figures, deliverables and awards stay out of the way: their applications and
+    the open calls come first, and each application says who acts next.
 --}}
 
 @php
@@ -23,6 +25,7 @@
     </x-slot:actions>
 </x-page-header>
 
+@if($tiles)
 <div class="mb-4 grid gap-3 grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
     @foreach($tiles as [$label, $value, $note, $tone])
         <div class="flex min-w-0 flex-col gap-1 rounded-xl border px-4 py-3.5 {{ $tint[$tone] }}">
@@ -32,6 +35,7 @@
         </div>
     @endforeach
 </div>
+@endif
 
 <div class="flex flex-wrap items-start gap-4">
     <div class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
@@ -61,8 +65,10 @@
                                     <td>
                                         @if($row['next'])
                                             <a href="{{ $row['nextUrl'] }}" class="font-medium text-primary hover:underline">{{ $row['next'] }}</a>
+                                        @elseif($row['waiting'])
+                                            <span class="flex flex-col"><span class="font-medium">{{ $row['waiting'][0] }}</span><span class="text-[12.5px] text-muted-foreground">{{ $row['waiting'][1] }}</span></span>
                                         @else
-                                            <span class="text-muted-foreground">None, waiting</span>
+                                            <span class="text-muted-foreground">Nothing due from you</span>
                                         @endif
                                     </td>
                                 </tr>
@@ -77,6 +83,7 @@
             @endif
         </x-card>
 
+        @if($awards->isNotEmpty() || $deliverables->isNotEmpty())
         <x-card title="My deliverables" description="For the awards you lead or work on, nearest first" flush>
             @if($deliverables->isNotEmpty())
                 <div class="overflow-x-auto">
@@ -114,9 +121,11 @@
                 <x-empty icon="calendar" compact>Reports, deliverables and ethics renewals for your awards appear here.</x-empty>
             @endif
         </x-card>
+        @endif
     </div>
 
     <div class="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
+        @if($awards->isNotEmpty())
         <x-card :title="$awards->count() === 1 ? 'My active award' : 'My active awards'" flush>
             @forelse($awards as $award)
                 @php [, $hLabel, $hTone] = $award->health; $burn = (int) round($award->burnRate()); $time = DonorLook::timeUsed($award); @endphp
@@ -139,6 +148,7 @@
                 <x-empty icon="award" compact>Awards you lead or work on appear here once GMU records the signed contract.</x-empty>
             @endforelse
         </x-card>
+        @endif
 
         <x-card title="Open calls" flush>
             <x-slot:actions><x-button variant="link" :href="route('calls.index')">All</x-button></x-slot:actions>

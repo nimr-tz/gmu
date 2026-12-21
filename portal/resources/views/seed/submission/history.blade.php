@@ -42,7 +42,7 @@
                         @forelse($events as $e)
                             @php $last = $loop->last; @endphp
                             <li class="flex gap-3.5">
-                                <span class="flex flex-col items-center"><span class="mt-1 size-3 rounded-full {{ $last ? 'bg-foreground ring-[3px] ring-gray-200' : 'bg-gray-300 ring-[3px] ring-white' }}"></span><span class="my-1.5 w-px flex-1 {{ $last ? 'bg-transparent' : 'bg-border' }}"></span></span>
+                                <span class="flex flex-col items-center"><span class="mt-1 size-3 rounded-full {{ $last ? 'bg-office ring-[3px] ring-gray-200' : 'bg-gray-300 ring-[3px] ring-white' }}"></span><span class="my-1.5 w-px flex-1 {{ $last ? 'bg-transparent' : 'bg-border' }}"></span></span>
                                 <div class="min-w-0 flex-1 pb-[18px]">
                                     <div class="flex flex-wrap justify-between gap-x-4 gap-y-1"><p class="text-sm font-medium">{{ $e['title'] }}</p><time class="whitespace-nowrap text-[12.5px] text-muted-foreground">{{ $e['when']->format('j M Y H:i') }}</time></div>
                                     @if($e['sub'])<p class="mt-0.5 text-[13px] text-muted-foreground">{{ $e['sub'] }}</p>@endif

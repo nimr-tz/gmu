@@ -10,6 +10,7 @@ use App\Models\Seed\SeedScreening;
 use App\Models\User;
 use App\Services\SeedGrant\Workflow;
 use App\Support\GrantFiles;
+use App\Support\ReviewerPool;
 use App\Support\SeedGrant;
 use App\Support\UploadRules;
 use Illuminate\Http\Request;
@@ -177,7 +178,7 @@ class SubmissionsController extends Controller implements HasMiddleware
                 'standing'  => $at === false ? null : ['rank' => $at + 1, 'of' => $ranked->count(), 'means' => $ranked[$at]['means']],
                 'slots'     => $slots,
                 'reviewsIn' => $round ? $this->workflow->conceptReviewsIn($application, $round) : null,
-                'pool'      => $this->reviewerPool($application, $slots),
+                'pool'      => (new ReviewerPool($this->workflow))->for($application, $slots),
                 // Checked afresh, so someone named only in a revision still shows.
                 'flags'     => collect($slots)->filter(fn ($a) => $a?->reviewer)->map(fn ($a) => $this->workflow->nameFlag($a->reviewer, $application)),
             ];
@@ -199,40 +200,6 @@ class SubmissionsController extends Controller implements HasMiddleware
         }
 
         return view('seed.submissions-show', $data);
-    }
-
-    /**
-     * Who GMU can pick for a concept note: people with the Reviewer role, less
-     * the applicant, anyone else ruled out for this call and those already on
-     * the panel, each with what helps choose (centre, section, open reviews)
-     * and the name flag against this note's mentor and co-investigators.
-     */
-    private function reviewerPool(SeedApplication $application, array $slots)
-    {
-        $out = $this->workflow->excludedReviewerIds($application)
-            ->push($application->pi_id)
-            ->merge(collect($slots)->filter()->pluck('reviewer_id'));
-
-        $people = User::where('is_active', true)->where('is_reviewer', true)->whereNotIn('id', $out)->orderBy('name')
-            ->get(['id', 'name', 'designation', 'research_center', 'department']);
-
-        $open = SeedReviewerAssignment::active()->whereIn('reviewer_id', $people->pluck('id'))
-            ->whereHas('application', fn ($q) => $q->whereIn('status', [SeedGrant::CONCEPT_REVIEW, SeedGrant::PROPOSAL_REVIEW]))
-            ->with('application.rounds.reviews')->get()
-            ->reject(fn ($a) => $a->submittedIn($a->application->openRound($a->stage)) !== null)
-            ->countBy('reviewer_id');
-
-        // Anyone whose 48 hours on this very note already ran out: GMU may pick them again, knowing it.
-        $ranOut = $application->assignments()->where('stage', 'concept')->whereNotNull('released_at')->pluck('reviewer_id');
-
-        return $people->map(fn (User $u) => [
-            'id'      => $u->id,
-            'name'    => $u->name,
-            'about'   => collect([$u->designation, $u->research_center, $u->department])->filter()->implode(' · '),
-            'open'    => $open[$u->id] ?? 0,
-            'flag'    => $this->workflow->nameFlag($u, $application),
-            'ranOut'  => $ranOut->contains($u->id),
-        ])->values();
     }
 
     /** The old screening address: screening is now a step of the application's page. */
@@ -314,8 +281,8 @@ class SubmissionsController extends Controller implements HasMiddleware
 
         $this->workflow->sendToReviewers($application, $data['reviewers'], $request->user());
 
-        return redirect()->route('seed.submissions.show', $application)
-            ->with('success', 'Sent. Each reviewer has been told and has ' . Workflow::REVIEW_HOURS . ' hours from now.');
+        return ($request->input('from') === 'desk' ? redirect()->route('dashboard', ['pile' => 'reviewers']) : redirect()->route('seed.submissions.show', $application))
+            ->with('success', $application->reference . ' is sent. Each reviewer has been told and has ' . Workflow::REVIEW_HOURS . ' hours from now.');
     }
 
     /** GMU's own mark on a concept note: applicant development and mentorship, at any time. */
@@ -328,7 +295,9 @@ class SubmissionsController extends Controller implements HasMiddleware
 
         $this->workflow->markDevelopment($application, $request->user(), (float) $data['development_mark'], $data['development_note'] ?? null);
 
-        return back()->with('success', 'Mentorship marked ' . SeedGrant::trimNumber($application->development_mark) . ' out of ' . SeedGrant::trimNumber($application->call->form()->gmuCriterion()[2]) . '.');
+        // Marked on the ranking: back to it, where the next note to mark opens.
+        return ($request->input('from') === 'ranking' ? redirect()->route('seed.ranking', ['call' => $application->seed_call_id, 'stage' => 'concept', 'show' => 'mark']) : back())
+            ->with('success', 'Mentorship on ' . $application->reference . ' marked ' . SeedGrant::trimNumber($application->development_mark) . ' out of ' . SeedGrant::trimNumber($application->call->form()->gmuCriterion()[2]) . '.');
     }
 
     public function startReview(Request $request, SeedApplication $application)
@@ -348,16 +317,20 @@ class SubmissionsController extends Controller implements HasMiddleware
             'response_due_at' => ['nullable', 'date', 'after:today'],
         ]);
 
+        $stage = $application->stage();
         $this->workflow->decide($application, $request->user(), $data['decision'], $data['decision_note'] ?? null, $data['response_due_at'] ?? null);
 
-        return back()->with('success', 'Decision recorded: ' . $application->fresh()->statusLabel() . '. The applicant has been told.');
+        // Decided on the ranking: back to it, where the next one waiting opens.
+        return ($request->input('from') === 'ranking' ? redirect()->route('seed.ranking', ['call' => $application->seed_call_id, 'stage' => $stage, 'show' => 'decide']) : back())
+            ->with('success', $application->reference . ' · Decision recorded: ' . $application->fresh()->statusLabel() . '. The applicant has been told.');
     }
 
     public function issueAgreement(Request $request, SeedApplication $application)
     {
         $this->workflow->issueAgreement($application);
 
-        return redirect()->route('seed.applications.agreement', $application)->with('success', 'Agreement issued. The PI has been asked to accept it.');
+        return ($request->input('from') === 'desk' ? redirect()->route('dashboard', ['pile' => 'agreement']) : redirect()->route('seed.applications.agreement', $application))
+            ->with('success', 'The agreement for ' . $application->reference . ' is issued. The PI has been asked to accept it.');
     }
 
     public function uploadSignedAgreement(Request $request, SeedApplication $application)

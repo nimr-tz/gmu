@@ -17,7 +17,7 @@ use Illuminate\Queue\SerializesModels;
  * A donor-funding deadline reminder, from the owner's external grant pages design
  * ("Email: deadline reminder"): one deadline with its key facts and one button, or
  * a short list when several fall due in the same window. The lead PI gets it with the
- * staff blue band; GMU's copy (office) carries the ink band.
+ * staff blue band; GMU's copy (office) carries the Coordinator's plum band.
  */
 class DeadlineReminderMail extends Mailable
 {

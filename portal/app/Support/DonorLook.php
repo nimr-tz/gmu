@@ -20,13 +20,13 @@ final class DonorLook
     /** Staff roles: their pages carry the brand blue. */
     private const STAFF = ['pi', 'research_scientist'];
 
-    /** The 3px band over the page: GMU and finance ink, staff blue, the DRCP and the DG indigo. */
+    /** The 3px band over the page: the Coordinator's own colour, other offices ink (the office token), staff blue, the DRCP and the DG indigo. */
     public static function band(?User $user): string
     {
         return match (true) {
             in_array($user?->role?->name, self::STAFF, true) => 'bg-primary',
             in_array($user?->role?->name, ['drcp', 'dg'], true) => 'bg-indigo-600',
-            default => 'bg-foreground',
+            default => 'bg-office',
         };
     }
 
@@ -36,7 +36,7 @@ final class DonorLook
         return match (true) {
             in_array($user?->role?->name, self::STAFF, true) => 'bg-primary hover:bg-blue-700',
             in_array($user?->role?->name, ['drcp', 'dg'], true) => 'bg-indigo-600 hover:bg-indigo-700',
-            default => 'bg-foreground hover:bg-gray-800',
+            default => 'bg-office hover:bg-office-deep',
         };
     }
 

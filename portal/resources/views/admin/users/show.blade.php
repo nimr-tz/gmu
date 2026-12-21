@@ -10,17 +10,17 @@
 
 @section('title', $user->name)
 @section('context', 'Administration · People and roles · ' . $user->name)
-@section('topbar-colour', 'bg-foreground')
+@section('topbar-colour', 'bg-office')
 
 @section('content')
-<div class="-mx-4 -mt-5 flex flex-col gap-3.5 bg-foreground px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
-    <a href="{{ route('admin.users.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-gray-300 hover:text-white"><x-icon name="arrow-left" class="size-3.5" />People and roles</a>
+<div class="-mx-4 -mt-5 flex flex-col gap-3.5 bg-office px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
+    <a href="{{ route('admin.users.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-office-bright hover:text-white"><x-icon name="arrow-left" class="size-3.5" />People and roles</a>
     <div class="flex flex-wrap items-start justify-between gap-5">
         <div class="flex items-center gap-4">
             <span class="grid size-[60px] shrink-0 place-items-center rounded-full text-xl font-semibold ring-[3px] ring-gray-800 {{ R::avatar($user->id) }}">{{ R::initials($user->name) }}</span>
             <div class="flex flex-col gap-1.5">
                 <h1 class="text-[28px] font-semibold leading-tight tracking-[-0.025em] text-white">{{ $user->name }}</h1>
-                <div class="flex flex-wrap items-center gap-2 text-[13.5px] text-gray-300">
+                <div class="flex flex-wrap items-center gap-2 text-[13.5px] text-office-bright">
                     <span>{{ $user->email }}</span>
                     <span class="inline-flex h-[22px] items-center rounded-md bg-white px-2 text-xs font-semibold {{ $roleName ? (R::isApprover($roleName) ? 'text-indigo-700' : 'text-foreground') : 'text-danger-ink' }}">{{ R::label($roleName, $user->role?->display_name) }}</span>
                     <span class="inline-flex h-[22px] items-center gap-1.5 rounded-md bg-white/10 px-2 text-xs font-medium"><span class="size-1.5 rounded-full {{ $user->is_active ? 'bg-primary' : 'bg-gray-400' }}"></span>{{ $user->is_active ? 'Active' : 'Deactivated' }}</span>
@@ -28,7 +28,7 @@
             </div>
         </div>
         <div class="flex flex-wrap gap-2">
-            @if(config('gmu.external_grants'))<a href="{{ route('researchers.show', $user) }}" class="inline-flex h-9 items-center rounded-lg border border-gray-700 px-3.5 text-[13px] font-medium text-white hover:bg-gray-800">Researcher profile</a>@endif
+            @if(config('gmu.external_grants'))<a href="{{ route('researchers.show', $user) }}" class="inline-flex h-9 items-center rounded-lg border border-office-line px-3.5 text-[13px] font-medium text-white hover:bg-office-deep">Researcher profile</a>@endif
             @can('update', $user)
             <a href="{{ route('admin.users.edit', $user) }}" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3.5 text-[13px] font-semibold text-foreground hover:bg-gray-100"><x-icon name="pencil" class="size-3.5" />Edit account</a>
             @endcan

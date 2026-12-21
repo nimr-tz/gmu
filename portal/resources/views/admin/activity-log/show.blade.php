@@ -32,12 +32,12 @@
 
 @section('title', 'Audit entry')
 @section('context', 'Administration · Audit register · Entry #' . $log->id)
-@section('topbar-colour', 'bg-foreground')
+@section('topbar-colour', 'bg-office')
 
 @section('content')
-<div class="-mx-4 -mt-5 flex flex-col gap-2.5 bg-foreground px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
-    <a href="{{ route('admin.activity-log.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-gray-300 hover:text-white"><x-icon name="arrow-left" class="size-3.5" />Audit register</a>
-    <div class="flex flex-wrap items-center gap-2 text-[13px] text-gray-300">
+<div class="-mx-4 -mt-5 flex flex-col gap-2.5 bg-office px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
+    <a href="{{ route('admin.activity-log.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-office-bright hover:text-white"><x-icon name="arrow-left" class="size-3.5" />Audit register</a>
+    <div class="flex flex-wrap items-center gap-2 text-[13px] text-office-bright">
         <span class="inline-flex h-[22px] items-center gap-1.5 rounded-md bg-white px-2 text-xs font-semibold {{ $chipInk }}"><span class="size-1.5 rounded-full {{ $dot }}"></span>{{ ucfirst($log->action) }}</span>
         <span>{{ $log->created_at?->format('j M Y H:i') }}</span><span>·</span><span>{{ $log->user?->name ?? 'System' }}</span>
     </div>

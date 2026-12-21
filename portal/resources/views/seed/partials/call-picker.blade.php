@@ -11,7 +11,7 @@
         @endforeach
         <label for="call-picker" class="{{ ($dark ?? false) ? 'sr-only' : 'text-[13px] text-muted-foreground' }}">Call</label>
         <select id="call-picker" name="call" onchange="this.form.submit()"
-                class="{{ ($dark ?? false) ? 'h-9 w-auto max-w-[22rem] rounded-lg border border-gray-700 bg-gray-800 pl-2.5 pr-8 text-[13px] text-white focus:border-primary focus:ring-primary/20' : 'select select-sm w-auto max-w-[22rem]' }}">
+                class="{{ ($dark ?? false) ? 'h-9 w-auto max-w-[22rem] rounded-lg border border-office-line bg-office-deep pl-2.5 pr-8 text-[13px] text-white focus:border-primary focus:ring-primary/20' : 'select select-sm w-auto max-w-[22rem]' }}">
             @if($allowAll ?? false)
                 <option value="all" @selected(! $call)>All calls</option>
             @endif

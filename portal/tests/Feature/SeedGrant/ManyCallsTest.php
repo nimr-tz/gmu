@@ -70,9 +70,11 @@ class ManyCallsTest extends TestCase
         $this->actingAs($this->gmu)->post(route('seed.calls.store'), $this->callPayload())->assertSessionHasNoErrors();
         $first = SeedCall::where('code', '2627')->firstOrFail();
 
-        // A new call starts from the last one's settings.
+        // A new call starts from the call staff see now, or another GMU picks, or the standard settings.
         $this->actingAs($this->gmu)->get(route('seed.calls.create'))->assertOk()
-            ->assertSee('Started from the settings of')->assertSee('Research problem and justification');
+            ->assertSee('Started from the settings of')->assertSee('Research problem and justification')->assertSee('Start from');
+        $this->actingAs($this->gmu)->get(route('seed.calls.create', ['from' => 'none']))->assertOk()
+            ->assertDontSee('Started from the settings of')->assertSee('Set the call up, then open it when you are ready.');
 
         // Second call: no innovation or IP questions, a longer problem section, no years limit.
         // A request to skip the DRCP is ignored: every call goes GMU, DRCP, DG.
@@ -188,14 +190,32 @@ class ManyCallsTest extends TestCase
         $this->actingAs($this->pi)->get(route('seed.submissions.export', ['call' => 'all']))->assertForbidden();
     }
 
-    public function test_the_gmu_dashboard_has_a_card_per_call_and_one_action_list(): void
+    public function test_the_gmu_dashboard_sorts_the_work_into_piles_across_calls(): void
     {
         $this->twoCallsWithSubmissions();
 
         $this->actingAs($this->gmu)->get(route('dashboard'))->assertOk()
-            ->assertSee('2 calls running')->assertSee('Needs GMU')->assertSee('Needs your action')
-            ->assertSee('Seed grant')->assertSee('Policy brief grant')
-            ->assertSee('SG-2627PB-001')->assertSee('Screen');
+            ->assertSee('2 tasks wait on GMU')->assertSee('Nothing is late.')->assertSee('Screen concept notes')
+            ->assertSee('Where every application stands')->assertSee('Seed grant')->assertSee('Policy brief grant')
+            ->assertSee('SG-2627-001')->assertSee('SG-2627PB-001')->assertSee('1 for GMU')
+            ->assertDontSee('Pick reviewers')->assertSee('No reviews are out');   // only piles with something in them
+    }
+
+    public function test_every_step_waiting_on_gmu_has_a_pile(): void
+    {
+        $this->twoCallsWithSubmissions();
+        $rows = \App\Support\GmuWaiting::seed(app(\App\Services\SeedGrant\Workflow::class));
+
+        $this->assertCount(2, $rows);
+        $this->assertSame(2, \App\Support\GmuDesk::piles($rows)['screen']['rows']->count());
+        $this->assertSame('screen', \App\Support\GmuDesk::first(\App\Support\GmuDesk::piles($rows)));
+
+        \App\Models\Seed\SeedApplication::query()->update(['status' => 'screened']);
+        $this->actingAs($this->gmu)->get(route('dashboard', ['pile' => 'no-such-pile']))->assertOk()
+            ->assertSee('Pick reviewers')->assertDontSee('Screen concept notes');
+
+        \App\Models\Seed\SeedApplication::query()->update(['status' => 'draft']);
+        $this->actingAs($this->gmu)->get(route('dashboard'))->assertOk()->assertSee('Nothing waits on GMU')->assertSee('All caught up');
     }
 
     public function test_the_call_page_follows_the_call_and_gmu_sees_its_figures(): void
@@ -212,7 +232,10 @@ class ManyCallsTest extends TestCase
             ->assertDontSee('years’ service at NIMR', false)->assertDontSee('Priority areas')
             ->assertDontSee('Where this call stands');
 
-        $this->actingAs($this->gmu)->get(route('seed.calls.show', $call))->assertOk()->assertSee('Where this call stands');
+        // GMU runs the call rather than applying to it.
+        $this->actingAs($this->gmu)->get(route('seed.calls.show', $call))->assertOk()->assertSee('Where this call stands')
+            ->assertSee('Run this call')->assertSee('With the DRCP or the DG')->assertDontSee('Start your concept note')->assertDontSee('Update my details');
+        $this->actingAs($this->pi)->get(route('seed.calls.show', $call))->assertOk()->assertDontSee('Run this call');
     }
 
     public function test_missing_details_on_the_call_page_lead_to_the_profile_not_the_welcome(): void

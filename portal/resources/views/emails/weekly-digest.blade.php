@@ -1,6 +1,6 @@
 {{--
     GMU's Monday digest, from the owner's external grant pages design ("Email: weekly digest").
-    It goes to GMU, so its band is ink. Inline styles and hex colours are required in email
+    It goes to GMU, so its band is the Coordinator's plum. Inline styles and hex colours are required in email
     (copied from the tokens); everything sits in tables for mail clients.
 --}}
 @php
@@ -42,7 +42,7 @@
       </td></tr>
       <tr><td>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border:1px solid #E6E6E9;border-radius:12px;border-collapse:separate;">
-          <tr><td style="height:3px;line-height:3px;font-size:0;background:#18181B;border-radius:12px 12px 0 0;">&nbsp;</td></tr>
+          <tr><td style="height:3px;line-height:3px;font-size:0;background:#6D1F5E;border-radius:12px 12px 0 0;">&nbsp;</td></tr>
           <tr><td style="padding:28px 32px;">
             <div style="font-size:13px;color:#67676F;">{{ now()->format('l, j M Y') }}</div>
             <h1 style="margin:4px 0 0;font-size:21px;line-height:28px;font-weight:bold;color:#18181B;">GMU weekly digest</h1>
@@ -84,7 +84,7 @@
               @endif
             @endforeach
 
-            <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:24px;"><tr><td style="background:#18181B;border-radius:8px;"><a href="{{ route('dashboard') }}" style="display:inline-block;padding:11px 18px;font-size:14px;font-weight:bold;color:#FFFFFF;text-decoration:none;">Open the GMU dashboard</a></td></tr></table>
+            <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:24px;"><tr><td style="background:#6D1F5E;border-radius:8px;"><a href="{{ route('dashboard') }}" style="display:inline-block;padding:11px 18px;font-size:14px;font-weight:bold;color:#FFFFFF;text-decoration:none;">Open the GMU dashboard</a></td></tr></table>
           </td></tr>
         </table>
       </td></tr>

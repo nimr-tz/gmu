@@ -9,10 +9,10 @@
 @php
     use App\Support\NotificationLook as Look;
     $user = auth()->user();
-    $band = $user->can('manage-seed-grants') ? 'bg-foreground' : ($user->can('approve-seed-grants') ? 'bg-indigo-700' : 'bg-blue-700');
-    $muted = $user->can('manage-seed-grants') ? 'text-gray-300' : ($user->can('approve-seed-grants') ? 'text-indigo-100' : 'text-blue-100');
+    $band = $user->can('manage-seed-grants') ? 'bg-office' : ($user->can('approve-seed-grants') ? 'bg-indigo-700' : 'bg-blue-700');
+    $muted = $user->can('manage-seed-grants') ? 'text-office-bright' : ($user->can('approve-seed-grants') ? 'text-indigo-100' : 'text-blue-100');
     $tabOn = $user->can('manage-seed-grants') ? 'text-foreground' : ($user->can('approve-seed-grants') ? 'text-indigo-700' : 'text-blue-700');
-    $btn = $user->can('manage-seed-grants') ? 'bg-foreground hover:bg-gray-800' : ($user->can('approve-seed-grants') ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-blue-700 hover:bg-blue-800');
+    $btn = $user->can('manage-seed-grants') ? 'bg-office hover:bg-office-deep' : ($user->can('approve-seed-grants') ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-blue-700 hover:bg-blue-800');
     $dayOf = fn ($d) => $d->isToday() ? 'Today' : ($d->isYesterday() ? 'Yesterday' : $d->format('j M Y'));
     $lastDay = null;
 @endphp

@@ -97,6 +97,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('signed-agreement',             [SeedGrant\SubmissionsController::class, 'uploadSignedAgreement'])->name('signed-agreement');
         });
         Route::get('ranking',        [SeedGrant\RankingController::class, 'index'])->name('ranking');
+        Route::get('ranking/{application}', [SeedGrant\RankingController::class, 'panel'])->whereNumber('application')->name('ranking.panel');
         Route::post('ranking/send',  [SeedGrant\RankingController::class, 'send'])->name('ranking.send');
 
         // GMU sign-off, DRCP and the Director General

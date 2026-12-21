@@ -40,7 +40,7 @@
     $recBadge = ['accept' => 'bg-pass-soft text-pass-ink', 'revise' => 'bg-warn-soft text-warn-ink', 'reject' => 'bg-danger-soft text-danger-ink'];
     $action = 'overflow-hidden rounded-2xl border border-warn-line bg-card shadow-lift';
     $actionHead = 'border-b border-warn-line bg-warn-soft px-[18px] py-3.5';
-    $ink = 'h-11 w-full rounded-[9px] bg-foreground text-sm font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500';
+    $ink = 'h-11 w-full rounded-[9px] bg-office text-sm font-medium text-white hover:bg-office-deep disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500';
     $shared = compact('call', 'form', 's', 'pi', 'isCurrent', 'open', 'means', 'maxTotal', 'meets', 'stageShort', 'active', 'canAssign',
         'nextLevel', 'later', 'sendLabel', 'roundNo', 'due', 'avatar', 'recBadge', 'action', 'actionHead', 'ink');
 
@@ -77,16 +77,16 @@
 
     {{-- Where it is: one solid ink panel (the owner, 15 Dec 2026), at one with the top bar and the
          note's outline; the call keeps its hue on the call tag. Key-figure cards below stay pale. --}}
-    <div class="flex flex-col gap-5 rounded-xl bg-foreground px-5 pb-4 pt-[18px] text-white">
+    <div class="flex flex-col gap-5 rounded-xl bg-office px-5 pb-4 pt-[18px] text-white">
         <header class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
             <div class="flex min-w-0 flex-[1_1_520px] flex-col gap-1.5">
-                <span class="flex flex-wrap items-center gap-2 text-[13px] text-gray-400">
+                <span class="flex flex-wrap items-center gap-2 text-[13px] text-office-bright">
                     @include('seed.partials.call-tag', ['call' => $call, 'short' => true])
                     {{ $eyebrow }}
                 </span>
                 <h1 class="text-balance text-[22px] font-semibold leading-[30px] tracking-[-0.02em] text-white">{{ $application->title ?: 'Untitled' }}</h1>
-                <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-gray-400">
-                    <span class="font-mono text-[12.5px] text-gray-300">{{ $application->reference }}</span>
+                <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-office-bright">
+                    <span class="font-mono text-[12.5px] text-office-bright">{{ $application->reference }}</span>
                     <span aria-hidden="true">·</span><span class="font-medium text-white">{{ $pi->name }}</span>
                     @if($pi->designation || $pi->research_center)<span aria-hidden="true">·</span><span>{{ collect([$pi->designation, $pi->research_center])->filter()->implode(', ') }}</span>@endif
                     @include('seed.partials.status')
@@ -95,7 +95,7 @@
             <div class="flex flex-wrap items-center gap-2">
                 @if($s === S::SUBMITTED && $position)
                     <nav class="flex items-center gap-2" aria-label="Notes waiting in this call">
-                        <span class="text-[13px] text-gray-400"><b class="font-semibold text-white">{{ $position }} of {{ $waiting->count() }}</b> waiting in this call</span>
+                        <span class="text-[13px] text-office-bright"><b class="font-semibold text-white">{{ $position }} of {{ $waiting->count() }}</b> waiting in this call</span>
                         <x-button variant="secondary" icon="chevron-left" :href="$previous ? route('seed.submissions.show', $previous) : null" :disabled="! $previous">Previous</x-button>
                         <x-button variant="secondary" iconRight="chevron-right" :href="$next ? route('seed.submissions.show', $next) : null" :disabled="! $next">Next</x-button>
                     </nav>

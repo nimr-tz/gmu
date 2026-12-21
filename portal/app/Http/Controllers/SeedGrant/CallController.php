@@ -43,9 +43,9 @@ class CallController extends Controller
         // For GMU: where each call's applications are, and the money approved.
         $stats = [];
         if ($manage) {
-            $submitted = SeedApplication::whereIn('seed_call_id', $calls->pluck('id'))
+            $submitted = SeedApplication::with('budgetItems')->whereIn('seed_call_id', $calls->pluck('id'))
                 ->where('status', '!=', \App\Support\SeedGrant::DRAFT)
-                ->get(['id', 'seed_call_id', 'status', 'approved_amount'])
+                ->get()
                 ->groupBy('seed_call_id');
             foreach ($calls as $call) {
                 $mineOf = $submitted->get($call->id, collect());
@@ -54,6 +54,8 @@ class CallController extends Controller
                     'stages'    => collect(\App\Support\SeedGrant::STAGE_GROUPS)
                         ->map(fn ($g) => $mineOf->whereIn('status', $g[1])->count())->all(),
                     'approved'  => $mineOf->whereIn('status', \App\Support\SeedGrant::APPROVED_STATUSES)->sum('approved_amount'),
+                    // With the DRCP or the DG: on its way, so GMU sees the money spoken for.
+                    'ahead'     => \App\Support\CallMoney::of($call, $mineOf)['ahead'],
                 ];
             }
         }
@@ -121,7 +123,10 @@ class CallController extends Controller
             'submitted' => $submitted->count(),
             'closed'    => $submitted->whereIn('status', SeedGrant::CLOSED_STATUSES)->count(),
             'requested' => $submitted->whereNotIn('status', SeedGrant::CLOSED_STATUSES)->sum(fn ($a) => $a->requestedAmount()),
-            'approved'  => $submitted->whereIn('status', SeedGrant::APPROVED_STATUSES)->sum('approved_amount'),
+            'money'     => \App\Support\CallMoney::of($call, $applications),
+            // What waits on GMU in this call, for the panel that replaces Apply on GMU's view.
+            'screen'    => $applications->where('status', SeedGrant::SUBMITTED)->count(),
+            'assign'    => $applications->where('status', SeedGrant::SCREENED)->count(),
         ];
     }
 
@@ -131,8 +136,14 @@ class CallController extends Controller
     {
         $this->authorize('manage-seed-grants');
 
-        // A new call starts from the last one's settings, so a new round is mostly dates.
-        $previous = SeedCall::latest('id')->first();
+        // A new call starts from another call's settings, so a new round is mostly dates. GMU picks
+        // which (?from=id, or none for the defaults); first offered is the busiest call that is not a
+        // draft, the one GMU runs as its main round, so a smaller call made since does not take its place.
+        $from = $request->query('from');
+        $previous = $from === 'none' ? null : (($from ? SeedCall::find($from) : null)
+            ?? SeedCall::withCount('applications')->where('status', '!=', 'draft')
+                ->orderByRaw("status = 'open' desc")->orderByDesc('applications_count')->latest('id')->first()
+            ?? SeedCall::latest('id')->first());
         $call = new SeedCall([
             'title'                 => $previous?->title,
             'summary'               => $previous?->summary,
@@ -144,7 +155,8 @@ class CallController extends Controller
             'config'                => $previous ? $previous->form()->config() : CallForm::defaults(),
         ]);
 
-        return view('seed.call-edit', ['call' => $call, 'form' => $call->form(), 'copiedFrom' => $previous]);
+        return view('seed.call-edit', ['call' => $call, 'form' => $call->form(), 'copiedFrom' => $previous,
+            'others' => SeedCall::latest('id')->get(['id', 'title', 'code', 'status'])]);
     }
 
     /** The old "Call settings" address. */

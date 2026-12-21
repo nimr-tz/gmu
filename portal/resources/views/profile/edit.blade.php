@@ -10,9 +10,9 @@
 @php
     use App\Support\RoleLook as R;
     $user = auth()->user();
-    $band = $user->can('manage-seed-grants') ? 'bg-foreground' : ($user->can('approve-seed-grants') ? 'bg-indigo-700' : 'bg-blue-700');
-    $muted = $user->can('manage-seed-grants') ? 'text-gray-300' : ($user->can('approve-seed-grants') ? 'text-indigo-100' : 'text-blue-100');
-    $save = $user->can('manage-seed-grants') ? 'bg-foreground hover:bg-gray-800' : ($user->can('approve-seed-grants') ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-blue-700 hover:bg-blue-800');
+    $band = $user->can('manage-seed-grants') ? 'bg-office' : ($user->can('approve-seed-grants') ? 'bg-indigo-700' : 'bg-blue-700');
+    $muted = $user->can('manage-seed-grants') ? 'text-office-bright' : ($user->can('approve-seed-grants') ? 'text-indigo-100' : 'text-blue-100');
+    $save = $user->can('manage-seed-grants') ? 'bg-office hover:bg-office-deep' : ($user->can('approve-seed-grants') ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-blue-700 hover:bg-blue-800');
     $linked = (bool) $user->nreims_id;
     $field = 'flex flex-col gap-1.5';
     $label = 'text-[13px] font-medium';
@@ -142,7 +142,7 @@
                 </div>
                 <footer class="flex items-center justify-end gap-3 border-t border-border bg-gray-50 px-[18px] py-3">
                     @if(session('status') === 'password-updated')<span class="inline-flex items-center gap-1.5 text-[13px] font-medium text-ok-ink"><x-icon name="check" class="size-3.5" />Password changed</span>@endif
-                    <button type="submit" class="h-9 rounded-lg bg-foreground px-4 text-[13px] font-medium text-white hover:bg-gray-800">Change password</button>
+                    <button type="submit" class="h-9 rounded-lg bg-office px-4 text-[13px] font-medium text-white hover:bg-office-deep">Change password</button>
                 </footer>
             </form>
         @endunless

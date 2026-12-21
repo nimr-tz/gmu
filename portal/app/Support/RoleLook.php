@@ -21,7 +21,7 @@ class RoleLook
     public static function chip(?string $role): string
     {
         return match ($role) {
-            'coordinator'      => 'bg-foreground text-white',
+            'coordinator'      => 'bg-coordinator text-white',
             'drcp', 'dg'       => 'bg-indigo-50 text-indigo-700',
             null, ''           => 'bg-danger-soft text-danger-ink',
             'planning_officer' => 'bg-gray-100 text-foreground ring-1 ring-inset ring-input',
@@ -32,7 +32,7 @@ class RoleLook
     public static function dot(?string $role): string
     {
         return match ($role) {
-            'coordinator'      => 'bg-foreground',
+            'coordinator'      => 'bg-coordinator',
             'planning_officer' => 'bg-gray-600',
             'drcp', 'dg'       => 'bg-indigo-500',
             'pi'               => 'bg-primary',

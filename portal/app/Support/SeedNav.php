@@ -34,8 +34,8 @@ final class SeedNav
             $items = [['Calls', route('seed.calls.index'), 'megaphone', 'seed.calls.*|seed.call*', null, false]];
             if (SeedCall::exists()) {
                 $items[] = ['Submissions', route('seed.submissions.index'), 'file-text', 'seed.submissions.*', $needs ?: null, false];
-                $items[] = ['Ranking', route('seed.ranking'), 'list-ordered', 'seed.ranking', null, false];
-                $items[] = ['Approvals', route('seed.approvals.index'), 'shield-check', 'seed.approvals.*', $recommended ?: null, false];
+                // Sign-off is done on the ranking, so it carries that count; the approvals list is the DRCP's and the DG's.
+                $items[] = ['Ranking', route('seed.ranking'), 'list-ordered', 'seed.ranking|seed.approvals.*', $recommended ?: null, false];
             }
 
             return ['Grants' => $items];

@@ -15,7 +15,7 @@
           . 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 '
           . 'disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50';
     $variants = [
-        'primary'   => 'bg-foreground text-white shadow-xs hover:bg-gray-800',
+        'primary'   => 'bg-office text-white shadow-xs hover:bg-office-deep',
         'accent'    => 'bg-primary text-primary-foreground shadow-xs hover:bg-blue-700',
         'secondary' => 'border border-input bg-card text-foreground shadow-xs hover:bg-muted',
         'outline'   => 'border border-input bg-transparent text-foreground hover:bg-muted',

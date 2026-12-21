@@ -2,7 +2,7 @@
     The eight-step progress line. Expects $application. Done steps are green (pass),
     the current one blue, a stop rose. Optional $stepLink(int $i): ?string makes a
     step a link, and $shown (int) marks the step whose page is open. $dark = true
-    draws it for an ink background (GMU's application page).
+    draws it for a dark background (GMU's application page).
 --}}
 @php
     $dark = $dark ?? false;
@@ -29,12 +29,12 @@
                 @elseif($state === 'stopped')
                     <span class="grid size-5 shrink-0 place-items-center rounded-full bg-danger text-white"><x-icon name="x" class="size-3" /></span>
                 @else
-                    <span class="grid size-5 shrink-0 place-items-center rounded-full border font-mono text-[10px] {{ $dark ? 'border-white/25 bg-white/5 text-gray-400' : 'border-input bg-card text-subtle' }}">{{ $i + 1 }}</span>
+                    <span class="grid size-5 shrink-0 place-items-center rounded-full border font-mono text-[10px] {{ $dark ? 'border-white/25 bg-white/5 text-white/65' : 'border-input bg-card text-subtle' }}">{{ $i + 1 }}</span>
                 @endif
                 <span class="h-0.5 flex-1 rounded-full {{ $i < $current ? 'bg-pass' : ($dark ? 'bg-white/15' : 'bg-border') }} {{ $loop->last ? 'invisible' : '' }}"></span>
             </div>
-            <p class="mt-2 text-[13px] font-medium leading-snug {{ $dark ? ($state === 'todo' ? 'text-gray-400' : 'text-white') : ($state === 'todo' ? 'text-muted-foreground' : 'text-foreground') }} {{ $isShown ? 'underline decoration-2 underline-offset-4' : ($href ? 'group-hover:underline group-hover:underline-offset-4' : '') }}">{{ $title }}</p>
-            <p class="mt-0.5 text-xs leading-snug {{ $state === 'now' ? ($dark ? 'font-medium text-blue-300' : 'font-medium text-primary') : ($state === 'stopped' ? ($dark ? 'font-medium text-rose-300' : 'font-medium text-danger-ink') : ($dark ? 'text-gray-400' : 'text-muted-foreground')) }}">
+            <p class="mt-2 text-[13px] font-medium leading-snug {{ $dark ? ($state === 'todo' ? 'text-white/65' : 'text-white') : ($state === 'todo' ? 'text-muted-foreground' : 'text-foreground') }} {{ $isShown ? 'underline decoration-2 underline-offset-4' : ($href ? 'group-hover:underline group-hover:underline-offset-4' : '') }}">{{ $title }}</p>
+            <p class="mt-0.5 text-xs leading-snug {{ $state === 'now' ? ($dark ? 'font-medium text-blue-300' : 'font-medium text-primary') : ($state === 'stopped' ? ($dark ? 'font-medium text-rose-300' : 'font-medium text-danger-ink') : ($dark ? 'text-white/65' : 'text-muted-foreground')) }}">
                 {{ $i === $current ? $application->statusLabel() : $sub }}
             </p>
             @if($href)</a>@endif

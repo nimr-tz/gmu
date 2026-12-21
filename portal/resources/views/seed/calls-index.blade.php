@@ -23,22 +23,22 @@
 @section('title', 'Calls')
 @section('context', 'Grants · Calls')
 @if($manage)
-    @section('topbar-colour', 'bg-foreground')
+    @section('topbar-colour', 'bg-office')
 @else
     @section('topbar-colour', 'bg-blue-700')
 @endif
 
 @section('content')
 @if($manage)
-    <div class="-mx-4 -mt-5 flex flex-wrap items-start justify-between gap-5 bg-foreground px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
+    <div class="-mx-4 -mt-5 flex flex-wrap items-start justify-between gap-5 bg-office px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
         <div class="flex min-w-0 flex-col gap-3">
             <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">Calls</h1>
-            <p class="text-[15px] text-gray-300">{{ $total }} {{ str('call')->plural($total) }} · {{ $counts->get('open', 0) }} open · a new call starts from the last one’s settings</p>
+            <p class="text-[15px] text-office-bright">{{ $total }} {{ str('call')->plural($total) }} · {{ $counts->get('open', 0) }} open · a new call starts from the settings of a call you pick</p>
             @if($total > 0 && count($filters) > 2)
-                <nav class="flex gap-0.5 self-start rounded-[9px] bg-gray-800 p-[3px]" aria-label="Show calls">
+                <nav class="flex gap-0.5 self-start rounded-[9px] bg-office-deep p-[3px]" aria-label="Show calls">
                     @foreach($filters as $url => [$label, $n])
                         <a href="{{ $url }}" @if($url === $here) aria-current="page" @endif
-                           class="inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-medium {{ $url === $here ? 'bg-white text-foreground' : 'text-gray-300 hover:text-white' }}">{{ $label }}<span class="text-[11.5px] font-semibold text-gray-500">{{ $n }}</span></a>
+                           class="inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-medium {{ $url === $here ? 'bg-white text-foreground' : 'text-office-bright hover:text-white' }}">{{ $label }}<span class="text-[11.5px] font-semibold text-gray-500">{{ $n }}</span></a>
                     @endforeach
                 </nav>
             @endif
@@ -60,6 +60,7 @@
                         $over = $call->isOverFor(true); // grey once closed
                         $s = $stats[$call->id];
                         $share = $call->envelope ? min(100, $s['approved'] / $call->envelope * 100) : 0;
+                        $aheadShare = $call->envelope ? min(100 - $share, $s['ahead'] / $call->envelope * 100) : 0;
                         $closedNotes = $call->concept_deadline && $call->concept_deadline->copy()->endOfDay()->isPast();
                         $badge = match ($call->status) {
                             'open'  => match (true) {
@@ -112,7 +113,10 @@
                             </div>
                             <div class="flex flex-col gap-2">
                                 <div class="flex justify-between text-[12.5px] text-muted-foreground"><span>Funds approved</span><span><b class="font-semibold text-foreground">TZS {{ $m($s['approved']) }}</b> of {{ $call->envelope ? $m($call->envelope) : 'not set' }}</span></div>
-                                <div class="h-2 overflow-hidden rounded-full bg-tint ring-1 ring-inset ring-tint-line" role="img" aria-label="Approved for {{ $call->code }}"><div class="h-full rounded-full bg-tint-solid" style="width: {{ $share }}%"></div></div>
+                                <div class="flex h-2 overflow-hidden rounded-full bg-tint ring-1 ring-inset ring-tint-line" role="img" aria-label="Approved for {{ $call->code }}{{ $s['ahead'] ? ', and more with the DRCP or the DG' : '' }}"><div class="h-full bg-tint-solid" style="width: {{ $share }}%"></div><div class="h-full bg-tint-solid opacity-40" style="width: {{ $aheadShare }}%"></div></div>
+                                @if($s['ahead'])
+                                    <p class="flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><span class="size-2 rounded-sm bg-tint-solid opacity-40"></span>TZS {{ $m($s['ahead']) }} more with the DRCP or the DG</p>
+                                @endif
                             </div>
                         </div>
                         <footer class="flex flex-wrap items-center gap-2 border-t border-border bg-gray-50 px-3.5 py-2.5">

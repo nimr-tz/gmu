@@ -38,19 +38,19 @@
 
 @section('title', 'Decide ' . $application->reference)
 @section('context', 'Grants · Approvals · ' . $application->reference)
-@section('topbar-colour', 'bg-indigo-700')
+@section('topbar-colour', 'bg-approve')
 
 @section('content')
 {{-- The band --}}
-<div class="-mx-4 -mt-5 flex flex-col gap-2.5 bg-indigo-700 px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
-    <a href="{{ route('seed.approvals.index', ['call' => $application->seed_call_id]) }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-indigo-100 hover:text-white"><x-icon name="arrow-left" class="size-3.5" />Approvals</a>
+<div class="-mx-4 -mt-5 flex flex-col gap-2.5 bg-approve px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
+    <a href="{{ $level === 'gmu' ? route('seed.ranking', ['call' => $application->seed_call_id, 'stage' => 'proposal', 'open' => $application->id]) : route('seed.approvals.index', ['call' => $application->seed_call_id]) }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-approve-bright hover:text-white"><x-icon name="arrow-left" class="size-3.5" />{{ $level === 'gmu' ? 'Ranking' : 'Approvals' }}</a>
     <div class="flex flex-wrap items-center gap-2.5">
         <span class="inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-white px-2 text-xs font-semibold {{ $pill[0] }}"><span class="size-1.5 rounded-full {{ $pill[1] }}"></span>{{ $application->statusLabel() }}</span>
         <span class="rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-xs font-medium">{{ $application->call->code }}</span>
-        <span class="font-mono text-[12.5px] text-indigo-100">{{ $application->reference }}</span>
+        <span class="font-mono text-[12.5px] text-approve-bright">{{ $application->reference }}</span>
     </div>
     <h1 class="max-w-[900px] text-balance text-[28px] font-semibold leading-tight tracking-[-0.025em] text-white">{{ $application->title }}</h1>
-    <p class="text-[15px] text-indigo-100">{{ $application->pi->name }}, Principal Investigator{{ $application->pi->research_center ? ' · ' . $application->pi->research_center : '' }}{{ $application->mentor_name ? ' · mentor ' . $application->mentor_name : '' }}</p>
+    <p class="text-[15px] text-approve-bright">{{ $application->pi->name }}, Principal Investigator{{ $application->pi->research_center ? ' · ' . $application->pi->research_center : '' }}{{ $application->mentor_name ? ' · mentor ' . $application->mentor_name : '' }}</p>
 </div>
 
 <div class="-mt-[72px] flex flex-col gap-5">
@@ -63,7 +63,7 @@
         </div>
         <div class="flex flex-col gap-2.5 rounded-[14px] border border-border bg-card p-5 shadow-lift">
             <span class="text-[13.5px] font-medium">Award requested</span>
-            <span class="text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums text-indigo-800">TZS {{ number_format($total / 1e6, 1) }}M</span>
+            <span class="text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums text-approve-deep">TZS {{ number_format($total / 1e6, 1) }}M</span>
             <span class="text-[13px] text-muted-foreground">{{ S::tzs($total) }} in the detailed budget</span>
         </div>
         <div class="flex flex-col gap-2.5 rounded-[14px] border border-border bg-card p-5 shadow-lift">
@@ -71,7 +71,7 @@
             <span class="text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums">{{ $means ? $means['total'] . ' / ' . S::trimNumber($form->maxTotal()) : 'Not scored' }}</span>
             @if($means)
                 <div class="relative h-1.5 rounded-full bg-gray-100" role="img" aria-label="Panel score {{ $means['total'] }}; pass mark {{ S::trimNumber($form->passMark()) }}">
-                    <div class="absolute inset-y-0 left-0 rounded-full bg-indigo-700" style="width: {{ min(100, $means['total'] / $maxTotal * 100) }}%"></div>
+                    <div class="absolute inset-y-0 left-0 rounded-full bg-approve" style="width: {{ min(100, $means['total'] / $maxTotal * 100) }}%"></div>
                     <span class="absolute -bottom-1 -top-1 w-0.5 rounded-full bg-foreground" style="left: {{ $passPct }}%"></span>
                 </div>
             @endif
@@ -84,7 +84,7 @@
         @foreach($steps as $l => $label)
             @php $ap = $application->approvalAt($l); $done = $ap && $ap->decision !== 'returned'; $now = ! $done && $application->status === A::QUEUE_STATUS[$l]; @endphp
             <li class="flex items-start gap-3 rounded-xl border px-4 py-3.5 {{ $now ? 'border-warn-line bg-warn-soft' : 'border-border bg-card' }}">
-                <span class="grid size-7 shrink-0 place-items-center rounded-full font-mono text-xs font-semibold {{ $done ? 'bg-indigo-700 text-white' : ($now ? 'bg-warn text-white' : 'bg-gray-100 text-muted-foreground') }}">
+                <span class="grid size-7 shrink-0 place-items-center rounded-full font-mono text-xs font-semibold {{ $done ? 'bg-approve text-white' : ($now ? 'bg-warn text-white' : 'bg-gray-100 text-muted-foreground') }}">
                     @if($done)<x-icon name="check" class="size-3.5" />@else{{ $loop->iteration }}@endif
                 </span>
                 <span class="min-w-0 leading-snug">
@@ -114,7 +114,7 @@
                             <li class="grid grid-cols-[minmax(0,1fr)_150px_70px] items-center gap-4 border-b border-gray-100 py-[11px] text-[13.5px] last:border-b-0">
                                 <span class="{{ $min !== null ? 'font-semibold' : '' }}">{{ $name }}</span>
                                 <span class="relative h-2 rounded-full bg-gray-100" role="img" aria-label="{{ $name }}: {{ $v }} of {{ S::trimNumber($max) }}">
-                                    <span class="absolute inset-y-0 left-0 rounded-full {{ $low ? 'bg-danger' : 'bg-indigo-700' }}" style="width: {{ $max ? min(100, $v / $max * 100) : 0 }}%"></span>
+                                    <span class="absolute inset-y-0 left-0 rounded-full {{ $low ? 'bg-danger' : 'bg-approve' }}" style="width: {{ $max ? min(100, $v / $max * 100) : 0 }}%"></span>
                                     @if($min !== null)<span class="absolute -bottom-[3px] -top-[3px] w-0.5 rounded-full bg-foreground" style="left: {{ $min / $max * 100 }}%"></span>@endif
                                 </span>
                                 <span class="text-right font-mono {{ $low ? 'text-danger-ink' : '' }}">{{ $v }}/{{ S::trimNumber($max) }}</span>
@@ -180,8 +180,8 @@
                                 <legend class="sr-only">Decision</legend>
                                 @foreach($options as [$value, $label, $sub])
                                     <label class="flex cursor-pointer items-start gap-3 rounded-[10px] border-[1.5px] px-3.5 py-3 transition-colors"
-                                           :class="decision === '{{ $value }}' ? 'border-indigo-700 bg-indigo-50/60' : 'border-input hover:bg-gray-50'">
-                                        <input type="radio" class="radio mt-0.5 text-indigo-700" name="decision" value="{{ $value }}" x-model="decision" @checked($firstChoice === $value)>
+                                           :class="decision === '{{ $value }}' ? 'border-approve bg-approve-soft' : 'border-input hover:bg-gray-50'">
+                                        <input type="radio" class="radio mt-0.5 text-approve" name="decision" value="{{ $value }}" x-model="decision" @checked($firstChoice === $value)>
                                         <span class="leading-snug"><span class="block text-sm font-semibold">{{ $label }}</span>@if($sub)<span class="block text-[12.5px] text-muted-foreground">{{ $sub }}</span>@endif</span>
                                     </label>
                                 @endforeach
@@ -194,7 +194,7 @@
                                 <span class="text-[12.5px] text-danger-ink" x-show="noteError" x-text="noteError"></span>
                                 @error('note')<span class="text-[12.5px] text-danger-ink" x-show="! noteError">{{ $message }}</span>@enderror
                             </label>
-                            <button type="submit" class="h-[46px] rounded-[9px] bg-foreground text-[14.5px] font-medium text-white hover:bg-gray-800">{{ $level === 'dg' ? 'Record decision and notify' : 'Record decision' }}</button>
+                            <button type="submit" class="h-[46px] rounded-[9px] bg-office text-[14.5px] font-medium text-white hover:bg-office-deep">{{ $level === 'dg' ? 'Record decision and notify' : 'Record decision' }}</button>
                             <p class="text-center text-xs text-muted-foreground">Recorded in the audit register with your name and the time.</p>
                         </div>
                     </section>

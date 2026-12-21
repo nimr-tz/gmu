@@ -831,6 +831,10 @@ class Workflow
             $this->fail('decision', 'Choose revise, advance or decline.');
         }
         $stage = $round->stage;
+        // A concept note is shortlisted or not; it is never sent back for revision (the owner, 22 Dec 2026).
+        if ($stage === 'concept' && $decision === 'revise') {
+            $this->fail('decision', 'A concept note is shortlisted or not shortlisted; it is not sent back for revision.');
+        }
         if ($stage === 'concept' && ! $this->conceptReviewsIn($application, $round)) {
             $this->fail('decision', 'Wait until Reviewer A and Reviewer B have both submitted.');
         }

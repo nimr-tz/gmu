@@ -123,12 +123,18 @@ class SeedApplication extends Model
 
     public function statusLabel(): string
     {
-        return SeedGrant::statusLabel($this->status);
+        return $this->isReturned() ? SeedGrant::RETURNED_LABEL : SeedGrant::statusLabel($this->status);
     }
 
     public function statusTone(): string
     {
-        return SeedGrant::STATUS_TONES[$this->status] ?? '';
+        return $this->isReturned() ? 'warn' : (SeedGrant::STATUS_TONES[$this->status] ?? '');
+    }
+
+    /** GMU returned the concept note at screening with a note, and it waits on the applicant to correct it. */
+    public function isReturned(): bool
+    {
+        return $this->status === SeedGrant::DRAFT && $this->screened_at !== null && filled($this->screening_note);
     }
 
     public function isEditableByApplicant(): bool
@@ -333,6 +339,19 @@ class SeedApplication extends Model
         $round = $this->latestRound($stage);
 
         return $round && $round->isOpen() ? $round : null;
+    }
+
+    /**
+     * When the concept note's reviewers are due, while it is with them: the later of the two 48-hour
+     * clocks still running. Null once both are in, or when no clock runs (the applicant then waits on GMU).
+     */
+    public function conceptReviewsDue(): ?\Illuminate\Support\Carbon
+    {
+        $round = $this->status === SeedGrant::CONCEPT_REVIEW ? $this->openRound('concept') : null;
+
+        return $round ? $this->activeAssignments('concept')
+            ->filter(fn ($slot) => $slot->due_at && ! $slot->submittedIn($round))
+            ->max('due_at') : null;
     }
 
     /** The round whose reviews the applicant is answering, while a revision is requested. */

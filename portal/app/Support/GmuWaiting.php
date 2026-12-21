@@ -16,18 +16,26 @@ use Illuminate\Support\Str;
 /**
  * What waits on GMU, from both parts of the portal, for the home page and the
  * weekly digest: one list in plain words, each row marked with its part. The two
- * processes stay separate; this only reads them. Each row: part, title, meta, url,
- * action, date (due), since (for ordering), late, when (a badge instead of a date).
+ * processes stay separate; this only reads them. Each row: part, pile (GmuDesk::PILES),
+ * model (the record itself), title, meta, url, action, date (due), since (for ordering), late, when (a badge
+ * instead of a date); a seed grant row also has its call, reference and person.
  */
 final class GmuWaiting
 {
+    /** Which pile each of GmuNext's steps belongs to. */
+    private const SEED_PILES = [
+        'Screen' => 'screen', 'Pick reviewers' => 'reviewers', 'Pick a reviewer' => 'reviewers', 'Mark mentorship' => 'mentorship',
+        'Decide' => 'decide', 'Assign reviewers' => 'proposals', 'Send to reviewers' => 'proposals', 'Reassign: conflict' => 'reassign',
+        'Review overdue' => 'overdue', 'Sign off in ranking' => 'ranking', 'Issue agreement' => 'agreement', 'Upload signed copy' => 'signed',
+    ];
+
     /** Seed grant applications waiting on GMU, in GmuNext's words. */
-    public static function seed(Workflow $workflow): Collection
+    public static function seed(Workflow $workflow, ?Collection $applications = null): Collection
     {
         $words = ['Screen' => 'Screen the concept note', 'Send to reviewers' => 'Send to the reviewers'];
 
-        return SeedApplication::with(['pi:id,name', 'call', 'rounds.reviews', 'assignments'])
-            ->where('status', '!=', S::DRAFT)->get()
+        return ($applications ?? SeedApplication::with(['pi:id,name', 'call', 'rounds.reviews', 'assignments'])->get())
+            ->where('status', '!=', S::DRAFT)
             ->map(function (SeedApplication $a) use ($workflow, $words) {
                 if (! $step = GmuNext::step($a, $workflow)) {
                     return null;
@@ -36,9 +44,14 @@ final class GmuWaiting
 
                 return [
                     'part'   => 'seed',
+                    'pile'   => self::SEED_PILES[$step[0]] ?? 'round',   // "Decide round 2"
+                    'model'  => $a,
+                    'call'   => $a->call,
+                    'reference' => $a->reference,
+                    'person' => $a->pi?->name,
                     'title'  => $a->title,
                     'meta'   => $a->reference . ' · ' . $a->pi?->name,
-                    'url'    => $step[2] ? route('seed.ranking', ['call' => $a->seed_call_id]) : $a->gmuUrl(),
+                    'url'    => $step[2] ? route('seed.ranking', ['call' => $a->seed_call_id, 'stage' => 'proposal', 'open' => $a->id]) : $a->gmuUrl(),
                     'action' => $words[$step[0]] ?? $step[0],
                     'date'   => $round?->due_at,
                     // Without a review deadline, the oldest waiting comes first.
@@ -60,34 +73,34 @@ final class GmuWaiting
             ->whereNull('sent_to_donor_on')->get()
             ->each(function (Report $report) use ($rows, $label) {
                 [$key] = DonorLook::reportStatus($report);
-                $action = ['overdue' => 'Chase the lead PI for the overdue report', 'gmureview' => 'Review the report', 'ready' => 'Send it to the donor'][$key] ?? null;
+                [$action, $pile] = ['overdue' => ['Chase the lead PI for the overdue report', 'chase'], 'gmureview' => ['Review the report', 'report'], 'ready' => ['Send it to the donor', 'send']][$key] ?? [null, null];
                 if ($action && $report->award) {
-                    $rows->push(['part' => 'donor', 'title' => $report->title, 'meta' => $label($report->award), 'url' => route('reports.show', $report),
+                    $rows->push(['part' => 'donor', 'pile' => $pile, 'model' => $report, 'title' => $report->title, 'meta' => $label($report->award), 'url' => route('reports.show', $report),
                         'action' => $action, 'date' => $report->due_date, 'late' => Days::isPast($report->due_date), 'when' => null]);
                 }
             });
 
-        Proposal::with('fundingCall.donor:id,name,acronym', 'approvals')
+        Proposal::with('fundingCall.donor:id,name,acronym', 'approvals', 'reviews.reviewer:id,name', 'leadPi:id,name')
             ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])
             ->whereIn('status', ['internal_review', 'approved'])->get()
             ->each(function (Proposal $proposal) use ($rows) {
                 $action = $proposal->status === 'internal_review' ? 'Finish the internal review'
                     : (DonorLook::reviewsDone($proposal) >= 3 && DonorLook::awaiting($proposal) === null ? 'Submit it to the donor' : null);
                 if ($action) {
-                    $rows->push(['part' => 'donor', 'title' => $proposal->title, 'meta' => $proposal->reference() . ' · ' . ($proposal->fundingCall?->donor?->name ?? 'No donor'),
+                    $rows->push(['part' => 'donor', 'pile' => $proposal->status === 'internal_review' ? 'internal' : 'submit', 'model' => $proposal, 'title' => $proposal->title, 'meta' => $proposal->reference() . ' · ' . ($proposal->fundingCall?->donor?->name ?? 'No donor'),
                         'url' => route('proposals.show', $proposal), 'action' => $action, 'date' => $proposal->fundingCall?->deadline, 'late' => false, 'when' => null]);
                 }
             });
 
         $interest = CallInterest::where('status', 'pending')->selectRaw('funding_call_id, count(*) as total')->groupBy('funding_call_id')->pluck('total', 'funding_call_id');
         FundingCall::where('status', 'open')->whereIn('id', $interest->keys())->get()
-            ->each(fn (FundingCall $call) => $rows->push(['part' => 'donor', 'title' => $call->title,
+            ->each(fn (FundingCall $call) => $rows->push(['part' => 'donor', 'pile' => 'team', 'model' => $call, 'title' => $call->title,
                 'meta' => $call->reference() . ' · ' . $interest[$call->id] . ' staff interested', 'url' => route('calls.show', $call),
                 'action' => 'Select the proposal team', 'date' => $call->deadline, 'late' => false, 'when' => null]));
 
         Award::with('donor:id,name,acronym')->where('status', 'active')->get()
             ->filter(fn (Award $award) => DonorLook::awardEnded($award))
-            ->each(fn (Award $award) => $rows->push(['part' => 'donor', 'title' => $award->title,
+            ->each(fn (Award $award) => $rows->push(['part' => 'donor', 'pile' => 'closeout', 'model' => $award, 'title' => $award->title,
                 'meta' => $award->reference() . ' · ended ' . DonorLook::date($award->end_date), 'url' => route('awards.closeout', $award),
                 'action' => 'Start closeout', 'date' => $award->end_date, 'late' => false,
                 'when' => 'Ended ' . Days::overdueBy($award->end_date) . ' ' . Str::plural('day', Days::overdueBy($award->end_date)) . ' ago']));

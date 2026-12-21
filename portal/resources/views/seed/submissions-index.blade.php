@@ -19,17 +19,17 @@
 
 @section('title', 'Submissions')
 @section('context', $all ? 'Grants · Submissions' : 'Grants · Submissions · ' . $call->code)
-@section('topbar-colour', 'bg-foreground')
+@section('topbar-colour', 'bg-office')
 
 @section('content')
-<div class="-mx-4 -mt-5 flex flex-wrap items-start justify-between gap-5 bg-foreground px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
+<div class="-mx-4 -mt-5 flex flex-wrap items-start justify-between gap-5 bg-office px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
     <div class="flex min-w-0 flex-col gap-2">
         <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">Submissions</h1>
-        <p class="text-[15px] text-gray-300">{{ $all ? 'Every call, grouped by call' : $call->title }} · drafts stay with applicants until they submit</p>
+        <p class="text-[15px] text-office-bright">{{ $all ? 'Every call, grouped by call' : $call->title }} · drafts stay with applicants until they submit</p>
     </div>
     <div class="flex flex-wrap justify-end gap-2">
         @include('seed.partials.call-picker', ['allowAll' => true, 'dark' => true])
-        <a href="{{ route('seed.submissions.export', array_filter(['call' => $scope, 'filter' => $filter, 'q' => $search])) }}" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-700 px-3.5 text-[13px] font-medium text-white hover:bg-gray-800"><x-icon name="download" class="size-3.5" />Export</a>
+        <a href="{{ route('seed.submissions.export', array_filter(['call' => $scope, 'filter' => $filter, 'q' => $search])) }}" class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-office-line px-3.5 text-[13px] font-medium text-white hover:bg-office-deep"><x-icon name="download" class="size-3.5" />Export</a>
         @unless($all)
             <a href="{{ route('seed.ranking', ['call' => $call->id]) }}" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3.5 text-[13px] font-semibold text-foreground hover:bg-gray-100">Ranking</a>
         @endunless

@@ -7,7 +7,7 @@
     use App\Mail\DeadlineReminderMail;
     use App\Support\DonorLook;
 
-    $band = $office ? '#18181B' : '#2664EB';
+    $band = $office ? '#6D1F5E' : '#2664EB';
     $tones = ['ok' => ['#EEF3FE', '#1D4FC4'], 'warn' => ['#FEF7E6', '#92400E'], 'danger' => ['#FEEEF1', '#BE123C']];
     $tone = fn ($item) => $item['type'] === 'ethics'
         ? ($item['days'] <= 30 ? 'danger' : 'warn')

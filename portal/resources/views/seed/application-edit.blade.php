@@ -76,7 +76,7 @@
         <div class="flex flex-wrap items-center gap-2.5">
             <span class="rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-xs font-medium">{{ $call->code }}</span>
             <span class="text-[13px] text-blue-100">{{ $call->title }}</span>
-            <span class="inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-white/15 px-2 text-xs font-medium text-white"><span class="size-1.5 rounded-full {{ $revising ? 'bg-amber-300' : 'bg-gray-300' }}"></span>{{ $application->statusLabel() }}</span>
+            <span class="inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-white/15 px-2 text-xs font-medium text-white"><span class="size-1.5 rounded-full {{ $revising || $application->isReturned() ? 'bg-amber-300' : 'bg-gray-300' }}"></span>{{ $application->statusLabel() }}</span>
         </div>
         <h1 class="text-balance text-[26px] font-semibold leading-tight tracking-[-0.02em] text-white">{{ $application->title ?: ($isConcept ? 'Untitled concept note' : 'Full proposal') }}</h1>
         <p class="text-sm text-blue-100">
@@ -155,7 +155,7 @@
         </aside>
 
         <div class="flex min-w-0 max-w-[980px] flex-[1_1_520px] flex-col gap-5">
-            @if($isConcept && $application->status === SeedGrant::DRAFT && $application->screened_at && $application->screening_note)
+            @if($isConcept && $application->isReturned())
                 <x-alert tone="warn" icon="rotate-ccw" title="GMU returned your concept note for correction">
                     @if($returned = $application->screenings()->latest('id')->first()?->sectionLabels())
                         <p class="mb-1 font-medium">Correct {{ implode('; ', $returned) }}.</p>

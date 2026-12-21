@@ -292,9 +292,8 @@ class DonorFundingPagesTest extends TestCase
     {
         $gmu = $this->coordinator();
         $this->actingAs($gmu)->get(route('dashboard'))->assertOk()
-            ->assertSee('seed grant and donor funding together')->assertSee('Waiting on GMU')
-            ->assertSee('Awards at a glance')->assertSee(route('seed.overview'));
-        $this->actingAs($gmu)->get(route('seed.overview'))->assertOk();
+            ->assertSee('on GMU')->assertSee('Donor awards')->assertSee('Dates ahead')->assertSee('Post a funding call');
+        $this->actingAs($gmu)->get(route('seed.overview'))->assertRedirect(route('dashboard'));   // the old address
 
         $lead = Award::where('status', 'active')->first()->proposal->leadPi;
         $this->actingAs($lead)->get(route('dashboard'))->assertOk()
@@ -302,10 +301,11 @@ class DonorFundingPagesTest extends TestCase
         $this->actingAs($lead)->get(route('seed.overview'))->assertForbidden();
 
         $this->actingAs(User::factory()->role('pi')->create())->get(route('dashboard'))->assertOk()
-            ->assertSee('Nothing yet')->assertSee('Browse funding calls');
+            ->assertSee('Nothing yet')->assertSee('Browse funding calls')
+            ->assertDontSee('Compliance flags')->assertDontSee('My deliverables');   // no award figures before there is an award
 
         config(['gmu.external_grants' => false]);
-        $this->actingAs($gmu)->get(route('dashboard'))->assertOk()->assertDontSee('seed grant and donor funding together');
+        $this->actingAs($gmu)->get(route('dashboard'))->assertOk()->assertDontSee('Donor awards')->assertDontSee('Post a funding call');
     }
 
     public function test_the_reminder_and_digest_emails_read_as_designed(): void

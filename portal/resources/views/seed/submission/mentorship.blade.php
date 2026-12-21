@@ -54,13 +54,13 @@
                 <div class="mt-3 flex flex-wrap gap-1">
                     @for($n = 0; $n <= floor($max); $n++)
                         <label class="grid h-10 min-w-[26px] flex-1 cursor-pointer select-none place-items-center rounded-lg font-mono text-[13.5px] font-semibold tabular-nums transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-1"
-                               :class="whole !== null && {{ $n }} === Number(whole) ? 'bg-foreground text-white' : (whole !== null && {{ $n }} < Number(whole) ? 'bg-gray-300 text-foreground' : 'bg-gray-100 text-gray-700 hover:bg-gray-200')">
+                               :class="whole !== null && {{ $n }} === Number(whole) ? 'bg-office text-white' : (whole !== null && {{ $n }} < Number(whole) ? 'bg-gray-300 text-foreground' : 'bg-gray-100 text-gray-700 hover:bg-gray-200')">
                             <input type="radio" class="sr-only" name="whole" value="{{ $n }}" x-model="whole" x-on:change="half = false" aria-label="{{ $n }} out of {{ S::trimNumber($max) }}">{{ $n }}
                         </label>
                     @endfor
                 </div>
                 <button type="button" class="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-                        :aria-pressed="half" :disabled="! roomForHalf" x-on:click="half = ! half" :class="half && roomForHalf ? 'bg-foreground text-white' : 'text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-100'">Add half a mark</button>
+                        :aria-pressed="half" :disabled="! roomForHalf" x-on:click="half = ! half" :class="half && roomForHalf ? 'bg-office text-white' : 'text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-100'">Add half a mark</button>
                 <input type="hidden" name="development_mark" :value="mark ?? ''" value="{{ $was }}">
                 @error('development_mark')<p class="error-text mt-2">{{ $message }}</p>@enderror
             </fieldset>

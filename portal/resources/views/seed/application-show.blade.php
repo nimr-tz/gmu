@@ -21,7 +21,8 @@
 
     // Which of the design's cards this status uses, its headline, and one line for the band.
     [$card, $headline, $lead] = match ($s) {
-        S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW => ['review', 'With reviewers', 'Round ' . ($round?->number ?? 1) . ' is under review' . ($round?->due_at ? ', due ' . $round->due_at->format('j M Y') : '') . '. You will be told when GMU decides.'],
+        S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW => ['review', 'With reviewers', 'Round ' . ($round?->number ?? 1) . ' is under review'
+            . (($due = $application->conceptReviewsDue() ?? $round?->due_at) ? ', due ' . $due->format('j M Y') : '') . '. You will be told when GMU decides.'],
         S::CONCEPT_REVISION, S::PROPOSAL_REVISION => ['revision', $application->status === S::CONCEPT_REVISION ? 'GMU asked you to revise' : 'Reviewers asked you to revise', ($application->status === S::CONCEPT_REVISION ? 'Read the reviewers’ comments below,' : 'Read their comments below,') . ' revise, and send your response' . ($round?->response_due_at ? ' by ' . $round->response_due_at->format('j M Y') : '') . '.'],
         S::SHORTLISTED => ['shortlisted', 'You are shortlisted', 'Shortlisting does not guarantee an award.' . ($call->proposal_deadline ? ' Your full proposal is due ' . $call->proposal_deadline->format('j M Y') . '.' : '')],
         S::CONCEPT_DECLINED => ['closed', 'Not shortlisted', 'Thank you for applying. The reviewers’ comments are below.'],
@@ -83,7 +84,8 @@
     if ($application->agreement_accepted_at) $dates->push(['Agreement accepted', $application->agreement_accepted_at, false]);
     $next = match (true) {
         $application->isRevising() && (bool) $round?->response_due_at => ['Your response due', $round->response_due_at],
-        $card === 'review' && (bool) $round?->due_at => ['Reviews due', $round->due_at],
+        $card === 'review' && (bool) ($due = $application->conceptReviewsDue() ?? $round?->due_at) => ['Reviews due', $due],
+        $s === S::DRAFT && $call->concept_deadline && ! $call->concept_deadline->copy()->endOfDay()->isPast() => ['Concept notes close', $call->concept_deadline],
         $lateClosed && (bool) $application->closedDeadline() => [$s === S::SHORTLISTED ? 'Full proposal deadline' : 'Concept note deadline', $application->closedDeadline()],
         $s === S::SHORTLISTED && (bool) $call->proposal_deadline => ['Full proposal due', $call->proposal_deadline],
         default => null,
@@ -128,15 +130,15 @@
                         <div><h2 class="text-base font-semibold">{{ $headline }}</h2><p class="mt-0.5 text-[13.5px] leading-normal text-gray-700">{{ $lead }}</p></div>
                     </header>
                     <div class="flex flex-col gap-3.5 bg-card px-5 py-[18px]">
-                        <p class="text-[13.5px] font-semibold">When the reviews are in, GMU tells you one of three things</p>
-                        <div class="grid gap-2.5 sm:grid-cols-3">
+                        {{-- A concept note is shortlisted or not; only a full proposal can be sent back (the owner, 22 Dec 2026). --}}
+                        <p class="text-[13.5px] font-semibold">When the reviews are in, GMU tells you one of {{ $stage === 'proposal' ? 'three' : 'two' }} things</p>
+                        <div class="grid gap-2.5 {{ $stage === 'proposal' ? 'sm:grid-cols-3' : 'sm:grid-cols-2' }}">
                             @foreach($stage === 'proposal' ? [
                                 ['Recommended', 'It goes for approval: ' . $levels . '.', 'bg-blue-50', 'text-blue-700'],
                                 ['Revise', 'You answer the reviewers and send it again.', 'bg-warn-soft', 'text-warn-ink'],
                                 ['Not recommended', 'You receive the comments and the decision.', 'bg-gray-100', 'text-gray-700'],
                             ] : [
                                 ['Shortlisted', 'You write the full proposal' . ($call->proposal_deadline ? ' by ' . $call->proposal_deadline->format('j M Y') : '') . '.', 'bg-blue-50', 'text-blue-700'],
-                                ['Revise', 'You answer the reviewers and send it again.', 'bg-warn-soft', 'text-warn-ink'],
                                 ['Not shortlisted', 'You receive the comments and the decision.', 'bg-gray-100', 'text-gray-700'],
                             ] as [$what, $means, $bg, $ink])
                                 <div class="flex flex-col gap-1 rounded-xl p-3.5 {{ $bg }}"><span class="text-[13.5px] font-semibold {{ $ink }}">{{ $what }}</span><span class="text-[13px] leading-snug text-gray-700">{{ $means }}</span></div>

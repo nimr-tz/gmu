@@ -21,8 +21,10 @@
         ['Concept note', 'border-sky-100 bg-sky-50', 'bg-sky-500', 'text-sky-700', null, [
             ['You submit', 'Online form, ≤ ' . SeedGrant::CONCEPT_MAX_PAGES . ' pages, simple budget'],
             ['GMU screens', 'Eligibility, completeness, budget range'],
-            $form->scored('concept') ? ['Reviewers score it', count($form->criteria('concept')) . ' weighted criteria'] : ['Reviewers comment', 'Two reviewers read it, blind'],
-            ['Shortlist', $form->scored('concept') ? 'Notes are ranked, then invited to stage 2' : 'Invited to stage 2'],
+            // Marked answer by answer, without the applicant's name; GMU gives the mentorship mark (the owner, 21 Dec 2026).
+            $form->scored('concept') ? ['Two reviewers mark it', 'Answer by answer, without your name' . ($form->gmuCriterion() ? '; GMU marks mentorship' : '')] : ['Reviewers comment', 'Two reviewers read it, blind'],
+            // Shortlisted or not, never sent back (the owner, 22 Dec 2026).
+            ['Shortlist', $form->scored('concept') ? 'Ranked; GMU shortlists from the ranking' : 'GMU shortlists it, or not'],
         ]],
         ['Full proposal', 'border-violet-100 bg-violet-50', 'bg-violet-500', 'text-violet-700',
             'shortlisted applicants' . ($call->proposal_deadline ? ', due ' . $call->proposal_deadline->format('j M Y') : ''), [
@@ -93,10 +95,10 @@
                     @endforeach
                 </ol>
                 <dl class="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
-                    <x-stat label="Approved" :value="SeedGrant::tzs($summary['approved'])" mono />
                     <x-stat label="Funds available" :value="$call->envelope ? SeedGrant::tzs($call->envelope) : 'Not set'" mono />
-                    <x-stat label="Left to commit" :value="$call->envelope ? SeedGrant::tzs(max(0, $call->envelope - $summary['approved'])) : '—'" mono />
-                    <x-stat label="Requested, still in play" :value="SeedGrant::tzs($summary['requested'])" mono />
+                    <x-stat label="Approved" :value="SeedGrant::tzs($summary['money']['approved'])" mono />
+                    <x-stat label="With the DRCP or the DG" :value="SeedGrant::tzs($summary['money']['ahead'])" mono />
+                    <x-stat label="Left to commit" :value="$summary['money']['left'] !== null ? SeedGrant::tzs(max(0, $summary['money']['left'])) : '—'" mono />
                 </dl>
             </x-card>
         @endif
@@ -127,7 +129,7 @@
                 <section class="flex flex-col gap-3.5">
                     <div class="flex flex-col gap-1.5">
                         <h2 class="text-[19px] font-semibold tracking-[-0.015em]">How it works</h2>
-                        <p class="max-w-[760px] text-[15px] text-gray-700">Two stages. After the reviews, GMU may send your concept note or proposal back for revision; you respond and it goes round again.</p>
+                        <p class="max-w-[760px] text-[15px] text-gray-700">Two stages. A concept note is shortlisted or not; it is not sent back for revision. A full proposal may be: you answer the reviewers and it goes round again.</p>
                     </div>
                     <div class="overflow-hidden rounded-[14px] border border-border">
                         @foreach($stages as $n => [$name, $head, $badge, $ink, $note, $steps])
@@ -212,8 +214,26 @@
                 @endif
             </div>
 
-            {{-- Apply, and the dates --}}
+            {{-- Apply, and the dates. GMU runs the call instead of applying to it. --}}
             <aside class="flex flex-col gap-4 xl:sticky xl:top-20">
+                @if($summary)
+                <section class="overflow-hidden rounded-2xl border border-border shadow-lift">
+                    <header class="border-b border-border bg-muted px-[18px] py-3.5"><h3 class="text-sm font-semibold">Run this call</h3><p class="text-[13px] text-muted-foreground">Only GMU sees this</p></header>
+                    <div class="flex flex-col gap-3 bg-card p-[18px]">
+                        <ul class="flex flex-col text-[13.5px]">
+                            <li class="flex items-center justify-between border-b border-gray-100 py-2"><span>Waiting for screening</span><b class="font-mono font-semibold {{ $summary['screen'] ? 'text-warn-ink' : 'text-subtle' }}">{{ $summary['screen'] }}</b></li>
+                            <li class="flex items-center justify-between border-b border-gray-100 py-2"><span>Waiting for reviewers</span><b class="font-mono font-semibold {{ $summary['assign'] ? 'text-warn-ink' : 'text-subtle' }}">{{ $summary['assign'] }}</b></li>
+                            <li class="flex items-center justify-between py-2"><span>Drafts not yet submitted</span><b class="font-mono font-semibold text-muted-foreground">{{ $summary['drafts'] }}</b></li>
+                        </ul>
+                        <a href="{{ route('seed.ranking', ['call' => $call->id]) }}" class="flex h-10 items-center justify-center gap-2 rounded-lg bg-office text-sm font-medium text-white hover:bg-office-deep">Open the ranking <x-icon name="arrow-right" class="size-4" /></a>
+                        <div class="grid grid-cols-2 gap-2">
+                            <x-button size="sm" :href="route('seed.submissions.index', ['call' => $call->id])">Submissions</x-button>
+                            <x-button size="sm" :href="route('seed.calls.edit', $call)" icon="sliders">Settings</x-button>
+                        </div>
+                        <p class="text-[13px] leading-normal text-muted-foreground">Staff see this page without this panel, with an Apply box in its place.</p>
+                    </div>
+                </section>
+                @else
                 <section class="overflow-hidden rounded-2xl border border-border shadow-lift">
                     <header class="border-b border-border bg-muted px-[18px] py-3.5"><h3 class="text-sm font-semibold">Apply</h3></header>
                     <div class="flex flex-col gap-3.5 bg-card p-[18px]">
@@ -238,6 +258,7 @@
                         @endif
                     </div>
                 </section>
+                @endif
 
                 <section class="overflow-hidden rounded-2xl border border-border">
                     <header class="border-b border-border bg-muted px-[18px] py-3.5"><h3 class="text-sm font-semibold">Key dates</h3><p class="text-[13px] text-muted-foreground">East Africa Time, end of the day</p></header>
@@ -261,10 +282,12 @@
                     </ol>
                 </section>
 
+                @unless($summary)
                 <div class="flex flex-col gap-1 rounded-2xl border border-dashed border-input p-[18px] text-sm text-gray-700">
                     <p class="font-medium text-foreground">Questions?</p>
                     <p>Contact the Grants Management Unit.</p>
                 </div>
+                @endunless
             </aside>
         </div>
     </div>

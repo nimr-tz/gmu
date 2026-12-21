@@ -16,9 +16,9 @@
     $drcp = $application->approvalAt('drcp');
     $s = $application->status;
     $accepted = (bool) $application->agreement_accepted_at;
-    $band = $gmu ? 'bg-foreground' : 'bg-blue-700'; // the Staff Pages design's blue
-    $muted = $gmu ? 'text-gray-400' : 'text-blue-200';
-    $soft = $gmu ? 'text-gray-300' : 'text-blue-100';
+    $band = $gmu ? 'bg-office' : 'bg-blue-700'; // the Staff Pages design's blue
+    $muted = $gmu ? 'text-office-bright' : 'text-blue-200';
+    $soft = $gmu ? 'text-office-bright' : 'text-blue-100';
     $h = 'mb-1.5 mt-[26px] font-sans text-[15px] font-semibold text-foreground';
     $chip = $accepted ? ['text-ok-ink', 'bg-primary'] : ['text-warn-ink', 'bg-warn'];
     $steps = [
@@ -183,7 +183,7 @@
         @endif
 
         @if($gmu && in_array($s, [S::AGREEMENT_ACCEPTED, S::AWARDED], true))
-            <a href="{{ route('seed.submissions.show', $application) }}" class="flex h-11 items-center justify-center gap-2 rounded-[9px] bg-foreground text-sm font-medium text-white hover:bg-gray-800"><x-icon name="upload" class="size-4" />{{ $s === S::AWARDED ? 'Manage the signed copy' : 'Upload the signed copy' }}</a>
+            <a href="{{ route('seed.submissions.show', $application) }}" class="flex h-11 items-center justify-center gap-2 rounded-[9px] bg-office text-sm font-medium text-white hover:bg-office-deep"><x-icon name="upload" class="size-4" />{{ $s === S::AWARDED ? 'Manage the signed copy' : 'Upload the signed copy' }}</a>
         @endif
 
         <section class="overflow-hidden rounded-[14px] border border-border bg-card">

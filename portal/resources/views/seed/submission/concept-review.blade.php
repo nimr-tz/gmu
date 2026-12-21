@@ -265,61 +265,19 @@
             {{-- The decision: locked until both reviews are in. --}}
             @if($live && $reviewsIn)
                 <x-card title="Your decision" description="Both reviews are in. Each outcome says what happens before you press it" icon="check" icon-tone="ink" flush>
-                    <form method="POST" action="{{ route('seed.submissions.decide', $application) }}" x-data="{ closing: false }">
-                        @csrf
-                        @error('decision')<x-alert tone="danger" class="m-4 mb-0">{{ $message }}</x-alert>@enderror
-                        @if($score['reviewers'] !== null)
-                            <div class="flex flex-col gap-1 border-b border-gray-100 px-4 py-3.5 text-[13px]">
-                                <div class="flex justify-between gap-3"><span>Reviewers’ mean</span><b class="font-mono font-semibold">{{ S::trimNumber($score['reviewers']) }} / {{ $outOf }}</b></div>
-                                @if($gmuMark = $form->gmuCriterion())
-                                    <div class="flex justify-between gap-3"><span>Mentorship, by GMU</span>@if($score['development'] !== null)<b class="font-mono font-semibold">{{ S::trimNumber($score['development']) }} / {{ S::trimNumber($gmuMark[2]) }}</b>@else<span class="font-medium text-warn-ink">Not marked yet</span>@endif</div>
-                                    @if($score['total'] !== null)<div class="flex justify-between gap-3"><span>Total</span><b class="font-mono font-semibold">{{ S::trimNumber($score['total']) }} / {{ S::trimNumber($form->conceptMax()) }}</b></div>@endif
-                                @endif
-                                @if($standing)<div class="flex justify-between gap-3"><span>Rank so far</span><b class="font-semibold">{{ $standing['rank'] }} of {{ $standing['of'] }}</b></div>
-                                @elseif($score['total'] === null && $gmuMark)<p class="text-muted-foreground">It is ranked once mentorship is marked. You can still decide without it.</p>@endif
-                                <a href="{{ route('seed.ranking', ['call' => $call->id, 'stage' => 'concept']) }}" class="self-start font-medium text-primary hover:underline">See the ranking</a>
-                            </div>
-                        @endif
-                        <label class="flex flex-col gap-1 border-b border-gray-100 px-4 py-3.5">
-                            <span class="text-[12.5px] text-muted-foreground">Note to {{ $pi->name }} <span class="text-subtle">(optional; they also get both reviewers’ comments, by letter)</span></span>
-                            <textarea name="decision_note" rows="3" class="textarea text-[13px]">{{ old('decision_note') }}</textarea>
-                        </label>
-
-                        <div class="flex items-start gap-3 border-b border-gray-100 px-4 py-3.5">
-                            <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-pass text-white" aria-hidden="true"><x-icon name="check" class="size-4" /></span>
-                            <div class="flex min-w-0 flex-1 flex-col gap-1">
-                                <div class="flex min-h-8 flex-wrap items-center justify-between gap-2"><b class="text-[13.5px] font-semibold">Shortlist</b>
-                                    <x-button type="submit" name="decision" value="advance" variant="pass" icon="check">Shortlist</x-button></div>
-                                <span class="text-[12.5px] text-muted-foreground">{{ $pi->name }} is invited to write the full proposal{{ $call->proposal_deadline ? ', due ' . $call->proposal_deadline->format('j M Y') : '' }}. Both reviewers’ comments go to them as points to address.</span>
-                            </div>
+                    @if($score['reviewers'] !== null)
+                        <div class="flex flex-col gap-1 border-b border-gray-100 px-4 py-3.5 text-[13px]">
+                            <div class="flex justify-between gap-3"><span>Reviewers’ mean</span><b class="font-mono font-semibold">{{ S::trimNumber($score['reviewers']) }} / {{ $outOf }}</b></div>
+                            @if($gmuMark = $form->gmuCriterion())
+                                <div class="flex justify-between gap-3"><span>Mentorship, by GMU</span>@if($score['development'] !== null)<b class="font-mono font-semibold">{{ S::trimNumber($score['development']) }} / {{ S::trimNumber($gmuMark[2]) }}</b>@else<span class="font-medium text-warn-ink">Not marked yet</span>@endif</div>
+                                @if($score['total'] !== null)<div class="flex justify-between gap-3"><span>Total</span><b class="font-mono font-semibold">{{ S::trimNumber($score['total']) }} / {{ S::trimNumber($form->conceptMax()) }}</b></div>@endif
+                            @endif
+                            @if($standing)<div class="flex justify-between gap-3"><span>Rank so far</span><b class="font-semibold">{{ $standing['rank'] }} of {{ $standing['of'] }}</b></div>
+                            @elseif($score['total'] === null && $gmuMark)<p class="text-muted-foreground">It is ranked once mentorship is marked. You can still decide without it.</p>@endif
+                            <a href="{{ route('seed.ranking', ['call' => $call->id, 'stage' => 'concept', 'open' => $application->id]) }}" class="self-start font-medium text-primary hover:underline">See the ranking</a>
                         </div>
-                        <div class="flex items-start gap-3 border-b border-gray-100 px-4 py-3.5">
-                            <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-amber-500 text-white" aria-hidden="true"><x-icon name="rotate-ccw" class="size-4" /></span>
-                            <div class="flex min-w-0 flex-1 flex-col gap-1">
-                                <div class="flex min-h-8 flex-wrap items-center justify-between gap-2"><b class="text-[13.5px] font-semibold">Send for revision</b>
-                                    <x-button type="submit" name="decision" value="revise" variant="caution" icon="rotate-ccw">Send for revision</x-button></div>
-                                <span class="text-[12.5px] text-muted-foreground">{{ $pi->name }} gets both comments by letter and revises. The revision goes to Reviewer A and B with a fresh {{ W::REVIEW_HOURS }} hours each.</span>
-                            </div>
-                        </div>
-                        <div class="flex flex-col gap-3 px-4 py-3.5" :class="closing && 'bg-danger-soft/60'">
-                            <div class="flex items-start gap-3">
-                                <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-danger text-white" aria-hidden="true"><x-icon name="x-circle" class="size-4" /></span>
-                                <div class="flex min-w-0 flex-1 flex-col gap-1">
-                                    <div class="flex min-h-8 flex-wrap items-center justify-between gap-2"><b class="text-[13.5px] font-semibold">Do not shortlist</b>
-                                        <x-button variant="stop" icon="x-circle" x-show="! closing" x-on:click="closing = true">Do not shortlist</x-button></div>
-                                    <span class="text-[12.5px] text-muted-foreground">The application closes. {{ $pi->name }} is told, with both comments by letter.</span>
-                                </div>
-                            </div>
-                            <div class="flex flex-col gap-2.5 rounded-lg border border-danger-line bg-danger-soft p-3" x-show="closing" x-cloak>
-                                <b class="text-[13.5px] font-semibold text-danger-ink">Close {{ $application->reference }}?</b>
-                                <span class="text-[13px] text-gray-700">This can’t be undone.</span>
-                                <div class="flex justify-end gap-2">
-                                    <x-button variant="ghost" x-on:click="closing = false">Cancel</x-button>
-                                    <x-button type="submit" name="decision" value="decline" variant="stop" icon="x-circle">Close, not shortlisted</x-button>
-                                </div>
-                            </div>
-                        </div>
-                    </form>
+                    @endif
+                    @include('seed.partials.decision', ['stage' => 'concept', 'meets' => true])
                 </x-card>
             @elseif(in_array($s, [S::SCREENED, S::CONCEPT_REVIEW], true))
                 <x-card title="Your decision" description="Locked" icon="lock" icon-tone="ink">
@@ -328,7 +286,7 @@
                         @else Waiting for {{ $waitingOn->map(fn ($a) => 'Reviewer ' . $a->label)->merge($empty->map(fn ($l) => 'a new Reviewer ' . $l))->join(', ', ' and ') }}.
                         @endif
                     </p>
-                    <p class="mt-2 text-xs text-muted-foreground">You then shortlist it, send it for revision or close it, with its score and rank in view.</p>
+                    <p class="mt-2 text-xs text-muted-foreground">You then shortlist it or not, with its score and rank in view.</p>
                 </x-card>
             @endif
             @endif

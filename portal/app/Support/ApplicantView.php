@@ -43,6 +43,30 @@ class ApplicantView
         };
     }
 
+    /**
+     * While nothing is due from the applicant: who acts next, in a few words, and what happens then.
+     * [who, note], so nobody has to ask GMU what is happening.
+     */
+    public static function waiting(SeedApplication $a): array
+    {
+        $s = $a->status;
+
+        return match (true) {
+            in_array($s, S::CLOSED_STATUSES, true) => ['Nothing more', 'This application is closed. Other open calls are on the Calls page.'],
+            $s === S::SUBMITTED          => ['With GMU', 'GMU screens it next: eligibility, completeness and the budget. Nothing is due from you.'],
+            $s === S::SCREENED           => ['With GMU', 'GMU picks the two reviewers next. Nothing is due from you.'],
+            $s === S::CONCEPT_REVIEW && $a->conceptReviewsDue() => ['With reviewers', 'Two reviewers are marking it. GMU then decides.'],
+            $s === S::CONCEPT_REVIEW     => ['With GMU', 'Both reviews are in. GMU decides next and tells you here and by email.'],
+            $s === S::PROPOSAL_SUBMITTED => ['With GMU', 'GMU picks the reviewers next. Nothing is due from you.'],
+            $s === S::PROPOSAL_REVIEW    => ['With reviewers', 'GMU decides once the reviews are in.'],
+            $s === S::WITH_DRCP          => ['With the DRCP', 'The DRCP decides next, then the Director General.'],
+            $s === S::WITH_DG            => ['With the DG', 'The Director General decides next.'],
+            $s === S::AWARDED            => ['Awarded', 'The signed agreement is on file.'],
+            in_array($s, [S::RECOMMENDED, S::APPROVED, S::AGREEMENT_ACCEPTED], true) => ['With GMU', 'GMU takes the next step and tells you here and by email.'],
+            default                      => ['Nothing due', 'Nothing is due from you right now.'],
+        };
+    }
+
     /** Whole days from today to the date: negative once it has passed. */
     public static function daysTo(?CarbonInterface $date): ?int
     {
@@ -79,7 +103,7 @@ class ApplicantView
             $a->isRevising() => ['Response due', $round?->response_due_at, 'text-warn-ink'],
             $a->status === S::DRAFT => ['Concept notes close', $a->call->concept_deadline, 'text-warn-ink'],
             $a->status === S::SHORTLISTED => ['Full proposal due', $a->call->proposal_deadline, 'text-warn-ink'],
-            in_array($a->status, [S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW], true) && $round?->due_at => ['Reviews due', $round->due_at, 'text-sky-700'],
+            in_array($a->status, [S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW], true) && ($due = $a->conceptReviewsDue() ?? $round?->due_at) => ['Reviews due', $due, 'text-sky-700'],
             $a->status === S::AGREEMENT_ISSUED => ['Agreement issued', $a->agreement_issued_at, 'text-foreground'],
             in_array($a->status, [S::AGREEMENT_ACCEPTED, S::AWARDED], true) => ['Agreement', $a->agreement_accepted_at, 'text-foreground'],
             default => ['Submitted', $a->concept_submitted_at, 'text-foreground'],

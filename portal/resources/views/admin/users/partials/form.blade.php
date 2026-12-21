@@ -13,10 +13,10 @@
     $head = 'border-b border-border bg-muted px-[18px] py-3';
 @endphp
 
-<div class="-mx-4 -mt-5 flex flex-col gap-2.5 bg-foreground px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
-    <a href="{{ $isEdit ? route('admin.users.show', $user) : route('admin.users.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-gray-300 hover:text-white"><x-icon name="arrow-left" class="size-3.5" />{{ $isEdit ? $user->name : 'People and roles' }}</a>
+<div class="-mx-4 -mt-5 flex flex-col gap-2.5 bg-office px-7 pb-[100px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
+    <a href="{{ $isEdit ? route('admin.users.show', $user) : route('admin.users.index') }}" class="inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-office-bright hover:text-white"><x-icon name="arrow-left" class="size-3.5" />{{ $isEdit ? $user->name : 'People and roles' }}</a>
     <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">{{ $isEdit ? 'Edit account' : ($sso ? 'Add a person' : 'Create an account') }}</h1>
-    <p class="max-w-[760px] text-[15px] text-gray-300">
+    <p class="max-w-[760px] text-[15px] text-office-bright">
         {{ $isEdit ? $user->name . ' · ' . $user->email
             : ($sso ? 'They sign in with NREIMS. Their account links to this one the first time they do.' : 'The person is held at their profile page until they replace the password you set here.') }}
     </p>
@@ -92,7 +92,7 @@
                 </div>
                 <label class="flex cursor-pointer items-start gap-3 px-[18px] py-4">
                     <input type="hidden" name="is_active" value="0">
-                    <input type="checkbox" class="switch mt-px checked:bg-foreground" name="is_active" value="1" x-model="active" @disabled($user->id === auth()->id())>
+                    <input type="checkbox" class="switch mt-px checked:bg-office" name="is_active" value="1" x-model="active" @disabled($user->id === auth()->id())>
                     @if($user->id === auth()->id())<input type="hidden" name="is_active" value="1">@endif
                     <span class="flex-1"><span class="block text-sm font-medium">Active</span>
                         <span class="mt-0.5 block text-[13px] leading-normal" :class="active ? 'text-muted-foreground' : 'text-danger-ink'"
@@ -105,7 +105,7 @@
 
         <div class="flex flex-wrap items-center justify-end gap-2">
             <a href="{{ $isEdit ? route('admin.users.show', $user) : route('admin.users.index') }}" class="inline-flex h-[38px] items-center rounded-lg border border-input bg-card px-3.5 text-[13.5px] font-medium hover:bg-gray-100">Cancel</a>
-            <button type="submit" class="h-[38px] rounded-lg bg-foreground px-4 text-[13.5px] font-medium text-white hover:bg-gray-800">{{ $isEdit ? 'Save changes' : ($sso ? 'Add person' : 'Create account') }}</button>
+            <button type="submit" class="h-[38px] rounded-lg bg-office px-4 text-[13.5px] font-medium text-white hover:bg-office-deep">{{ $isEdit ? 'Save changes' : ($sso ? 'Add person' : 'Create account') }}</button>
         </div>
     </div>
 

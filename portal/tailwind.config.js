@@ -53,7 +53,8 @@ export default {
     safelist: [
         'tint-1', 'tint-2', 'tint-3', 'tint-4', 'tint-5', 'tint-closed', // SeedCall::hueClass()
         'bg-emerald-500',                                                // DonorNav
-        'bg-indigo-600', 'hover:bg-indigo-700',                          // DonorLook
+        'bg-indigo-600', 'hover:bg-indigo-700', 'bg-office', 'hover:bg-office-deep', // DonorLook
+        'bg-coordinator',                                                // RoleLook
     ],
 
     theme: {
@@ -104,6 +105,10 @@ export default {
             pass: { DEFAULT: token('pass'), soft: token('pass-soft'), ink: token('pass-ink'), line: token('pass-line') },
             award: { DEFAULT: token('award'), soft: token('award-soft'), ink: token('award-ink'), line: token('award-line') },
             neutral: { DEFAULT: token('neutral'), soft: token('neutral-soft'), ink: token('neutral-ink'), line: token('neutral-line') },
+            // The office pages' colour: ink, or the Coordinator's own (body.as-coordinator, app.css).
+            office: { DEFAULT: token('office'), deep: token('office-deep'), panel: token('office-panel'), line: token('office-line'), bright: token('office-bright'), soft: token('office-soft'), edge: token('office-edge') },
+            coordinator: token('coordinator'),
+            approve: { DEFAULT: token('approve'), deep: token('approve-deep'), bright: token('approve-bright'), soft: token('approve-soft'), edge: token('approve-edge') },
             // Each call's pale tint, set by .tint-1 … .tint-5 (SeedCall::tintClass()).
             tint: { DEFAULT: 'var(--tint-bg)', line: 'var(--tint-line)', chip: 'var(--tint-chip)', ink: 'var(--tint-ink)', solid: 'var(--tint-solid)' },
             chart: {

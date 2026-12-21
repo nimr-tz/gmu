@@ -54,6 +54,9 @@ final class SeedGrant
         self::AWARDED            => 'Awarded',
     ];
 
+    /** A concept note GMU returned at screening is still a draft, but says so: what it is called then. */
+    public const RETURNED_LABEL = 'Returned for correction';
+
     /** Pill colour per status: blue done/positive, amber waiting on someone, red stopped, grey in progress. */
     public const STATUS_TONES = [
         self::DRAFT => '', self::SUBMITTED => '', self::SCREENED => 'info',

@@ -1,6 +1,7 @@
 {{--
     The applicant's three plain answers: where the application stands, the money,
-    and the next date that matters to them. Expects $application.
+    and the next date that matters to them. With no date to give, the third says who acts next,
+    so nobody has to ask GMU what is happening. Expects $application.
 --}}
 @php
     use App\Support\SeedGrant as S;
@@ -21,9 +22,13 @@
         $s === S::DRAFT && $call->lateWindowOpen()                    => ['Concept notes reopened', $call->concept_reopened_until, 'Submit before ' . $call->concept_reopened_until->format('H:i') . ' today', true],
         $s === S::DRAFT && $open($call->concept_deadline)             => ['Concept notes close', $call->concept_deadline, 'Submit before the end of that day', true],
         $s === S::SHORTLISTED && $open($call->proposal_deadline)       => ['Full proposal due', $call->proposal_deadline, 'With the mentor letter and your CV', true],
+        $s === S::CONCEPT_REVIEW && (bool) ($reviewsDue = $application->conceptReviewsDue()) => ['Reviews due', $reviewsDue, 'Two reviewers mark it by ' . $reviewsDue->format('H:i') . ' that day; GMU then decides', false],
         in_array($s, [S::CONCEPT_REVIEW, S::PROPOSAL_REVIEW], true) && (bool) $round?->due_at => ['Reviews due', $round->due_at, 'You will be told when GMU decides', false],
-        default => ['Next date', null, 'Nothing is due from you right now', false],
+        default => ['Next', null, null, false],
     };
+    // No date: who acts next, in a few words, and what happens then.
+    [$who, $whoNote] = $date ? [null, null] : \App\Support\ApplicantView::waiting($application);
+    $dateNote ??= $whoNote;
 
     // A date means the end of that day. Late only once that day has passed.
     $daysLeft = $date ? (int) now()->startOfDay()->diffInDays($date->copy()->startOfDay(), false) : null;
@@ -74,7 +79,7 @@
             <span class="text-[13.5px] font-medium">{{ $dateTitle }}</span>
             @if($dateBadge)<span class="inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $dateInk[1] }}">{{ $dateBadge }}</span>@endif
         </div>
-        <span class="text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums {{ $date ? $dateInk[0] : 'text-subtle' }}">{{ $date ? $date->format('j M Y') : '—' }}</span>
+        <span class="text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums {{ $date ? $dateInk[0] : 'text-foreground' }}">{{ $date ? $date->format('j M Y') : $who }}</span>
         <span class="text-[13px] text-muted-foreground">{{ $dateNote }}</span>
     </div>
 </div>

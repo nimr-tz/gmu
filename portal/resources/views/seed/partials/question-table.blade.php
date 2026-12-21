@@ -17,7 +17,7 @@
                 <tr class="align-top">
                     <td class="border-b border-gray-100 py-2.5 pl-[18px]">
                         <input type="hidden" name="{{ $base }}[on]" value="0">
-                        <input type="checkbox" class="switch mt-1.5 checked:bg-foreground" name="{{ $base }}[on]" value="1" aria-label="Ask {{ $q['heading'] }}" @checked($isOn("questions.$stage.$key.on")) @disabled($locked)>
+                        <input type="checkbox" class="switch mt-1.5 checked:bg-office" name="{{ $base }}[on]" value="1" aria-label="Ask {{ $q['heading'] }}" @checked($isOn("questions.$stage.$key.on")) @disabled($locked)>
                     </td>
                     <td class="border-b border-gray-100 px-3 py-2.5">
                         <div x-data="{ edit: false }">
