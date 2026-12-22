@@ -73,6 +73,7 @@
         $panel['Administration'] = [$external ? 'bg-gray-400' : null, [
             ['People and roles', route('admin.users.index'), 'users', 'admin.users.*', null, false],
             ['Audit register', route('admin.activity-log.index'), 'history', 'admin.activity-log.*', null, false],
+            ['Emails', route('admin.emails.index'), 'mail', 'admin.emails.*', null, false],
         ]];
     }
 

@@ -18,6 +18,10 @@ class GmuNotification extends Model
     /** The page where the person acts on this, the same one the email's button opens. */
     public function actionUrl(): ?string
     {
+        if ($this->type === 'gmu_message') {
+            return $this->related?->button_url;
+        }
+
         return $this->user ? NotificationLook::url($this->type, $this->user, NotificationLook::subject($this)) : null;
     }
 

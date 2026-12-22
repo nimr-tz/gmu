@@ -31,6 +31,12 @@ Schedule::command('gmu:seed-review-clocks')
     ->withoutOverlapping(10)
     ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/seed-reminders.log'));
 
+// The email manager: the next batch of copies waiting to go, every minute (GMU_EMAILS_PER_MINUTE).
+Schedule::command('gmu:send-emails')
+    ->everyMinute()
+    ->withoutOverlapping(10)
+    ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/emails.log'));
+
 // External grants only (GMU_EXTERNAL_GRANTS). While those features are hidden
 // these jobs do not run, so nobody is emailed about awards, reports or calls
 // they cannot see.

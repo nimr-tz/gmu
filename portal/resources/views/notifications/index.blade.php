@@ -66,7 +66,7 @@
                         <p class="text-[14.5px] {{ $new ? 'font-semibold' : 'font-medium' }}">{{ $n->title }}@if($new)<span class="sr-only"> (unread)</span>@endif</p>
                         <time class="whitespace-nowrap text-[12.5px] text-muted-foreground" datetime="{{ $n->created_at?->toIso8601String() }}">{{ $n->created_at?->format('H:i') }} · {{ $n->created_at?->diffForHumans() }}</time>
                     </div>
-                    <p class="mt-1 max-w-[680px] text-pretty text-[13.5px] leading-relaxed text-gray-700">{{ $n->message }}</p>
+                    <p class="mt-1 max-w-[680px] whitespace-pre-line text-pretty text-[13.5px] leading-relaxed text-gray-700">{{ $n->message }}</p>
                     <div class="mt-3 flex flex-wrap items-center gap-2">
                         @if($subject)
                             <span class="{{ $tint }} rounded-[5px] bg-tint-chip px-1.5 py-px font-mono text-[11.5px] font-medium text-tint-ink">{{ $subject instanceof \App\Models\Seed\SeedApplication ? $subject->reference : $subject->code }}</span>

@@ -32,6 +32,9 @@ return [
     // Where people write to GMU, shown on the "Something went wrong" page.
     'contact_email' => env('GMU_CONTACT_EMAIL', 'grantsunit@nimr.or.tz'),
 
+    // How many of the email manager's copies go out each minute. Keep it under the mail server's own limit.
+    'emails_per_minute' => (int) env('GMU_EMAILS_PER_MINUTE', 30),
+
     'designations' => [
         'Research Assistant',
         'Research Scientist II',

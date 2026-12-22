@@ -60,11 +60,11 @@
             <header class="{{ $head }}"><h2 class="{{ $h2 }}">{{ $isEdit ? 'Their details' : 'Who they are' }}</h2></header>
             <div class="grid gap-x-4 gap-y-[18px] p-5 sm:grid-cols-2">
                 <label class="{{ $field }}"><span class="{{ $label }}">Full name</span>
-                    <input name="name" class="input @error('name') border-danger @enderror" value="{{ old('name', $user?->name) }}" required maxlength="255" placeholder="Dr Rose Kitali">
+                    <input name="name" class="input @error('name') border-danger @enderror" value="{{ old('name', $user?->name ?? request()->string('name')) }}" required maxlength="255" placeholder="Dr Rose Kitali">
                     @error('name')<span class="text-[12.5px] text-danger-ink">{{ $message }}</span>@else<span class="text-[12.5px] text-muted-foreground">As it should appear on letters.</span>@enderror
                 </label>
                 <label class="{{ $field }}"><span class="{{ $label }}">Email</span>
-                    <input type="email" name="email" class="input @error('email') border-danger @enderror" value="{{ old('email', $user?->email) }}" required placeholder="name@nimr.or.tz">
+                    <input type="email" name="email" class="input @error('email') border-danger @enderror" value="{{ old('email', $user?->email ?? request()->string('email')) }}" required placeholder="name@nimr.or.tz">
                     @error('email')<span class="text-[12.5px] text-danger-ink">{{ $message }}</span>@else<span class="text-[12.5px] text-muted-foreground">{{ $sso ? 'The address on their NREIMS account.' : 'They sign in with it.' }}</span>@enderror
                 </label>
                 <label class="{{ $field }}"><span class="{{ $label }}">Research centre <span class="font-normal text-muted-foreground">(optional)</span></span><input name="research_center" class="input" list="centres" value="{{ old('research_center', $user?->research_center) }}"><datalist id="centres">@foreach(config('gmu.centres') as $c)<option value="{{ $c }}">@endforeach</datalist></label>

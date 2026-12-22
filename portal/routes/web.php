@@ -28,11 +28,19 @@ use App\Http\Controllers\LibraryItemsController;
 use App\Http\Controllers\AiController;
 use App\Http\Controllers\Admin\UsersController;
 use App\Http\Controllers\Admin\ActivityLogController;
+use App\Http\Controllers\Admin\EmailContactsController;
+use App\Http\Controllers\Admin\EmailsController;
 use App\Http\Controllers\SeedGrant;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return redirect()->route('login');
+});
+
+// "Stop these emails", from the foot of a message GMU sent. The signed link stands in for a sign-in.
+Route::middleware(['signed:relative', 'throttle:30,1'])->group(function () {
+    Route::get('/emails/stop/{contact}',  [\App\Http\Controllers\StopEmailsController::class, 'show'])->name('emails.stop');
+    Route::post('/emails/stop/{contact}', [\App\Http\Controllers\StopEmailsController::class, 'store'])->name('emails.stop.store');
 });
 
 Route::middleware(['auth'])->group(function () {
@@ -126,6 +134,30 @@ Route::middleware(['auth'])->group(function () {
         Route::resource('users', UsersController::class);
         Route::get('activity-log',       [ActivityLogController::class, 'index'])->name('activity-log.index');
         Route::get('activity-log/{log}', [ActivityLogController::class, 'show'])->name('activity-log.show');
+
+        // The email manager: the address book (people), and the messages sent to it.
+        Route::prefix('emails')->name('emails.')->group(function () {
+            Route::controller(EmailContactsController::class)->group(function () {
+                Route::get('people',            'index')->name('people');
+                Route::get('people/add',        'create')->name('people.create');
+                Route::post('people',           'store')->name('people.store');
+                Route::post('people/act',       'act')->name('people.act');
+                Route::patch('lists/{list}',    'renameList')->name('lists.update');
+                Route::delete('lists/{list}',   'destroyList')->name('lists.destroy');
+            });
+            Route::controller(EmailsController::class)->group(function () {
+                Route::get('/',                 'index')->name('index');
+                Route::get('new',               'create')->name('create');
+                Route::post('preview',          'preview')->name('preview');
+                Route::post('/',                'store')->name('store');
+                Route::get('{email}',           'show')->whereNumber('email')->name('show');
+                Route::put('{email}',           'update')->whereNumber('email')->name('update');
+                Route::delete('{email}',        'destroy')->whereNumber('email')->name('destroy');
+                Route::post('{email}/retry',    'retry')->name('retry');
+                Route::post('{email}/stop',     'stop')->name('stop');
+                Route::post('{email}/again',    'again')->name('again');
+            });
+        });
     });
 
     // External grants modules. Hidden unless GMU_EXTERNAL_GRANTS=true (config/gmu.php);

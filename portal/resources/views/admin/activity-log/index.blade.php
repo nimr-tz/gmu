@@ -12,7 +12,7 @@
     // Record types in plain words, not class names.
     $kind = fn ($type) => [
         'SeedApplication' => 'Application', 'SeedCall' => 'Call', 'SeedReview' => 'Review', 'SeedReviewRound' => 'Review round',
-        'SeedReviewerAssignment' => 'Reviewer assignment', 'SeedApproval' => 'Approval', 'User' => 'Person',
+        'SeedReviewerAssignment' => 'Reviewer assignment', 'SeedApproval' => 'Approval', 'User' => 'Person', 'EmailMessage' => 'Email',
     ][class_basename($type)] ?? Str::headline(class_basename($type));
     $filtered = collect(request()->only('user_id', 'model_type', 'action', 'date_from', 'date_to', 'search'))->filter()->isNotEmpty();
     $lastDay = null;

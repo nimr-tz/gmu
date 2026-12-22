@@ -15,7 +15,7 @@
     };
     $kind = [
         'SeedApplication' => 'Application', 'SeedCall' => 'Call', 'SeedReview' => 'Review', 'SeedReviewRound' => 'Review round',
-        'SeedReviewerAssignment' => 'Reviewer assignment', 'SeedApproval' => 'Approval', 'User' => 'Person',
+        'SeedReviewerAssignment' => 'Reviewer assignment', 'SeedApproval' => 'Approval', 'User' => 'Person', 'EmailMessage' => 'Email',
     ][class_basename($log->model_type)] ?? Str::headline(class_basename($log->model_type));
 
     // Where the record lives now, if it still does.
@@ -23,6 +23,7 @@
     $link = match (true) {
         $record instanceof \App\Models\Seed\SeedApplication => route('seed.submissions.show', $record),
         $record instanceof \App\Models\Seed\SeedCall => route('seed.calls.show', $record),
+        $record instanceof \App\Models\EmailMessage => route('admin.emails.show', $record),
         $record instanceof \App\Models\User => route('admin.users.show', $record),
         $record instanceof \App\Models\Seed\SeedReviewerAssignment, $record instanceof \App\Models\Seed\SeedApproval => $record->application ? route('seed.submissions.show', $record->application) : null,
         $record instanceof \App\Models\Seed\SeedReview => $record->assignment?->application ? route('seed.submissions.show', $record->assignment->application) : null,

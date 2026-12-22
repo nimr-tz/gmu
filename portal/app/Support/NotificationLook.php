@@ -26,6 +26,7 @@ class NotificationLook
             'seed_approved', 'seed_approval'       => ['check-circle', 'bg-indigo-50 text-indigo-700'],
             'seed_decision', 'seed_screened', 'seed_review', 'seed_reviews_in', 'seed_review_withdrawn' => ['clipboard-check', 'bg-review-soft text-review-ink'],
             'seed_submitted', 'seed_resubmitted'   => ['send', 'bg-gray-100 text-gray-700'],
+            'gmu_message'                          => ['mail', 'bg-blue-50 text-ok-ink'],
             default                                => ['bell', 'bg-gray-100 text-gray-700'],
         };
     }
@@ -97,7 +98,7 @@ class NotificationLook
     /** The page's button words for a stored notification. */
     public static function action(GmuNotification $n, User $user): string
     {
-        return self::button($n->type, $user, self::subject($n));
+        return $n->type === 'gmu_message' ? ($n->related?->button_label ?? 'Open') : self::button($n->type, $user, self::subject($n));
     }
 
     /** Why this person got it, for the email's footer. */
