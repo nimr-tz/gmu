@@ -83,6 +83,7 @@
                                             <p>Dear {{ $a->pi->name }},</p>
                                             @foreach($letter as $paragraph)<p class="whitespace-pre-line text-pretty">{!! $say($paragraph) !!}</p>@endforeach
                                             <p class="text-[13px] text-muted-foreground">The button opens their application{{ $row['comments'] ? ', where the reviewers’ comments are shown by letter, never by name' : '' }}.</p>
+                                            <p class="whitespace-pre-line">{{ \App\Support\ResultLetter::CLOSING }}</p>
                                         </div>
                                     </article>
                                 </div>
@@ -121,7 +122,7 @@
                         <h2 class="text-[13.5px] font-semibold">Who is told</h2>
                         <ul class="mt-2.5 flex flex-col gap-2.5 text-[13.5px] leading-snug text-gray-800">
                             @if($in->isNotEmpty())<li class="flex gap-2.5"><x-icon name="mail" class="mt-0.5 size-4 shrink-0 text-ok" /><span><b class="font-semibold">{{ $many($in->count(), 'applicant') }}</b>: congratulations, the invitation and the due date</span></li>@endif
-                            @if($out->isNotEmpty())<li class="flex gap-2.5"><x-icon name="mail" class="mt-0.5 size-4 shrink-0 text-danger" /><span><b class="font-semibold">{{ $many($out->count(), 'applicant') }}</b>: not shortlisted this time, with thanks</span></li>@endif
+                            @if($out->isNotEmpty())<li class="flex gap-2.5"><x-icon name="mail" class="mt-0.5 size-4 shrink-0 text-danger" /><span><b class="font-semibold">{{ $many($out->count(), 'applicant') }}</b>: not shortlisted, with thanks and an invitation to apply again</span></li>@endif
                             <li class="flex gap-2.5"><x-icon name="eye" class="mt-0.5 size-4 shrink-0 text-indigo-700" /><span>@if($leaders->isEmpty())Nobody holds the DRCP or Director General role, so no copy is sent @else<b class="font-semibold">{{ $leaders->pluck('name')->join(', ', ' and ') }}</b>: a copy of the shortlist, for information only @endif</span></li>
                         </ul>
                         @if($list->correcting->isNotEmpty())

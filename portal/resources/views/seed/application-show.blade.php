@@ -43,7 +43,7 @@
         S::AGREEMENT_ISSUED => ['Your grant agreement is ready', 'Read it, then accept it online.'],
         S::AGREEMENT_ACCEPTED => ['You accepted the agreement', 'You accepted it online' . ($application->agreement_accepted_at ? ' on ' . $application->agreement_accepted_at->format('j M Y') : '') . '. GMU is collecting the remaining signatures.'],
         S::AWARDED => ['Your grant is awarded', 'The signed agreement is on file.'],
-        S::CONCEPT_DECLINED => ['Your concept note was not shortlisted', 'Thank you for applying.' . (\App\Support\ResultLetter::hasComments($application) ? ' The reviewers’ comments are below.' : '')],
+        S::CONCEPT_DECLINED => ['Your concept note was not shortlisted', 'Thank you for applying. The selection was very tight, and we encourage you to apply again when a new call opens.' . (\App\Support\ResultLetter::hasComments($application) ? ' The reviewers’ comments are below.' : '')],
         S::NOT_RECOMMENDED => ['Your proposal was not recommended for funding', 'Thank you for applying. GMU’s decision and the reviewers’ comments are below.'],
         S::INELIGIBLE => ['Your concept note was not eligible', $application->screening_note ?: 'GMU checked it before review.'],
         default => ['Your concept note is not submitted yet', 'Finish it, then check and submit it. GMU sees it only once you submit.'],

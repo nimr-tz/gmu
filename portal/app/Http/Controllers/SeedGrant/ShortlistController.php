@@ -55,7 +55,7 @@ class ShortlistController extends Controller
         $rows = fn ($held, string $choice) => $held->load('budgetItems')->map(fn (SeedApplication $a) => [
             'application' => $a, 'rank' => $place[$a->id][0] ?? null, 'score' => $place[$a->id][1] ?? null,
             'picked' => $a->heldResult() !== null, 'marked' => $a->development_mark !== null || ! $a->canMarkDevelopment(),
-            'letter' => ResultLetter::for($a, $choice, $a->shortlist_note, self::DUE), 'comments' => ResultLetter::hasComments($a),
+            'letter' => ResultLetter::for($a, $choice, $a->shortlist_note, self::DUE, $list->counts()), 'comments' => ResultLetter::hasComments($a),
         ])->sortBy(fn ($row) => $row['rank'] ?? PHP_INT_MAX)->values();
 
         $in = $rows($list->in, 'advance');
