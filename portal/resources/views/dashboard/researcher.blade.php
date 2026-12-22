@@ -1,173 +1,96 @@
 @extends('layouts.app')
 
 {{--
-    A staff member's home page with the donor funding part switched on, from the owner's
-    external grant pages design ("My grants"): their seed grant applications and donor
-    proposals side by side, the deliverables on awards they lead, their awards and the
-    calls open to them. Each row says which part it belongs to. Before they hold an award,
-    the award figures, deliverables and awards stay out of the way: their applications and
-    the open calls come first, and each application says who acts next.
+    My grants: a staff member's own work, with the donor funding part switched on. Every seed grant
+    application and donor proposal they lead as one card (x-work-card): how far it has come and who
+    acts next, those that need them first. Then, once they hold an award, its money and what is due
+    on it. Last, the open calls they are not in yet. Data: DashboardController::myGrants().
 --}}
 
 @php
     use App\Support\DonorLook;
-    $tint = ['neutral' => 'border-border bg-muted', 'blue' => 'border-blue-100 bg-blue-50'];
+    $todo = $applications->where('needs', true)->count();
+    $running = $applications->where('over', false)->count();
+    $tile = ['plain' => 'border-border bg-card', 'warn' => 'border-warn-line bg-warn-soft', 'danger' => 'border-danger-line bg-danger-soft'];
+    $figure = ['plain' => 'text-foreground', 'warn' => 'text-warn-ink', 'danger' => 'text-danger-ink'];
 @endphp
 
 @section('title', 'My grants')
 @section('context', 'Home · My grants')
-@section('band', DonorLook::band($user))
+@section('topbar-colour', 'bg-primary')
 
 @section('content')
-<x-page-header title="My grants" :description="collect([$user->name, $centre])->filter()->implode(' · ')">
-    <x-slot:actions>
-        <x-button :href="route('calls.index')">Browse funding calls</x-button>
-    </x-slot:actions>
-</x-page-header>
+<x-staff-band :title="$todo ? $todo . ' ' . ($todo === 1 ? 'needs' : 'need') . ' something from you' : ($late ? $late . ' overdue on your ' . Str::plural('award', $awards->count()) : ($running ? 'Nothing is due from you' : 'My grants'))"
+    :eyebrow="collect(['My grants', $user->name, $centre])->filter()->implode(' · ')"
+    :description="! $todo && $late ? 'See to what is late first. It is at the top of My deliverables.' : ($applications->isEmpty() && $awards->isEmpty() ? 'What you apply for is kept here, with where it stands and who acts next.' : ($todo ? ($todo < $applications->count() ? 'It comes first below.' : 'Below is what to do, and by when.') : ($running ? 'Each one below says who has it now.' : 'Nothing of yours is running at the moment.')))" />
 
-@if($tiles)
-<div class="mb-4 grid gap-3 grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
-    @foreach($tiles as [$label, $value, $note, $tone])
-        <div class="flex min-w-0 flex-col gap-1 rounded-xl border px-4 py-3.5 {{ $tint[$tone] }}">
-            <span class="text-[12.5px] text-muted-foreground">{{ $label }}</span>
-            <span class="text-xl font-semibold leading-7 tracking-tight">{{ $value }}</span>
-            <span class="text-[12.5px] text-muted-foreground">{{ $note }}</span>
+<div class="flex flex-col gap-6">
+    @if($applications->isNotEmpty())
+        <div class="flex flex-col gap-4">
+            @foreach($applications as $row)<x-work-card :row="$row" />@endforeach
         </div>
-    @endforeach
-</div>
-@endif
+    @elseif($awards->isEmpty())
+        <x-staff-empty icon="file-text" title="You have not applied for anything yet">
+            A seed grant starts with a short concept note. For donor funding, open a call and say you are interested; GMU builds the team.
+            <x-slot:action>
+                <a href="{{ route('seed.calls.index') }}" class="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-[14px] font-semibold text-white hover:bg-blue-700">See the seed grant calls<x-icon name="arrow-right" class="size-4" /></a>
+                <a href="{{ route('calls.index') }}" class="inline-flex h-11 items-center rounded-xl border border-input px-5 text-[14px] font-medium hover:bg-muted">See donor calls</a>
+            </x-slot:action>
+        </x-staff-empty>
+    @endif
 
-<div class="flex flex-wrap items-start gap-4">
-    <div class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
-        <x-card title="My applications and proposals" description="Seed grant applications and donor proposals you lead" flush>
-            @if($applications->isNotEmpty())
-                <div class="overflow-x-auto">
-                    <table class="data-table min-w-[680px]">
-                        <thead><tr><th class="w-[42%]">Application or proposal</th><th class="w-[14%]">Part</th><th class="w-[20%]">Where it is</th><th class="w-[24%]">Your next step</th></tr></thead>
-                        <tbody>
-                            @foreach($applications as $row)
-                                <tr>
-                                    <td>
-                                        <div class="flex min-w-0 flex-col">
-                                            <a href="{{ $row['url'] }}" class="font-medium text-foreground hover:text-primary">{{ $row['title'] }}</a>
-                                            <span class="text-[12.5px] text-muted-foreground">{{ $row['meta'] }}</span>
-                                        </div>
-                                    </td>
-                                    <td><x-part :part="$row['part']" /></td>
-                                    <td>
-                                        @if($row['application'])
-                                            @include('seed.partials.status', ['application' => $row['application']])
-                                        @else
-                                            @php [$stage, $tone] = DonorLook::proposalStage($row['proposal']); @endphp
-                                            <x-badge :tone="$tone" dot>{{ $stage }}</x-badge>
-                                        @endif
-                                    </td>
-                                    <td>
-                                        @if($row['next'])
-                                            <a href="{{ $row['nextUrl'] }}" class="font-medium text-primary hover:underline">{{ $row['next'] }}</a>
-                                        @elseif($row['waiting'])
-                                            <span class="flex flex-col"><span class="font-medium">{{ $row['waiting'][0] }}</span><span class="text-[12.5px] text-muted-foreground">{{ $row['waiting'][1] }}</span></span>
-                                        @else
-                                            <span class="text-muted-foreground">Nothing due from you</span>
-                                        @endif
-                                    </td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
+    @if($tiles)
+        <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            @foreach($tiles as [$label, $value, $note, $tone])
+                <div class="flex min-w-0 flex-col gap-1 rounded-[16px] border px-5 py-4 {{ $tile[$tone] }}">
+                    <dt class="text-[13px] text-gray-700">{{ $label }}</dt>
+                    <dd class="text-[30px] font-semibold leading-none tracking-[-0.03em] tabular-nums {{ $figure[$tone] }}">{{ $value }}</dd>
+                    <dd class="mt-1 text-[12.5px] leading-snug text-gray-600">{{ $note }}</dd>
                 </div>
-            @else
-                <x-empty icon="file-text" title="Nothing yet">
-                    Seed grant applications and donor proposals you lead appear here. Open calls are listed on this page.
-                </x-empty>
-            @endif
-        </x-card>
+            @endforeach
+        </dl>
+    @endif
 
-        @if($awards->isNotEmpty() || $deliverables->isNotEmpty())
-        <x-card title="My deliverables" description="For the awards you lead or work on, nearest first" flush>
-            @if($deliverables->isNotEmpty())
-                <div class="overflow-x-auto">
-                    <table class="data-table min-w-[520px]">
-                        <thead><tr><th class="w-[52%]">Deliverable</th><th class="w-[20%]">Award</th><th class="w-[28%]">Due</th></tr></thead>
-                        <tbody>
-                            @foreach($deliverables as $row)
-                                <tr>
-                                    <td>
-                                        <div class="flex min-w-0 flex-col">
-                                            @if($row['url'])
-                                                <a href="{{ $row['url'] }}" class="font-medium text-foreground hover:text-primary">{{ $row['title'] }}</a>
-                                            @else
-                                                <span class="font-medium">{{ $row['title'] }}</span>
-                                            @endif
-                                            @if($row['detail'])<span class="text-[12.5px] text-muted-foreground">{{ $row['detail'] }}</span>@endif
-                                        </div>
-                                    </td>
-                                    <td class="whitespace-nowrap font-mono text-[12.5px]">{{ $row['award']->reference() }}</td>
-                                    <td class="whitespace-nowrap">
-                                        @if($row['late'])
-                                            <x-badge tone="danger" dot>Overdue · {{ DonorLook::date($row['date']) }}</x-badge>
-                                        @elseif($row['ethics'])
-                                            <x-badge tone="warn" dot>Renew by {{ DonorLook::date($row['date']) }}</x-badge>
-                                        @else
-                                            {{ DonorLook::date($row['date']) }}
-                                        @endif
-                                    </td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
+    @if($awards->isNotEmpty() || $deliverables->isNotEmpty())
+        <div class="grid items-start gap-5 lg:grid-cols-2">
+            <section aria-labelledby="awards-title" class="overflow-hidden rounded-[16px] border border-border">
+                <header class="border-b border-border bg-muted px-5 py-3.5"><h2 id="awards-title" class="text-[17px] font-semibold tracking-[-0.015em]">{{ $awards->count() === 1 ? 'My active award' : 'My active awards' }}</h2><p class="mt-0.5 text-[13px] text-muted-foreground">How much of the money and the time is used</p></header>
+                <div class="bg-card">
+                    @forelse($awards as $award)
+                        <div class="px-5 py-5 {{ $loop->last ? '' : 'border-b border-border' }}">@include('awards.partials.spent', ['award' => $award])</div>
+                    @empty
+                        <x-empty icon="award" compact>Awards you lead or work on appear here once GMU records the signed contract.</x-empty>
+                    @endforelse
                 </div>
-            @else
-                <x-empty icon="calendar" compact>Reports, deliverables and ethics renewals for your awards appear here.</x-empty>
-            @endif
-        </x-card>
-        @endif
-    </div>
-
-    <div class="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
-        @if($awards->isNotEmpty())
-        <x-card :title="$awards->count() === 1 ? 'My active award' : 'My active awards'" flush>
-            @forelse($awards as $award)
-                @php [, $hLabel, $hTone] = $award->health; $burn = (int) round($award->burnRate()); $time = DonorLook::timeUsed($award); @endphp
-                <div class="flex flex-col gap-3 border-b border-gray-100 p-4 last:border-b-0">
-                    <div class="flex min-w-0 flex-col">
-                        <a href="{{ route('awards.show', $award) }}" class="font-medium text-foreground hover:text-primary">{{ $award->title }}</a>
-                        <span class="text-[12.5px] text-muted-foreground">{{ collect([$award->reference(), $award->donor?->name, DonorLook::period($award->start_date, $award->end_date)])->filter()->implode(' · ') }}</span>
-                    </div>
-                    <div class="grid grid-cols-3 gap-3">
-                        <div class="flex min-w-0 flex-col gap-0.5"><span class="text-[12.5px] text-muted-foreground">Budget</span><span class="font-mono text-[13px]">{{ DonorLook::money($award->total_budget, $award->currency) }}</span></div>
-                        <div class="flex min-w-0 flex-col gap-0.5"><span class="text-[12.5px] text-muted-foreground">Spent</span><span class="font-mono text-[13px]">{{ DonorLook::money($award->spent_total, $award->currency) }}</span></div>
-                        <div class="flex min-w-0 flex-col items-start gap-0.5"><span class="text-[12.5px] text-muted-foreground">Health</span><x-badge :tone="$hTone" dot>{{ $hLabel }}</x-badge></div>
-                    </div>
-                    <div class="flex flex-col gap-1.5">
-                        <div class="flex justify-between text-[12.5px] text-muted-foreground"><span>Budget spent</span><span>{{ $burn }}% of budget · {{ $time }}% of time</span></div>
-                        <x-meter :value="$burn" :tone="DonorLook::meterTone($hTone)" :label="'Budget spent on ' . $award->title" />
-                    </div>
-                </div>
-            @empty
-                <x-empty icon="award" compact>Awards you lead or work on appear here once GMU records the signed contract.</x-empty>
-            @endforelse
-        </x-card>
-        @endif
-
-        <x-card title="Open calls" flush>
-            <x-slot:actions><x-button variant="link" :href="route('calls.index')">All</x-button></x-slot:actions>
-            @if($calls->isNotEmpty())
-                <ul>
-                    @foreach($calls as $row)
-                        <li class="flex items-center gap-3 border-b border-gray-100 px-4 py-2.5 last:border-b-0">
-                            <div class="flex min-w-0 flex-1 flex-col">
-                                <a href="{{ $row['url'] }}" class="text-[13.5px] font-medium text-foreground hover:text-primary">{{ $row['title'] }}</a>
-                                <span class="text-[12.5px] text-muted-foreground">{{ $row['meta'] }}</span>
+            </section>
+            <section aria-labelledby="due-title" class="overflow-hidden rounded-[16px] border border-border">
+                <header class="border-b border-border bg-muted px-5 py-3.5"><h2 id="due-title" class="text-[17px] font-semibold tracking-[-0.015em]">My deliverables</h2><p class="mt-0.5 text-[13px] text-muted-foreground">For the awards you lead or work on, nearest first</p></header>
+                <ul class="bg-card px-3 py-2">
+                    @forelse($deliverables as $row)
+                        <li class="flex items-center gap-4 rounded-xl px-2 py-2.5">
+                            <x-date-block :date="$row['date']" :tone="$row['late'] ? 'danger' : ($row['ethics'] ? 'warn' : 'blue')" />
+                            <div class="min-w-0 flex-1 leading-snug">
+                                @if($row['url'])<a href="{{ $row['url'] }}" class="text-[14px] font-semibold hover:text-primary">{{ $row['title'] }}</a>@else<span class="text-[14px] font-semibold">{{ $row['title'] }}</span>@endif
+                                <span class="mt-0.5 block text-[12.5px] text-muted-foreground">{{ collect([$row['award']->reference(), $row['detail']])->filter()->implode(' · ') }}</span>
                             </div>
-                            <x-part :part="$row['part']" />
+                            @if($row['late'])<x-badge tone="danger" dot>Overdue</x-badge>@elseif($row['ethics'])<x-badge tone="warn" dot>Renew</x-badge>@endif
                         </li>
-                    @endforeach
+                    @empty
+                        <li><x-empty icon="calendar" compact>Reports, deliverables and ethics renewals for your awards appear here.</x-empty></li>
+                    @endforelse
                 </ul>
-            @else
-                <x-empty icon="megaphone" compact>Calls open to staff appear here.</x-empty>
-            @endif
-        </x-card>
-    </div>
+            </section>
+        </div>
+    @endif
+
+    @if($calls->isNotEmpty())
+        <section aria-labelledby="calls-title">
+            <div class="flex items-end justify-between gap-4">
+                <div><h2 id="calls-title" class="text-[17px] font-semibold tracking-[-0.015em]">{{ $applications->isEmpty() ? 'Open calls' : 'Also open to you' }}</h2><p class="mt-0.5 text-[13px] text-muted-foreground">Calls you have not applied to, the first to close first</p></div>
+                <a href="{{ route('dashboard') }}" class="shrink-0 text-[13.5px] font-medium text-primary hover:underline">Every open call</a>
+            </div>
+            <ul class="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">@foreach($calls as $call)<li><x-call-row :call="$call" /></li>@endforeach</ul>
+        </section>
+    @endif
 </div>
 @endsection

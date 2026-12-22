@@ -56,7 +56,7 @@ class SubmissionsController extends Controller implements HasMiddleware
         // Grouped by call (newest first) when showing all; within a call, what needs GMU first, then the latest activity.
         $query->when($all, fn ($q) => $q->orderByDesc('seed_call_id'))->orderByRaw($needs)->latest('updated_at');
 
-        $counts = SeedApplication::when($call, fn ($q) => $q->where('seed_call_id', $call->id))
+        $counts = SeedApplication::where('pi_id', '!=', $request->user()->id)->when($call, fn ($q) => $q->where('seed_call_id', $call->id))
             ->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
 
         return view('seed.submissions-index', [
@@ -104,7 +104,8 @@ class SubmissionsController extends Controller implements HasMiddleware
     /** Submissions in a call (or every call), filtered as the list is. Drafts stay with applicants unless asked for. */
     private function scoped(?SeedCall $call, ?string $filter, string $search)
     {
-        $query = SeedApplication::query()->when($call, fn ($q) => $q->where('seed_call_id', $call->id));
+        // Their own is left out: the list names its reviewers, whom an applicant never knows.
+        $query = SeedApplication::where('pi_id', '!=', auth()->id())->when($call, fn ($q) => $q->where('seed_call_id', $call->id));
 
         if ($filter && isset(self::FILTERS[$filter])) {
             $query->whereIn('status', self::FILTERS[$filter][1]);

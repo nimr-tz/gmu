@@ -20,7 +20,7 @@ class ResearcherProfileController extends Controller
         }
 
         // GMU staff see the full list, with the grants each person has led.
-        $base = fn() => User::whereHas('role', fn($q) => $q->whereIn('name', ['pi', 'research_scientist']))
+        $base = fn() => User::holding(['pi', 'research_scientist'])
             ->where('is_active', true);
         $led = fn($q) => $q->whereHas('award');
 

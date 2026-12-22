@@ -82,7 +82,7 @@ class ProposalsController extends Controller
         $this->authorize('create', Proposal::class);
 
         $calls = FundingCall::where('status', 'open')->orderBy('deadline')->get();
-        $pis   = User::whereHas('role', fn($q) => $q->whereIn('name', ['pi', 'research_scientist']))
+        $pis   = User::holding(['pi', 'research_scientist'])
             ->where('is_active', true)->orderBy('name')->get();
 
         $selectedCall = $request->funding_call_id
@@ -148,7 +148,7 @@ class ProposalsController extends Controller
 
         // Colleagues who could join the team: researchers not already on it.
         $availableMembers = $canManage
-            ? User::whereHas('role', fn($q) => $q->whereIn('name', User::RESEARCH_ROLES))
+            ? User::holding(User::RESEARCH_ROLES)
                 ->where('is_active', true)
                 ->where('id', '!=', $proposal->lead_pi_id)
                 ->whereNotIn('id', $proposal->teamMembers->pluck('user_id'))
@@ -167,9 +167,9 @@ class ProposalsController extends Controller
         $this->authorize('update', $proposal);
 
         $calls = FundingCall::where('status', 'open')->orWhere('id', $proposal->funding_call_id)->orderBy('deadline')->get();
-        $pis   = User::whereHas('role', fn($q) => $q->whereIn('name', ['pi', 'research_scientist']))
+        $pis   = User::holding(['pi', 'research_scientist'])
             ->where('is_active', true)->orderBy('name')->get();
-        $officers = User::whereHas('role', fn($q) => $q->whereIn('name', ['coordinator', 'planning_officer']))
+        $officers = User::holding(['coordinator', 'planning_officer'])
             ->where('is_active', true)->orderBy('name')->get();
 
         return view('proposals.edit', compact('proposal', 'calls', 'pis', 'officers'));
@@ -298,7 +298,7 @@ class ProposalsController extends Controller
                 continue;
             }
 
-            $reviewers = User::whereHas('role', fn($q) => $q->where('name', $role))
+            $reviewers = User::holding($role)
                 ->where('is_active', true)
                 ->where('id', '!=', $proposal->lead_pi_id)
                 ->get();

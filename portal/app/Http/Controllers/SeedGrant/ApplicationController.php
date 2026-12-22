@@ -46,7 +46,7 @@ class ApplicationController extends Controller
         }
 
         // Several: the dashboard lists them all (the owner dropped the separate list page).
-        return redirect()->to(route('dashboard') . '#applications');
+        return redirect()->to(route('my-grants') . '#applications');
     }
 
     public function show(Request $request, SeedApplication $application)
@@ -96,14 +96,19 @@ class ApplicationController extends Controller
         $application->load(['call', 'budgetItems', 'documents', 'rounds.reviews.assignment', 'pi']);
 
         $stage = $application->stage();
+        $round = $application->roundAwaitingResponse();
+        $problems = $this->workflow->completenessProblems($application, $stage);
+        if ($round && blank($round->response)) {
+            $problems = ['response' => 'Write your response to the reviewers.'] + $problems;
+        }
 
         return view('seed.application-edit', [
             'application' => $application,
             'stage'       => $stage,
             'sections'    => $application->call->form()->sections($stage),
             'form'        => $application->call->form(),
-            'problems'    => $this->workflow->completenessProblems($application, $stage),
-            'round'       => $application->roundAwaitingResponse(),
+            'problems'    => $problems,
+            'round'       => $round,
         ]);
     }
 
@@ -115,7 +120,10 @@ class ApplicationController extends Controller
         $this->authorize('update', $application);
         $this->save($request, $application);
 
-        return redirect()->route('seed.applications.edit', $application)->with('success', 'Saved.');
+        // "Check and submit" saves what is on screen first, then opens the check on it.
+        return $request->boolean('check')
+            ? redirect()->route('seed.applications.edit', [$application, 'check' => 1])
+            : redirect()->route('seed.applications.edit', $application)->with('success', 'Saved.');
     }
 
     public function submit(Request $request, SeedApplication $application)
@@ -176,6 +184,7 @@ class ApplicationController extends Controller
         $data = $request->validate($sectionRules + $choiceRules + [
             'title'                         => ['nullable', 'string', 'max:255'],
             'references'                    => ['nullable', 'string', 'max:20000'],
+            'response'                      => ['nullable', 'string', 'max:10000'],
             'mentor_name'                   => ['nullable', 'string', 'max:255'],
             'mentor_designation'            => ['nullable', 'string', 'max:255'],
             'mentor_centre'                 => ['nullable', 'string', 'max:255'],
@@ -231,6 +240,11 @@ class ApplicationController extends Controller
 
         $application->{$stage} = array_merge($existing, $sections);
         $application->save();
+
+        // The answer to the reviewers is kept as a draft with the round; nobody else sees it until it is sent (responded_at).
+        if ($request->has('response')) {
+            $application->roundAwaitingResponse()?->update(['response' => trim((string) ($data['response'] ?? '')) ?: null]);
+        }
 
         if ($request->has('budget')) {
             $this->workflow->saveBudget($application, $stage, $data['budget'] ?? []);

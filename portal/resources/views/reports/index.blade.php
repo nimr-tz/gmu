@@ -26,6 +26,9 @@
 @section('band', DonorLook::band($user))
 
 @section('content')
+@if(\App\Support\StaffNav::viewing())
+    @include('reports.staff-index')
+@else
 <x-page-header :title="$title" :description="$mine ? 'Reports owed to donors for the awards you lead' : 'Technical and financial reports owed to donors · created from each award’s reporting schedule'">
     @can('create', App\Models\Report::class)
         @unless($mine)
@@ -95,4 +98,5 @@
         @endif
     @endif
 </section>
+@endif
 @endsection

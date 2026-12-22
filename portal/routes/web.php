@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\CallsController;
 use App\Http\Controllers\DonorsController;
@@ -37,6 +38,11 @@ Route::get('/', function () {
 Route::middleware(['auth'])->group(function () {
 
     Route::get('/dashboard',  [DashboardController::class,  'index'])->name('dashboard');
+    Route::get('/my-grants',  [DashboardController::class,  'mine'])->name('my-grants');
+    // Someone with several roles takes up another (App\Support\RoleSwitch).
+    Route::get('/work-as/{role}', [SettingsController::class, 'workAs'])->name('work-as');
+    Route::get('/settings',   [SettingsController::class, 'edit'])->name('settings.edit');
+    Route::patch('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::get('/notifications', [NotificationsController::class, 'index'])->name('notifications.index');
     Route::patch('/notifications/read-all', [NotificationsController::class, 'markAllRead'])->name('notifications.read-all');
     Route::get('/notifications/{notification}/open', [NotificationsController::class, 'open'])->name('notifications.open');
@@ -83,7 +89,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('submissions', [SeedGrant\SubmissionsController::class, 'index'])->name('submissions.index');
         Route::get('submissions/export', [SeedGrant\SubmissionsController::class, 'export'])->name('submissions.export');
         Route::get('screening/{call}',   [SeedGrant\SubmissionsController::class, 'screeningQueue'])->name('screening.queue');
-        Route::scopeBindings()->prefix('submissions/{application}')->name('submissions.')->group(function () {
+        Route::scopeBindings()->middleware('not-own')->prefix('submissions/{application}')->name('submissions.')->group(function () {
             Route::get('/',                             [SeedGrant\SubmissionsController::class, 'show'])->name('show');
             Route::get('screening',                     [SeedGrant\SubmissionsController::class, 'screening'])->name('screening');
             Route::post('screen',                       [SeedGrant\SubmissionsController::class, 'screen'])->name('screen');
@@ -97,13 +103,13 @@ Route::middleware(['auth'])->group(function () {
             Route::post('signed-agreement',             [SeedGrant\SubmissionsController::class, 'uploadSignedAgreement'])->name('signed-agreement');
         });
         Route::get('ranking',        [SeedGrant\RankingController::class, 'index'])->name('ranking');
-        Route::get('ranking/{application}', [SeedGrant\RankingController::class, 'panel'])->whereNumber('application')->name('ranking.panel');
+        Route::get('ranking/{application}', [SeedGrant\RankingController::class, 'panel'])->whereNumber('application')->middleware('not-own')->name('ranking.panel');
         Route::post('ranking/send',  [SeedGrant\RankingController::class, 'send'])->name('ranking.send');
 
         // GMU sign-off, DRCP and the Director General
         Route::get('approvals',                    [SeedGrant\ApprovalsController::class, 'index'])->name('approvals.index');
-        Route::get('approvals/{application}',      [SeedGrant\ApprovalsController::class, 'show'])->name('approvals.show');
-        Route::post('approvals/{application}',     [SeedGrant\ApprovalsController::class, 'decide'])->name('approvals.decide');
+        Route::get('approvals/{application}',      [SeedGrant\ApprovalsController::class, 'show'])->middleware('not-own')->name('approvals.show');
+        Route::post('approvals/{application}',     [SeedGrant\ApprovalsController::class, 'decide'])->middleware('not-own')->name('approvals.decide');
 
         // Reviewers
         Route::get('reviews',                      [SeedGrant\ReviewsController::class, 'index'])->name('reviews.index');

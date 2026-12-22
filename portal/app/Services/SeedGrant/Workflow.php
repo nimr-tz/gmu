@@ -271,7 +271,7 @@ class Workflow
         $named = $this->sectionPhrase($sections);
         [$title, $message] = match ($result) {
             'eligible'   => ['Your concept note passed screening',
-                             'GMU found ' . $application->reference . ' eligible and complete. It now goes to reviewers.'],
+                             'GMU found ' . $application->reference . ' eligible and complete. GMU now sends it to two reviewers, who read it without your name. You will hear here and by email when GMU decides.'],
             'return'     => ['GMU has asked for changes to ' . $named,
                              'GMU returned ' . $application->reference . ' for you to correct ' . $named . ' and submit again: ' . $note],
             'ineligible' => ['Your concept note is not eligible',
@@ -430,7 +430,7 @@ class Workflow
         if ($user->hasAnyRole(['drcp', 'dg'])) {
             return 'the DRCP and the Director General approve the results, so they do not review.';
         }
-        if ($user->isSystemAdmin()) {
+        if ($user->isOnlySystemAdmin()) {
             return 'a System administrator account takes no part in calls.';
         }
         if (SeedApplication::where('seed_call_id', $application->seed_call_id)->where('pi_id', $user->id)->exists()) {
@@ -444,7 +444,8 @@ class Workflow
     public function excludedReviewerIds(SeedApplication $application)
     {
         return SeedApplication::where('seed_call_id', $application->seed_call_id)->pluck('pi_id')
-            ->merge(User::whereHas('role', fn ($q) => $q->whereIn('name', ['drcp', 'dg', \App\Models\Role::ADMIN]))->pluck('id'))
+            ->merge(User::holding(['drcp', 'dg'])->pluck('id'))
+            ->merge(User::holding(\App\Models\Role::ADMIN)->get()->filter->isOnlySystemAdmin()->pluck('id'))
             ->unique()->values();
     }
 
@@ -578,7 +579,7 @@ class Workflow
                 $existing ? $existing->update($fields) : $application->assignments()->create($fields + ['stage' => 'concept', 'reviewer_id' => $user->id]);
 
                 $this->tell($user, 'seed_review', 'Review request: ' . $application->reference,
-                    'GMU has asked you to review ' . ($application->call->form()->scored('concept') ? 'and score ' : '') . 'a seed grant concept note as Reviewer ' . $label . '. ' . $this->timeGiven($ends) . ' If you cannot review it, say so on the review page so GMU can ask someone else.', $application);
+                    'GMU has asked you to review ' . ($application->call->form()->scored('concept') ? 'and mark ' : '') . 'a seed grant concept note as Reviewer ' . $label . '. ' . $this->timeGiven($ends) . ' If you cannot review it, say so on the review page so GMU can ask someone else.', $application);
             }
 
             $application->status = SeedGrant::CONCEPT_REVIEW;
@@ -888,9 +889,12 @@ class Workflow
             SeedGrant::RECOMMENDED => [
                 'Recommended for funding: ' . $application->reference,
                 'The review panel recommends your proposal. It now goes for institutional approval.'],
+            SeedGrant::CONCEPT_DECLINED => [
+                'Not shortlisted: ' . $application->reference,
+                'GMU has decided not to shortlist your concept note.' . ($note ? ' ' . $note : '') . ' The reviewers’ comments are on the application page. Thank you for applying.'],
             default => [
                 'Decision on ' . $application->reference,
-                'Your ' . $stage . ' was not taken forward.' . ($note ? ' ' . $note : '')],
+                'Your full proposal was not taken forward.' . ($note ? ' ' . $note : '')],
         };
         $this->tell($application->pi, 'seed_decision', $title, $message, $application);
     }
@@ -1130,7 +1134,7 @@ class Workflow
     {
         $years = ($call ?? SeedCall::current())?->form()->serviceYears();
         $problems = [];
-        if ($pi->isSystemAdmin()) {
+        if ($pi->isOnlySystemAdmin()) {
             return ['A System administrator account cannot apply. Ask for the Staff role to apply.'];
         }
         if (! $pi->employment_type) {
@@ -1407,7 +1411,7 @@ class Workflow
     private function usersWithRole(string|array $roles)
     {
         return User::where('is_active', true)
-            ->whereHas('role', fn ($q) => $q->whereIn('name', (array) $roles))
+            ->holding($roles)
             ->get();
     }
 

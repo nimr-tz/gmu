@@ -24,7 +24,7 @@
 
 @section('title', $user->name)
 @section('context', ($own ? 'Account · Researcher profile' : 'Resources · Researcher profiles · ' . $user->name))
-@section('band', $own ? 'bg-blue-700' : DonorLook::band($viewer))
+@section('band', $own ? 'bg-primary' : DonorLook::band($viewer))
 
 @section('content')
 <x-page-header :title="$display" :description="collect([$position, $centre])->filter()->implode(' · ')">

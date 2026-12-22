@@ -19,11 +19,14 @@
     $searching = request('search') || request('donor_id') || $filter;
 @endphp
 
-@section('title', 'Funding calls')
-@section('context', 'Donor funding · Funding calls')
+@section('title', \App\Support\StaffNav::viewing() ? 'Donor calls' : 'Funding calls')
+@section('context', \App\Support\StaffNav::viewing() ? 'Calls · Donor calls' : 'Donor funding · Funding calls')
 @section('band', DonorLook::band(auth()->user()))
 
 @section('content')
+@if(\App\Support\StaffNav::viewing())
+    @include('calls.staff-index')
+@else
 <x-page-header title="Funding calls"
     :description="'Outside funding opportunities recorded by GMU' . ($counts['open'] ? ' · ' . $counts['open'] . ' open now' : '')">
     @can('create', App\Models\FundingCall::class)
@@ -109,4 +112,5 @@
         @endif
     @endif
 </section>
+@endif
 @endsection

@@ -104,7 +104,7 @@
         @endif
 
         <div class="grid items-start gap-10 xl:grid-cols-[minmax(0,1fr)_360px]">
-            <div class="flex flex-col gap-11">
+            <div class="flex min-w-0 flex-col gap-11">
                 @if($form->aboutParagraphs())
                     <section class="flex flex-col gap-3">
                         <h2 class="text-[19px] font-semibold tracking-[-0.015em]">Why this call exists</h2>

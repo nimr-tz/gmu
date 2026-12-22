@@ -11,7 +11,6 @@ use App\Models\Report;
 use App\Models\Seed\SeedApplication;
 use App\Models\Seed\SeedCall;
 use App\Models\User;
-use App\Services\AI\ComplianceRiskEngine;
 use App\Services\SeedGrant\Workflow;
 use App\Support\ApplicantView;
 use App\Support\Days;
@@ -20,6 +19,8 @@ use App\Support\DonorLook;
 use App\Support\GmuDesk;
 use App\Support\GmuWaiting;
 use App\Support\SeedGrant as S;
+use App\Support\StaffDesk;
+use App\Support\StaffNav;
 use Illuminate\Support\Collection;
 
 /**
@@ -33,26 +34,53 @@ use Illuminate\Support\Collection;
  */
 class DashboardController extends Controller
 {
-    public function index(ComplianceRiskEngine $riskEngine, Workflow $workflow)
+    public function index(Workflow $workflow)
     {
         $user = auth()->user();
+
+        if (\App\Support\RoleSwitch::startsAtReviews($user)) {
+            return redirect()->route('seed.reviews.index');
+        }
 
         // The System administrator has no grant pages: People and roles is their home.
         if ($user->isSystemAdmin()) {
             return redirect()->route('admin.users.index');
         }
 
-        if (! config('gmu.external_grants')) {
-            return app(SeedGrant\DashboardController::class)->render($user);
+        // Staff: what is happening in the portal, theirs or not; their own work is on My grants.
+        if (StaffNav::isStaff($user)) {
+            return $this->staff($user);
         }
 
-        if (in_array($user->role?->name, User::RESEARCH_ROLES, true) && \App\Support\RoleSwitch::startsAtReviews($user)) {
-            return redirect()->route('seed.reviews.index');
+        return config('gmu.external_grants')
+            ? $this->office($user, $workflow)
+            : app(SeedGrant\DashboardController::class)->render($user);
+    }
+
+    /** My grants: a staff member's own applications, proposals and awards. */
+    public function mine()
+    {
+        $user = auth()->user();
+        if (! StaffNav::isStaff($user)) {
+            return redirect()->route('dashboard');
         }
 
-        return in_array($user->role?->name, User::RESEARCH_ROLES, true)
-            ? $this->myGrants($user, $riskEngine)
-            : $this->office($user, $workflow);
+        return config('gmu.external_grants') ? $this->myGrants($user) : app(SeedGrant\DashboardController::class)->render($user);
+    }
+
+    private function staff(User $user)
+    {
+        $calls = StaffDesk::openCalls();
+
+        return view('dashboard.staff', [
+            'user'     => $user,
+            'calls'    => $calls,
+            'timeline' => StaffDesk::timeline($calls),
+            'mine'     => StaffNav::applications($user),
+            'standing' => StaffDesk::standing(),
+            'news'     => StaffDesk::news(),
+            'funded'   => StaffDesk::funded(),
+        ]);
     }
 
     // ── GMU and the office roles ─────────────────────────────────────────────
@@ -160,7 +188,7 @@ class DashboardController extends Controller
 
     // ── Staff: My grants ─────────────────────────────────────────────────────
 
-    private function myGrants(User $user, ComplianceRiskEngine $riskEngine)
+    private function myGrants(User $user)
     {
         $awards = Award::withHealth()->with('donor:id,name,acronym')
             ->where('status', 'active')
@@ -173,58 +201,40 @@ class DashboardController extends Controller
         $soon = $deliverables->filter(fn ($row) => ! $row['late'] && Days::until($row['date']) <= 30);
         $late = $deliverables->where('late', true);
 
-        $flags = $awards->flatMap(fn (Award $award) => $riskEngine->analyse($award))->whereIn('level', ['high', 'medium'])->values();
-
         $currencies = $awards->pluck('currency')->unique();
         $managed = $awards->isEmpty() ? null
             : ($currencies->count() === 1 ? DonorLook::money($awards->sum('total_budget'), $currencies->first())
                 : DonorLook::money($awards->sum('base_total_budget'), \App\Support\Money::base()));
 
-        $tiles = [
-            [$awards->count() === 1 ? 'My active award' : 'My active awards', $awards->count(), $managed ? $managed . ' under management' : 'None yet', 'blue'],
-            ['Due within 30 days', $soon->count(), $soon->isNotEmpty() ? $soon->take(2)->pluck('title')->implode(' and ') : 'Nothing due', 'neutral'],
-            ['Overdue', $late->count(), $late->isNotEmpty() ? $late->take(2)->pluck('title')->implode(' and ') : 'Nothing late', 'neutral'],
-            ['Compliance flags', $flags->count(), $flags->first()['message'] ?? 'Nothing flagged', 'neutral'],
+        // What to know about their awards at a glance; nothing here before they hold one.
+        $tiles = $awards->isEmpty() ? [] : [
+            [$awards->count() === 1 ? 'My active award' : 'My active awards', $awards->count(), $managed . ' under management', 'plain'],
+            ['Due within 30 days', $soon->count(), $soon->isNotEmpty() ? $soon->take(2)->pluck('title')->implode(' and ') : 'Nothing due', $soon->isNotEmpty() ? 'warn' : 'plain'],
+            ['Overdue', $late->count(), $late->isNotEmpty() ? $late->take(2)->pluck('title')->implode(' and ') : 'Nothing late', $late->isNotEmpty() ? 'danger' : 'plain'],
         ];
 
-        // Seed grant applications and donor proposals the person leads, side by side.
-        $seed = SeedApplication::with(['call', 'rounds'])->where('pi_id', $user->id)->latest('id')->get()
-            ->map(function (SeedApplication $a) {
-                $task = ApplicantView::task($a);
-                $words = ['revise' => 'Respond to the reviewers', 'draft' => 'Submit the concept note', 'proposal' => 'Submit the full proposal', 'agreement' => 'Accept your agreement'];
-
-                return ['part' => 'seed', 'title' => $a->title, 'meta' => $a->reference . ' · ' . $a->call?->title,
-                    'url' => route('seed.applications.show', $a), 'application' => $a, 'proposal' => null,
-                    'next' => $task ? $words[$task[4]] . ($task[1] ? ' by ' . DonorLook::date($task[1]) : '') : ($a->submissionClosed() ? 'Deadline passed: see why' : null),
-                    'waiting' => $task || $a->submissionClosed() ? null : ApplicantView::waiting($a),
-                    'nextUrl' => $task ? route($task[4] === 'agreement' ? 'seed.applications.agreement' : 'seed.applications.edit', $a) : ($a->submissionClosed() ? route('seed.applications.show', $a) : null)];
-            });
-        $donor = Proposal::with('fundingCall.donor:id,name,acronym', 'approvals')
+        // Seed grant applications and donor proposals the person leads, those that need them first.
+        $seed = SeedApplication::with(['call', 'rounds'])->where('pi_id', $user->id)->latest('id')->get()->map(fn (SeedApplication $a) => StaffDesk::seedRow($a));
+        $donor = Proposal::with('fundingCall.donor:id,name,acronym', 'approvals', 'leadPi:id,name')
             ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved'),
                 'reviews as revision_reviews_count' => fn ($q) => $q->where('status', 'needs_revision'),
                 'approvals as returned_approvals_count' => fn ($q) => $q->where('status', 'returned')])
-            ->where('lead_pi_id', $user->id)->where('status', '!=', 'withdrawn')->latest('id')->get()
-            ->map(function (Proposal $p) {
-                $revise = DonorLook::proposalStage($p)[0] === 'Revision requested';
+            ->where('lead_pi_id', $user->id)->where('status', '!=', 'withdrawn')
+            ->whereDoesntHave('award', fn ($q) => $q->where('status', 'active')) // shown as an award instead
+            ->latest('id')->get()->map(fn (Proposal $p) => StaffDesk::donorRow($p));
+        $rows = $seed->concat($donor)->sortBy(fn ($row) => $row['needs'] ? 0 : ($row['over'] ? 2 : 1))->values();
 
-                return ['part' => 'donor', 'title' => $p->title, 'meta' => $p->reference() . ' · ' . ($p->fundingCall?->donor?->name ?? 'No donor'),
-                    'url' => route('proposals.show', $p), 'application' => null, 'proposal' => $p,
-                    'next' => $revise ? 'Answer the review comments' : null, 'nextUrl' => $revise ? route('proposals.show', $p) : null, 'waiting' => null];
-            });
-
-        $calls = SeedCall::where('status', 'open')->get()->filter->acceptingConceptNotes()
-            ->map(fn (SeedCall $c) => ['part' => 'seed', 'title' => $c->title, 'meta' => 'Concept notes close ' . DonorLook::date($c->concept_deadline), 'url' => route('seed.calls.show', $c), 'date' => $c->concept_deadline])
-            ->concat(FundingCall::with('donor:id,name,acronym')->where('status', 'open')->get()
-                ->filter(fn ($c) => ! $c->deadline || ! Days::isPast($c->deadline))
-                ->map(fn (FundingCall $c) => ['part' => 'donor', 'title' => $c->title, 'meta' => collect([$c->donor?->name, $c->deadline ? 'closes ' . DonorLook::date($c->deadline) : null])->filter()->implode(' · '), 'url' => route('calls.show', $c), 'date' => $c->deadline]))
-            ->sortBy(fn ($row) => $row['date']?->timestamp ?? PHP_INT_MAX)->take(5)->values();
+        // What else they could apply to: not the seed grant calls they are already in.
+        $in = $seed->map(fn ($row) => $row['application']->seed_call_id)->all();
+        $calls = StaffDesk::openCalls()->reject(fn ($c) => $c['part'] === 'seed' && in_array($c['id'], $in, true))->take(3)->values();
 
         return view('dashboard.researcher', [
             'user'         => $user,
             'centre'       => $user->researcherProfile?->research_center ?: $user->research_center,
-            'tiles'        => $awards->isNotEmpty() || $deliverables->isNotEmpty() ? $tiles : [],
-            'applications' => $seed->concat($donor)->values(),
-            'deliverables' => $deliverables->take(8),
+            'tiles'        => $tiles,
+            'applications' => $rows,
+            'deliverables' => $deliverables->take(6),
+            'late'         => $late->count(),
             'awards'       => $awards,
             'calls'        => $calls,
         ]);

@@ -31,7 +31,7 @@ class SendWeeklyDigest extends Command
 
     public function handle(Workflow $workflow): int
     {
-        $recipients = User::whereHas('role', fn ($q) => $q->whereIn('name', ['coordinator', 'planning_officer']))
+        $recipients = User::holding(['coordinator', 'planning_officer'])
             ->where('is_active', true)
             ->get();
 

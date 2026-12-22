@@ -47,8 +47,13 @@ final class DonorNav
         } elseif ($role !== 'finance_officer') {
             $donor[] = [$staff ? 'My proposals' : 'Proposals', route('proposals.index'), 'file-text', 'proposals.*', null];
         }
-        $donor[] = [$staff ? 'My awards' : 'Awards', route('awards.index'), 'award', 'awards.*', null];
-        if (! $approver) {
+        // Staff see My awards and My reports once they lead or work on an award (or while on one of
+        // those pages): before that both are empty.
+        $awards = $role !== 'pi' || request()->routeIs('awards.*', 'reports.*') || StaffNav::hasAwards($user);
+        if ($awards) {
+            $donor[] = [$staff ? 'My awards' : 'Awards', route('awards.index'), 'award', 'awards.*', null];
+        }
+        if (! $approver && $awards) {
             $late = Report::where('status', 'pending')->whereDate('due_date', '<', today())
                 ->when($staff, fn ($q) => $q->whereHas('award.proposal', fn ($p) => $p->where('lead_pi_id', $user->id)))
                 ->count();

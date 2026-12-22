@@ -9,10 +9,10 @@
 @php
     use App\Support\NotificationLook as Look;
     $user = auth()->user();
-    $band = $user->can('manage-seed-grants') ? 'bg-office' : ($user->can('approve-seed-grants') ? 'bg-indigo-700' : 'bg-blue-700');
+    $band = $user->can('manage-seed-grants') ? 'bg-office' : ($user->can('approve-seed-grants') ? 'bg-indigo-700' : 'bg-primary');
     $muted = $user->can('manage-seed-grants') ? 'text-office-bright' : ($user->can('approve-seed-grants') ? 'text-indigo-100' : 'text-blue-100');
     $tabOn = $user->can('manage-seed-grants') ? 'text-foreground' : ($user->can('approve-seed-grants') ? 'text-indigo-700' : 'text-blue-700');
-    $btn = $user->can('manage-seed-grants') ? 'bg-office hover:bg-office-deep' : ($user->can('approve-seed-grants') ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-blue-700 hover:bg-blue-800');
+    $btn = $user->can('manage-seed-grants') ? 'bg-office hover:bg-office-deep' : ($user->can('approve-seed-grants') ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-primary hover:bg-blue-700');
     $dayOf = fn ($d) => $d->isToday() ? 'Today' : ($d->isYesterday() ? 'Yesterday' : $d->format('j M Y'));
     $lastDay = null;
 @endphp
@@ -24,7 +24,7 @@
 @section('content')
 <div class="-mx-4 -mt-5 flex flex-wrap items-start justify-between gap-5 px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6 {{ $band }}">
     <div class="flex min-w-0 flex-col gap-3">
-        <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">Notifications</h1>
+        <h1 class="text-[34px] font-semibold leading-[1.12] tracking-[-0.03em] text-white">Notifications</h1>
         <p class="text-[15px] {{ $muted }}">{{ $total === 0 ? 'Nothing here yet' : ($unread ? $unread . ' unread · each one is also sent by email' : 'Everything here has been read') }}</p>
         @if($total > 0)
             <nav class="flex gap-0.5 self-start rounded-[9px] bg-white/15 p-[3px]" aria-label="Show">
@@ -44,7 +44,7 @@
 </div>
 
 <div class="-mt-[72px]">
-    <section class="max-w-[920px] overflow-hidden rounded-2xl border border-border bg-card shadow-pop">
+    <section class="overflow-hidden rounded-[18px] border border-border bg-card shadow-lift">
         @forelse($notifications as $n)
             @php
                 $day = $dayOf($n->created_at);

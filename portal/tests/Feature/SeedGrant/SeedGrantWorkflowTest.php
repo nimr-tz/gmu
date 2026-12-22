@@ -192,7 +192,7 @@ class SeedGrantWorkflowTest extends TestCase
 
         // With no date to give, staff are told who acts next.
         $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()
-            ->assertSee('With GMU')->assertSee('GMU screens it next');
+            ->assertSee('With GMU')->assertSee('GMU is screening your concept note');
 
         // GMU screening, then Reviewer A and B together: one alone cannot be sent.
         $this->actingAs($this->gmu)->post(route('seed.submissions.screen', $application), ['result' => 'eligible', 'checks' => self::YES])
@@ -211,7 +211,7 @@ class SeedGrantWorkflowTest extends TestCase
         $this->assertNotNull($due);
         $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()
             ->assertSee('Reviews due')->assertSee($due->format('j M Y'))
-            ->assertSee('GMU tells you one of two things')->assertSee('Not shortlisted')->assertDontSee('You answer the reviewers and send it again.');
+            ->assertSee('What GMU can decide')->assertSee('Not shortlisted')->assertDontSee('You answer the reviewers and send it again.');
         $this->actingAs($this->pi)->get(route('seed.calls.show', $this->call))->assertOk()
             ->assertSee('A concept note is shortlisted or not')->assertSee('Two reviewers mark it')->assertDontSee('Reviewers score it');
 
@@ -483,7 +483,11 @@ class SeedGrantWorkflowTest extends TestCase
         $this->assertSame(S::DRAFT, $application->status);
         $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk()
             ->assertSee('GMU returned your concept note for correction')->assertSee('Your mentor must be NIMR staff.')
-            ->assertSee(S::RETURNED_LABEL)->assertDontSee(S::STATUS_LABELS[S::DRAFT]);
+            ->assertSee(S::RETURNED_LABEL)->assertDontSee(S::STATUS_LABELS[S::DRAFT])->assertDontSee('Not submitted yet');
+        // Its own page says the same, with no date once that has passed.
+        $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()
+            ->assertSee('GMU returned your concept note for correction')->assertSee('Your mentor must be NIMR staff.')
+            ->assertSee('Make the change and submit it again.')->assertDontSee('Not submitted yet');
         $this->assertSame('warn', $application->statusTone());
 
         // A returned note may come back even after the deadline has passed.
@@ -553,12 +557,12 @@ class SeedGrantWorkflowTest extends TestCase
             $this->actingAs($this->pi)->get($page)->assertOk()->assertSee('02:02:59:59');
             $this->actingAs($this->gmu)->get($page)->assertOk()->assertSee('02:02:59:59');
         }
-        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()->assertSee('02:02:59:59');
+        $this->actingAs($this->pi)->get(route('my-grants'))->assertOk()->assertSee('02:02:59:59');
 
         // With a draft, "Needs you" counts down too; inside the last day the days drop off.
         $this->actingAs($this->pi)->post(route('seed.apply'))->assertRedirect();
         $this->travelTo(Carbon::parse('2026-11-30 13:00', 'Africa/Dar_es_Salaam'));
-        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()->assertSee('Needs you')->assertSee('10:59:59');
+        $this->actingAs($this->pi)->get(route('my-grants'))->assertOk()->assertSee('Needs you')->assertSee('10:59:59');
 
         // Once it has closed, no countdown is shown.
         $this->travelTo(Carbon::parse('2026-12-01 08:00', 'Africa/Dar_es_Salaam'));
@@ -656,10 +660,10 @@ class SeedGrantWorkflowTest extends TestCase
 
         // Their page says so, with nothing to press, and the dashboard no longer asks them to write.
         $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()
-            ->assertSee('The concept note deadline has passed')->assertSee('Concept notes closed')->assertSee('end of 30 Nov 2026')
+            ->assertSee('The concept note deadline has passed')->assertSee('end of 30 Nov 2026')
             ->assertDontSee('Continue writing');
         // The dashboard says they missed it, not that nothing needs them, and promises no shortlist.
-        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()
+        $this->actingAs($this->pi)->get(route('my-grants'))->assertOk()
             ->assertDontSee('Continue writing')->assertDontSee('Send it now')
             ->assertSee('wasn’t submitted before the deadline, 30 Nov 2026', false)
             ->assertSee('Deadline passed 30 Nov')->assertSee('No open applications')
@@ -686,7 +690,7 @@ class SeedGrantWorkflowTest extends TestCase
         $this->assertSame(S::SHORTLISTED, $application->fresh()->status);
 
         $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()
-            ->assertSee('The full proposal deadline has passed')->assertDontSee('Write full proposal');
+            ->assertSee('The full proposal deadline has passed')->assertDontSee('Write your full proposal');
 
         // Before the deadline it is open as usual.
         $this->call->update(['proposal_deadline' => now()->addWeek()]);
@@ -720,13 +724,46 @@ class SeedGrantWorkflowTest extends TestCase
 
         // On the due day itself the response is not late yet.
         $this->travelTo(Carbon::parse('2026-12-10 16:00', 'Africa/Dar_es_Salaam'));
-        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()
+        $this->actingAs($this->pi)->get(route('my-grants'))->assertOk()
             ->assertSee('Revision due')->assertSee('Today')->assertDontSee('This date has passed');
 
         // The day after, it says so plainly.
         $this->travelTo(Carbon::parse('2026-12-11 08:00', 'Africa/Dar_es_Salaam'));
-        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()
+        $this->actingAs($this->pi)->get(route('my-grants'))->assertOk()
             ->assertSee('Late')->assertSee('This date has passed');
+    }
+
+    /** Saving while answering the reviewers used to throw the typed answer away (22 Dec 2026). */
+    public function test_an_unsent_response_is_kept_when_saved_and_only_the_applicant_sees_it(): void
+    {
+        $application = $this->applyAndSubmitConcept();
+        $application->forceFill(['status' => S::PROPOSAL_REVISION, 'proposal' => ['x' => ''], 'proposal_submitted_at' => now()])->save();
+        $round = $application->rounds()->create(['stage' => 'proposal', 'number' => 1, 'decision' => 'revise', 'decision_note' => 'Name a framework.',
+            'response_due_at' => now()->addWeek(), 'decided_by' => $this->gmu->id, 'decided_at' => now()]);
+
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk()->assertSee('Write your response to the reviewers.');
+        $this->actingAs($this->pi)->put(route('seed.applications.update', $application), ['response' => 'We now name RE-AIM.'])->assertSessionHasNoErrors();
+        $this->assertSame('We now name RE-AIM.', $round->fresh()->response);
+        $this->assertNull($round->fresh()->responded_at);
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk()->assertSee('We now name RE-AIM.')->assertDontSee('Write your response to the reviewers.');
+        $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()->assertDontSee('We now name RE-AIM.');
+        $this->actingAs($this->gmu)->get(route('seed.submissions.show', $application))->assertOk()->assertDontSee('We now name RE-AIM.');
+        $this->assertSame(S::PROPOSAL_REVISION, $application->fresh()->status);
+    }
+
+    public function test_check_and_submit_saves_first_and_the_list_of_sections_agrees_with_the_check(): void
+    {
+        $application = app(\App\Services\SeedGrant\Workflow::class)->start($this->pi, $this->call);
+        // Saved with "Check and submit": what was on screen is kept, and the check opens on the way back.
+        $this->actingAs($this->pi)->put(route('seed.applications.update', $application), ['title' => 'A short title', 'check' => '1'])
+            ->assertRedirect(route('seed.applications.edit', [$application, 'check' => 1]));
+        $page = $this->actingAs($this->pi)->get(route('seed.applications.edit', [$application, 'check' => 1]))->assertOk()
+            ->assertSee('check: true', false)->assertSee('Almost there')->assertSee('Add your budget.')->assertSee('href="#budget"', false);
+        $this->assertStringContainsString('1 of 15 done', preg_replace('/\s+/', ' ', $page->getContent()));
+
+        // A budget outside the range is a gap in the check, so it is not ticked in the list either.
+        $this->actingAs($this->pi)->put(route('seed.applications.update', $application), ['title' => 'A short title', 'budget' => [['item' => 'Travel', 'amount' => '10']]]);
+        $this->actingAs($this->pi)->get(route('seed.applications.edit', $application))->assertOk()->assertSee('1 of 15 done');
     }
 
     public function test_applicants_in_the_call_and_the_approvers_cannot_review(): void
@@ -760,7 +797,7 @@ class SeedGrantWorkflowTest extends TestCase
         $application = $this->applyAndSubmitConcept();
 
         $this->actingAs($this->gmu)->get(route('dashboard'))->assertOk()->assertSee('1 task waits on GMU')->assertSee($application->reference);
-        $this->actingAs($this->pi)->get(route('dashboard'))->assertOk()->assertSee('Your applications')->assertSee('Needs you');
+        $this->actingAs($this->pi)->get(route('my-grants'))->assertOk()->assertSee('Your applications')->assertSee('Needs you');
 
         $drcp = User::whereHas('role', fn ($q) => $q->where('name', 'drcp'))->first();
         $this->actingAs($drcp)->get(route('dashboard'))->assertRedirect(route('seed.approvals.index'));

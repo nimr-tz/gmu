@@ -24,6 +24,9 @@
 @section('band', DonorLook::band($user))
 
 @section('content')
+@if(\App\Support\StaffNav::viewing())
+    @include('library.staff-index')
+@else
 <x-page-header title="Proposal library" :description="'Reusable text for proposal writing' . (array_sum($counts) ? ' · copy a block, then adapt it to the call' : '')">
     @can('create', App\Models\LibraryItem::class)
         <x-slot:actions>
@@ -91,4 +94,5 @@
         @endif
     @endif
 </section>
+@endif
 @endsection

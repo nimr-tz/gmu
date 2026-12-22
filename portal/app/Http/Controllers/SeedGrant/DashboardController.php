@@ -31,10 +31,6 @@ class DashboardController extends Controller
             ->where('pi_id', $user->id)->latest('id')->get();
 
         $reviewing = SeedReviewerAssignment::where('reviewer_id', $user->id)->whereNull('removed_at')->exists();
-        if (\App\Support\RoleSwitch::startsAtReviews($user)) {
-            return redirect()->route('seed.reviews.index');
-        }
-
         $calls = SeedCall::where('status', '!=', 'draft')->orderBy('concept_deadline')->get();
 
         return view('seed.dashboard-applicant', [

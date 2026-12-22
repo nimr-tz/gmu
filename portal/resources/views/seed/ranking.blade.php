@@ -93,6 +93,10 @@
             </section>
         @endif
 
+        @if($own)
+            <p class="flex items-center gap-2.5 rounded-2xl bg-card px-5 py-3 text-[13.5px] text-gray-700 shadow-lift ring-1 ring-border"><x-icon name="info" class="size-4 shrink-0 text-office" />Your own application in this call is left out here. Someone else in GMU has to handle it.</p>
+        @endif
+
         @if($rows->isEmpty())
             <section class="rounded-2xl bg-card px-6 py-16 text-center shadow-lift ring-1 ring-border">
                 <span class="mx-auto grid size-12 place-items-center rounded-2xl bg-office-soft text-office"><x-icon name="list-ordered" class="size-5" /></span>

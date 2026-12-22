@@ -70,17 +70,13 @@
 @section('band', DonorLook::band($user))
 
 @section('content')
-<header class="mb-[18px] flex flex-col gap-2">
-    <div class="flex flex-wrap items-center gap-2">
+<x-record-header :title="$proposal->title">
+    <x-slot:chips>
         @if($call?->theme)<span class="inline-flex h-5 items-center rounded-md px-[7px] text-xs font-semibold {{ DonorLook::theme($call->theme) }}">{{ DonorLook::themeShort($call->theme) }}</span>@endif
         <span class="font-mono text-xs text-muted-foreground">{{ $proposal->reference() }}</span>
         <x-badge :tone="$stTone" dot>{{ $stLabel }}</x-badge>
-    </div>
-    <div class="max-w-[820px]">
-        <h1 class="text-[22px] font-semibold leading-[30px] tracking-tight">{{ $proposal->title }}</h1>
-        <p class="text-[13.5px] text-muted-foreground">{{ collect(['Lead PI ' . ($proposal->leadPi?->name ?? 'not set'), $call?->donor?->name, $amount])->filter()->implode(' · ') }}</p>
-    </div>
-</header>
+    </x-slot:chips>
+    <x-slot:description>{{ collect(['Lead PI ' . ($proposal->leadPi?->name ?? 'not set'), $call?->donor?->name, $amount])->filter()->implode(' · ') }}</x-slot:description>
 
 @if($turn)
     <div class="mb-[18px] flex flex-wrap gap-2">
@@ -121,6 +117,7 @@
         @endif
     </div>
 @endif
+</x-record-header>
 
 <div class="flex flex-wrap items-start gap-4">
     <div class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
@@ -169,7 +166,7 @@
                     </div>
                 </x-slot:actions>
             @endif
-            <div class="overflow-x-auto">
+            <div class="relative overflow-x-auto">
                 <table class="data-table min-w-[560px]">
                     <thead><tr><th class="w-1/2">Colleague</th><th class="w-1/4">Role</th><th class="w-1/4">Centre</th>@if($canManage)<th class="w-10"><span class="sr-only">Remove</span></th>@endif</tr></thead>
                     <tbody>
@@ -224,7 +221,7 @@
             @if($proposal->documents->isEmpty())
                 <x-empty icon="file" compact>The proposal narrative, budget and letters appear here as the team uploads them, each with its version.</x-empty>
             @else
-                <div class="overflow-x-auto">
+                <div class="relative overflow-x-auto">
                     <table class="data-table min-w-[560px]">
                         <thead><tr><th class="w-[46%]">Document</th><th class="w-[12%]">Version</th><th class="w-[22%]">Uploaded by</th><th class="w-[20%]">Date</th>@if($canManage)<th class="w-10"><span class="sr-only">Remove</span></th>@endif</tr></thead>
                         <tbody>
@@ -254,7 +251,7 @@
         </x-card>
 
         <x-card title="Internal review" description="Three tracks run side by side. The proposal goes to the DRCP when all three support it." flush>
-            <div class="overflow-x-auto">
+            <div class="relative overflow-x-auto">
                 <table class="data-table min-w-[700px]">
                     <thead><tr><th class="w-[14%]">Track</th><th class="w-[20%]">Reviewer</th><th class="w-[16%]">Decision</th><th class="w-[10%]">Score</th><th>Comments</th></tr></thead>
                     <tbody>

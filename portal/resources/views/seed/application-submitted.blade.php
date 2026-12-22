@@ -28,7 +28,7 @@
 @endphp
 
 @section('title', 'Submitted')
-@section('context', 'My application · ' . $application->reference . ' · Submitted')
+@section('context', 'My grants · ' . $application->reference . ' · Submitted')
 @section('topbar-colour', 'bg-primary')
 
 @section('content')
@@ -74,7 +74,7 @@
                 <p class="text-pretty text-[13.5px] leading-normal text-blue-700">You will hear from GMU in your notifications and by email at {{ $application->pi->email }} at each next step.</p>
             </section>
             <div class="flex flex-col gap-2">
-                <a href="{{ route('dashboard') }}" class="flex h-[42px] items-center justify-center gap-2 rounded-lg bg-foreground text-sm font-medium text-white hover:bg-gray-800">Back to dashboard <x-icon name="arrow-right" class="size-4" /></a>
+                <a href="{{ route('dashboard') }}" class="flex h-[42px] items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-white hover:bg-blue-700">Back to dashboard <x-icon name="arrow-right" class="size-4" /></a>
                 <a href="{{ route('seed.applications.show', $application) }}" class="flex h-[42px] items-center justify-center rounded-lg border border-input bg-card text-sm font-medium text-foreground hover:bg-muted">Open my application</a>
             </div>
         </div>

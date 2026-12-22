@@ -25,6 +25,9 @@
 @section('band', DonorLook::band($user))
 
 @section('content')
+@if(\App\Support\StaffNav::viewing())
+    @include('donor-policies.staff-index')
+@else
 <x-page-header title="Donor policies and guidelines" :description="'The current rules and templates for each donor' . (array_sum($counts) ? ' · read these before you write a proposal' : '')">
     @can('create', App\Models\DonorPolicy::class)
         <x-slot:actions>
@@ -103,4 +106,5 @@
         @endif
     @endif
 </section>
+@endif
 @endsection

@@ -58,11 +58,12 @@ final class SeedGrant
     public const RETURNED_LABEL = 'Returned for correction';
 
     /** Pill colour per status: blue done/positive, amber waiting on someone, red stopped, grey in progress. */
+    // The semantic tones: neutral (in progress), review, ok, warn, danger, award.
     public const STATUS_TONES = [
-        self::DRAFT => '', self::SUBMITTED => '', self::SCREENED => 'info',
-        self::INELIGIBLE => 'danger', self::CONCEPT_REVIEW => 'navy', self::CONCEPT_REVISION => 'warn',
-        self::CONCEPT_DECLINED => 'danger', self::SHORTLISTED => 'ok', self::PROPOSAL_SUBMITTED => 'info',
-        self::PROPOSAL_REVIEW => 'navy', self::PROPOSAL_REVISION => 'warn', self::NOT_RECOMMENDED => 'danger',
+        self::DRAFT => 'neutral', self::SUBMITTED => 'neutral', self::SCREENED => 'neutral',
+        self::INELIGIBLE => 'danger', self::CONCEPT_REVIEW => 'review', self::CONCEPT_REVISION => 'warn',
+        self::CONCEPT_DECLINED => 'danger', self::SHORTLISTED => 'ok', self::PROPOSAL_SUBMITTED => 'neutral',
+        self::PROPOSAL_REVIEW => 'review', self::PROPOSAL_REVISION => 'warn', self::NOT_RECOMMENDED => 'danger',
         self::RECOMMENDED => 'ok', self::WITH_DRCP => 'warn', self::WITH_DG => 'warn', self::APPROVED => 'ok',
         self::AGREEMENT_ISSUED => 'warn', self::AGREEMENT_ACCEPTED => 'ok', self::AWARDED => 'award',
     ];

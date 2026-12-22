@@ -159,6 +159,19 @@ class RankingTest extends TestCase
         $this->post(route('seed.submissions.decide', $note), ['decision' => 'advance', 'from' => 'ranking'])->assertSessionHasNoErrors()
             ->assertRedirect(route('seed.ranking', ['call' => $this->call->id, 'stage' => 'concept', 'show' => 'decide']));
         $this->assertSame('through', $this->row($note, 'concept')['needs']);
+
+        // Not shortlisting says so plainly to the applicant, and points to the reviewers' comments.
+        $other = $this->ladder('concept')->viewData('rows')->firstWhere('needs', 'decide')['application'] ?? null;
+        $this->assertNotNull($other, 'The demo data has another note waiting for a decision.');
+        if ($other) {
+            $this->post(route('seed.submissions.decide', $other), ['decision' => 'decline', 'decision_note' => 'No framework is named.', 'from' => 'ranking'])->assertSessionHasNoErrors();
+            $this->assertSame(S::CONCEPT_DECLINED, $other->fresh()->status);
+            $told = \App\Models\GmuNotification::where('user_id', $other->pi_id)->latest('id')->first();
+            $this->assertSame('Not shortlisted: ' . $other->reference, $told->title);
+            $this->assertStringContainsString('GMU has decided not to shortlist your concept note. No framework is named.', $told->message);
+            $this->actingAs($other->pi)->get(route('seed.applications.show', $other))->assertOk()->assertSee('Not shortlisted')->assertDontSee('Not taken forward');
+            $this->actingAs($this->gmu);
+        }
     }
 
     private function onlyGmuOpensAPanel(): void

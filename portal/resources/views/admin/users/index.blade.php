@@ -1,12 +1,20 @@
 @extends('layouts.app')
 
-{{-- Everyone with an account and their role, from the owner's "GMU Admin" design (ink band). --}}
+{{--
+    Everyone with an account and the roles they hold (the owner, 22 Dec 2026: a person may hold
+    several). The roles are the filter, on the left; each person shows all of theirs, and Change
+    roles opens the cards to tick.
+--}}
 
 @php
     use App\Support\RoleLook as R;
-    $inactive = request('status') === 'inactive';
-    $role = request('role');
-    $tab = fn ($status) => route('admin.users.index', array_filter(['status' => $status, 'search' => request('search')]));
+    $link = fn (array $query = []) => route('admin.users.index', array_filter($query + ['search' => request('search')]));
+    $tabs = [
+        [$link(), 'Everyone', $counts['total'], ! $show && ! $inactive],
+        [$link(['role' => 'none']), 'No role yet', $counts['none'], $show === 'none'],
+        [$link(['status' => 'inactive']), 'Deactivated', $counts['inactive'], $inactive],
+    ];
+    $picked = $roles->firstWhere(0, $show);
 @endphp
 
 @section('title', 'People and roles')
@@ -14,96 +22,82 @@
 @section('topbar-colour', 'bg-office')
 
 @section('content')
-<div class="-mx-4 -mt-5 flex flex-wrap items-start justify-between gap-5 bg-office px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
-    <div class="flex min-w-0 flex-col gap-2">
-        <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">People and roles</h1>
-        <p class="text-[15px] text-office-bright">{{ $total }} {{ Str::plural('account', $total) }} · {{ $sso ? 'people appear here when they first sign in with NREIMS, or when you add them' : 'accounts are created here, never by self-registration' }}</p>
+<div class="-mx-4 -mt-5 bg-office px-7 pb-[96px] pt-6 text-white lg:-mx-6 lg:-mt-6">
+    <div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        <div class="min-w-0">
+            <h1 class="text-[34px] font-semibold leading-[1.12] tracking-[-0.03em] text-white">People and roles</h1>
+            <p class="mt-2 text-[15px] text-office-bright">{{ $counts['total'] }} {{ Str::plural('person', $counts['total']) }}{{ $counts['several'] ? ', ' . $counts['several'] . ' with more than one role' : '' }}. {{ $sso ? 'People appear here when they first sign in with NREIMS, or when you add them.' : 'Accounts are created here.' }}</p>
+        </div>
+        <a href="{{ route('admin.users.create') }}" class="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-white px-5 text-[14px] font-semibold text-office hover:bg-office-soft focus-visible:ring-white"><x-icon name="user-plus" class="size-4" />{{ $sso ? 'Add a person' : 'Create an account' }}</a>
     </div>
-    <a href="{{ route('admin.users.create') }}" class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white px-3.5 text-[13px] font-semibold text-foreground hover:bg-gray-100"><x-icon name="user-plus" class="size-3.5" />{{ $sso ? 'Add a person' : 'Create an account' }}</a>
+    <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
+        <nav class="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] bg-white/15 p-[3px]" aria-label="Show">
+            @foreach($tabs as [$url, $label, $n, $on])
+                @if($on || $n)
+                    <a href="{{ $url }}" @if($on) aria-current="page" @endif class="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 text-[13px] font-medium focus-visible:ring-white {{ $on ? 'bg-white text-office' : 'text-white hover:bg-white/10' }}">{{ $label }}<span class="text-[12px] tabular-nums">{{ $n }}</span></a>
+                @endif
+            @endforeach
+        </nav>
+        <form method="GET" role="search">
+            @if($show)<input type="hidden" name="role" value="{{ $show }}">@endif
+            @if($inactive)<input type="hidden" name="status" value="inactive">@endif
+            <label class="relative flex items-center"><span class="sr-only">Search people</span><x-icon name="search" class="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
+                <input type="search" name="search" value="{{ request('search') }}" placeholder="Name, email, centre or department" class="h-[38px] w-80 max-w-full rounded-[10px] border-0 bg-white pl-9 pr-3 text-[13.5px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-office"></label>
+        </form>
+    </div>
 </div>
 
-<div class="-mt-[72px] flex flex-col gap-[18px]">
-    <div class="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]">
-        @foreach($tiles as $t)
-            @php
-                $on = $role === $t['key'];
-                $warn = $t['key'] === 'none' && $t['n'] > 0;
-            @endphp
-            <a href="{{ $on ? route('admin.users.index') : route('admin.users.index', ['role' => $t['key']]) }}" @if($on) aria-current="page" @endif
-               class="flex flex-col gap-1 rounded-[14px] border px-4 py-3.5 shadow-lift {{ $on ? 'border-office bg-office text-white' : ($warn ? 'border-danger-line bg-danger-soft text-danger-ink' : 'border-border bg-card hover:border-gray-300') }}">
-                <span class="flex items-center gap-2 text-[13px] font-medium"><span class="size-2 rounded-sm {{ $t['key'] === 'none' ? 'bg-danger' : R::dot($t['key']) }} {{ $on && $t['key'] === 'coordinator' ? 'bg-white' : '' }}"></span>{{ $t['label'] }}</span>
-                <span class="text-2xl font-semibold tracking-[-0.02em] tabular-nums">{{ $t['n'] }}</span>
+<div class="-mt-[68px] grid items-start gap-5 lg:grid-cols-[272px_minmax(0,1fr)]">
+    <nav aria-label="Roles" class="overflow-hidden rounded-[18px] border border-border bg-card p-2 shadow-lift">
+        <p class="px-2.5 pb-1.5 pt-2 text-[13px] font-medium text-muted-foreground">People by role</p>
+        @foreach($roles as [$key, $label, $n])
+            @php $on = $show === $key; @endphp
+            <a href="{{ $on ? $link() : $link(['role' => $key]) }}" @if($on) aria-current="page" @endif
+               class="flex items-center gap-3 rounded-xl px-2.5 py-2 text-[13.5px] {{ $on ? 'bg-office-soft font-semibold ring-1 ring-inset ring-office-edge' : 'hover:bg-muted' }}">
+                <x-role-mark :role="$key" size="sm" />
+                <span class="min-w-0 flex-1 leading-snug">{{ $label }}</span>
+                <span class="tabular-nums {{ $n ? 'font-semibold' : 'text-muted-foreground' }}">{{ $n }}</span>
             </a>
         @endforeach
-    </div>
+    </nav>
 
-    <section class="overflow-hidden rounded-[14px] border border-border">
-        <div class="flex flex-wrap items-center gap-2.5 border-b border-border bg-muted px-3 py-2.5">
-            <nav class="flex gap-0.5 rounded-[9px] bg-gray-200/70 p-[3px]" aria-label="Status">
-                @foreach(['Everyone' => null, 'Deactivated' => 'inactive'] as $label => $status)
-                    @php $sel = $inactive === ($status === 'inactive'); @endphp
-                    <a href="{{ $tab($status) }}" @if($sel) aria-current="page" @endif class="inline-flex h-7 items-center rounded-[7px] px-2.5 text-[13px] font-medium {{ $sel ? 'bg-card text-foreground shadow-sm' : 'text-gray-600 hover:text-foreground' }}">{{ $label }}</a>
-                @endforeach
-            </nav>
-            <form method="GET" class="flex flex-1 flex-wrap items-center justify-end gap-2" role="search">
-                @if($inactive)<input type="hidden" name="status" value="inactive">@endif
-                @unless($inactive)
-                    <label for="role" class="sr-only">Role</label>
-                    <select id="role" name="role" class="select h-8 w-auto text-[13px]" onchange="this.form.submit()">
-                        <option value="">All roles</option>
-                        @foreach($roles as $r)<option value="{{ $r->name }}" @selected($role === $r->name)>{{ $r->display_name }}</option>@endforeach
-                        <option value="none" @selected($role === 'none')>No role</option>
-                    </select>
-                @endunless
-                <div class="relative w-[260px] max-w-full">
-                    <label for="search" class="sr-only">Search</label>
-                    <x-icon name="search" class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
-                    <input id="search" type="search" name="search" class="input h-8 bg-card pl-8 text-[13px]" placeholder="Name, email or department" value="{{ request('search') }}">
-                </div>
-            </form>
-        </div>
-        <div class="overflow-x-auto bg-card">
-            <table class="w-full min-w-[820px] border-collapse text-left text-sm">
-                <thead><tr>
-                    <th class="h-[38px] border-b border-border pl-[18px] pr-3 text-[12.5px] font-medium text-muted-foreground">Person</th>
-                    <th class="border-b border-border px-3 text-[12.5px] font-medium text-muted-foreground">Role</th>
-                    <th class="border-b border-border px-3 text-[12.5px] font-medium text-muted-foreground">Department</th>
-                    <th class="border-b border-border px-3 text-[12.5px] font-medium text-muted-foreground">Status</th>
-                    <th class="border-b border-border px-3 text-[12.5px] font-medium text-muted-foreground">Sign-in</th>
-                    <th class="border-b border-border pl-3 pr-[18px]"><span class="sr-only">Edit</span></th>
-                </tr></thead>
-                <tbody>
-                    @forelse($users as $user)
-                        <tr class="{{ $user->is_active ? '' : 'opacity-70' }}">
-                            <td class="border-b border-gray-100 py-3 pl-[18px] pr-3">
-                                <div class="flex items-center gap-3">
-                                    <span class="grid size-[34px] shrink-0 place-items-center rounded-full text-xs font-semibold {{ R::avatar($user->id) }}">{{ R::initials($user->name) }}</span>
-                                    <span class="min-w-0 leading-tight"><a href="{{ route('admin.users.show', $user) }}" class="font-medium hover:text-ok-ink">{{ $user->name }}</a><span class="block truncate text-xs text-muted-foreground">{{ $user->email }}</span></span>
-                                </div>
-                            </td>
-                            <td class="border-b border-gray-100 p-3"><span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ R::chip($user->role?->name) }}">{{ R::label($user->role?->name, $user->role?->display_name) }}</span>@if($user->is_reviewer)<span class="ml-1 inline-flex h-[22px] items-center whitespace-nowrap rounded-md bg-emerald-50 px-2 text-xs font-medium text-emerald-700">Reviewer</span>@endif</td>
-                            <td class="border-b border-gray-100 p-3 text-[13px] text-gray-600">{{ $user->department ?: '—' }}</td>
-                            <td class="border-b border-gray-100 p-3"><span class="inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $user->is_active ? 'bg-blue-50 text-ok-ink' : 'bg-gray-100 text-gray-700' }}"><span class="size-1.5 rounded-full {{ $user->is_active ? 'bg-primary' : 'bg-gray-400' }}"></span>{{ $user->is_active ? 'Active' : 'Deactivated' }}</span></td>
-                            <td class="whitespace-nowrap border-b border-gray-100 p-3 text-[13px]">
-                                @if($user->nreims_id)
-                                    NREIMS<div class="text-xs text-muted-foreground">{{ $user->last_login_at ? 'Last in ' . $user->last_login_at->diffForHumans() : 'Linked' }}</div>
-                                @elseif($user->must_change_password)
-                                    Local password<div class="text-xs text-warn-ink">Must change at next sign-in</div>
-                                @elseif(! $user->last_login_at)
-                                    <span class="text-muted-foreground">Not signed in yet</span>@if($sso)<div class="text-xs text-muted-foreground">Links at first NREIMS sign-in</div>@endif
-                                @else
-                                    Local password<div class="text-xs text-muted-foreground">Last in {{ $user->last_login_at->diffForHumans() }}</div>
-                                @endif
-                            </td>
-                            <td class="border-b border-gray-100 py-3 pl-3 pr-[18px] text-right">@can('update', $user)<a href="{{ route('admin.users.edit', $user) }}" aria-label="Edit {{ $user->name }}" class="inline-flex h-[30px] items-center rounded-[7px] border border-input bg-card px-[11px] text-[12.5px] font-medium hover:bg-gray-100">Edit</a>@endcan</td>
-                        </tr>
-                    @empty
-                        <tr><td colspan="6" class="px-5 py-11 text-center"><p class="text-[14.5px] font-semibold">No accounts match</p><p class="mt-1 text-[13px] text-muted-foreground">Try another filter or search.</p></td></tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
+    <section class="min-w-0 overflow-hidden rounded-[18px] border border-border bg-card shadow-lift" aria-label="People">
+        @if($picked)
+            <header class="flex flex-wrap items-center gap-3 border-b border-border bg-muted px-5 py-3.5">
+                <x-role-mark :role="$picked[0]" />
+                <div class="min-w-0 flex-1"><h2 class="text-[16px] font-semibold tracking-[-0.015em]">{{ $picked[1] }}</h2><p class="text-[13px] text-muted-foreground">{{ R::about($picked[0]) }}</p></div>
+                <a href="{{ $link() }}" class="inline-flex items-center gap-1 text-[13px] font-medium text-gray-700 hover:text-foreground"><x-icon name="x" class="size-3.5" />Show everyone</a>
+            </header>
+        @elseif($show === 'none' && $users->isNotEmpty())
+            <header class="border-b border-danger-line bg-danger-soft px-5 py-3.5 text-[13.5px] text-danger-ink"><b class="font-semibold">These people can see nothing yet.</b> Give each one at least one role.</header>
+        @endif
+        <ul>
+            @forelse($users as $person)
+                <li class="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-gray-100 px-5 py-3.5 last:border-0 {{ $person->is_active ? '' : 'bg-gray-50' }}">
+                    <a href="{{ route('admin.users.show', $person) }}" class="group flex min-w-0 flex-[1_1_240px] items-center gap-3.5">
+                        <span class="grid size-10 shrink-0 place-items-center rounded-full text-[13px] font-semibold {{ R::avatar($person->id) }}">{{ R::initials($person->name) }}</span>
+                        <span class="min-w-0 leading-snug">
+                            <span class="block truncate text-[14.5px] font-semibold tracking-[-0.01em] group-hover:underline">{{ $person->name }}</span>
+                            <span class="block truncate text-[13px] text-muted-foreground">{{ $person->email }}</span>
+                        </span>
+                    </a>
+                    <x-role-chips :user="$person" class="flex-[1_1_220px]" />
+                    <span class="w-[150px] text-[12.5px] leading-snug text-muted-foreground">
+                        @if(! $person->is_active)<b class="font-medium text-foreground">Deactivated</b><br>Cannot sign in
+                        @elseif($person->last_login_at)Last signed in<br>{{ $person->last_login_at->format('j M Y') }}
+                        @else<span class="font-medium text-foreground">Not signed in yet</span>@endif
+                    </span>
+                    @can('update', $person)
+                        <a href="{{ route('admin.users.edit', $person) }}" aria-label="Change roles for {{ $person->name }}" class="inline-flex h-9 items-center rounded-lg border border-input bg-card px-3.5 text-[13px] font-medium hover:bg-gray-100">Change roles</a>
+                    @else
+                        <span class="w-[104px] text-[12px] leading-snug text-muted-foreground">Managed by an administrator</span>
+                    @endcan
+                </li>
+            @empty
+                <li class="px-5 py-12 text-center"><p class="text-[15px] font-semibold">{{ $picked && ! request('search') ? 'Nobody has this role yet' : 'Nobody matches' }}</p><p class="mt-1 text-[13.5px] text-muted-foreground">{{ $picked && ! request('search') ? 'Open a person and tick it to give it to them.' : 'Try another name, or show everyone.' }}</p></li>
+            @endforelse
+        </ul>
+        @if($users->hasPages())<div class="border-t border-border bg-muted px-5 py-3">{{ $users->links() }}</div>@endif
     </section>
-    @if($users->hasPages())<div>{{ $users->links() }}</div>@endif
 </div>
 @endsection

@@ -149,7 +149,7 @@ class HealthCheck extends Command
             return;
         }
 
-        $admins = User::whereHas('role', fn($q) => $q->where('name', \App\Models\Role::ADMIN))
+        $admins = User::holding(\App\Models\Role::ADMIN)
             ->where('is_active', true)->count();
 
         if ($admins === 0) {
@@ -157,7 +157,7 @@ class HealthCheck extends Command
         }
         $this->check('Active system administrators', (string) $admins, $admins > 0);
 
-        $coordinators = User::whereHas('role', fn($q) => $q->where('name', 'coordinator'))
+        $coordinators = User::holding('coordinator')
             ->where('is_active', true)->count();
 
         if ($coordinators === 0) {

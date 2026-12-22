@@ -15,7 +15,7 @@
             :description="'Decided ' . $round->decided_at?->format('j M Y')">
         <x-slot:actions>
             <x-badge :tone="['revise' => 'warn', 'advance' => 'ok', 'decline' => 'danger'][$round->decision]" dot>
-                {{ ['revise' => 'Revision requested', 'advance' => $round->stage === 'proposal' ? 'Recommended' : 'Shortlisted', 'decline' => 'Not taken forward'][$round->decision] }}
+                {{ ['revise' => 'Revision requested', 'advance' => $round->stage === 'proposal' ? 'Recommended' : 'Shortlisted', 'decline' => $round->stage === 'proposal' ? 'Not taken forward' : 'Not shortlisted'][$round->decision] }}
             </x-badge>
         </x-slot:actions>
 
@@ -31,12 +31,12 @@
                                 <span class="grid size-6 place-items-center rounded-full bg-muted font-mono text-xs">{{ $review->assignment->label }}</span>
                                 Reviewer {{ $review->assignment->label }}
                             </span>
-                            @if($review->recommendation)<x-badge :tone="$tones[$review->recommendation] ?? 'neutral'">{{ \App\Models\Seed\SeedReview::RECOMMENDATIONS[$review->recommendation] ?? '' }}</x-badge>@endif
+                            @if($review->recommendation && $round->stage === 'proposal')<x-badge :tone="$tones[$review->recommendation] ?? 'neutral'">{{ \App\Models\Seed\SeedReview::RECOMMENDATIONS[$review->recommendation] ?? '' }}</x-badge>@endif
                         </div>
                         <p class="prose-text mt-2">{{ $review->comments }}</p>
                     </div>
                 @endforeach
-                @if($round->response)
+                @if($round->responded_at && $round->response)
                     <div class="py-4 last:pb-0">
                         <p class="text-sm font-semibold">Your response <span class="font-normal text-muted-foreground">· {{ $round->responded_at?->format('j M Y') }}</span></p>
                         <p class="prose-text mt-2">{{ $round->response }}</p>

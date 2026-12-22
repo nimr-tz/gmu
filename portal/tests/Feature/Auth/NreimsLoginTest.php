@@ -260,7 +260,7 @@ class NreimsLoginTest extends TestCase
         $this->actingAs($admin)->get(route('admin.users.create'))->assertOk()->assertSee('Add a person');
 
         $this->actingAs($admin)->post(route('admin.users.store'), [
-            'name' => 'Dr Peter Mboya', 'email' => 'P.Mboya@nimr.or.tz', 'role_id' => $role->id, 'is_active' => 1,
+            'name' => 'Dr Peter Mboya', 'email' => 'P.Mboya@nimr.or.tz', 'roles' => [$role->name], 'is_active' => 1,
         ])->assertRedirect(route('admin.users.index'))->assertSessionHasNoErrors();
 
         $person = User::where('email', 'p.mboya@nimr.or.tz')->firstOrFail();
@@ -277,7 +277,7 @@ class NreimsLoginTest extends TestCase
         $role  = Role::firstOrCreate(['name' => 'research_scientist'], ['display_name' => 'Research Scientist']);
 
         $this->actingAs($admin)->post(route('admin.users.store'), [
-            'name' => 'Dr Peter Mboya', 'email' => 'p.mboya@nimr.or.tz', 'role_id' => $role->id,
+            'name' => 'Dr Peter Mboya', 'email' => 'p.mboya@nimr.or.tz', 'roles' => [$role->name],
         ])->assertSessionHasErrors('password');
     }
 

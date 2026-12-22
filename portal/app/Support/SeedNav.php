@@ -22,14 +22,14 @@ final class SeedNav
         if ($user->isSystemAdmin()) {
             return ['Account' => [
                 ['Notifications', route('notifications.index'), 'bell', 'notifications.*', $user->unreadNotificationsCount() ?: null, false],
-                ['Profile', route('profile.edit'), 'user', 'profile.*', null, false],
+                ['Profile and settings', route('profile.edit'), 'user', 'profile.*|settings.*', null, false],
             ]];
         }
 
         // Counts run across every call: GMU, the approvers and applicants may have work in several.
         if ($user->can('manage-seed-grants')) {
-            $needs = SeedApplication::whereIn('status', [SeedGrant::SUBMITTED, SeedGrant::SCREENED, SeedGrant::PROPOSAL_SUBMITTED, SeedGrant::APPROVED, SeedGrant::AGREEMENT_ACCEPTED])->count();
-            $recommended = SeedApplication::where('status', SeedGrant::RECOMMENDED)->count();
+            $needs = SeedApplication::where('pi_id', '!=', $user->id)->whereIn('status', [SeedGrant::SUBMITTED, SeedGrant::SCREENED, SeedGrant::PROPOSAL_SUBMITTED, SeedGrant::APPROVED, SeedGrant::AGREEMENT_ACCEPTED])->count();
+            $recommended = SeedApplication::where('pi_id', '!=', $user->id)->where('status', SeedGrant::RECOMMENDED)->count();
 
             $items = [['Calls', route('seed.calls.index'), 'megaphone', 'seed.calls.*|seed.call*', null, false]];
             if (SeedCall::exists()) {
@@ -42,7 +42,7 @@ final class SeedNav
         }
 
         if ($level = ApprovalsController::levelFor($user)) {
-            $waiting = SeedApplication::where('status', ApprovalsController::QUEUE_STATUS[$level])->count();
+            $waiting = SeedApplication::where('pi_id', '!=', $user->id)->where('status', ApprovalsController::QUEUE_STATUS[$level])->count();
 
             // The owner's Approvals design: Approvals (with what waits, in amber) and Ranking.
             return ['Grants' => [
@@ -61,7 +61,7 @@ final class SeedNav
 
         return ($items ? ['My grants' => $items] : []) + ['Account' => [
             ['Notifications', route('notifications.index'), 'bell', 'notifications.*', $unread ?: null, false],
-            ['Profile', route('profile.edit'), 'user', 'profile.*', null, false],
+            ['Profile and settings', route('profile.edit'), 'user', 'profile.*|settings.*', null, false],
         ]];
     }
 

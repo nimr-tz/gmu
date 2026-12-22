@@ -124,6 +124,20 @@ final class DonorLook
         };
     }
 
+    /** A donor proposal's way to a decision, for the staff who lead or work on it. */
+    public const PROPOSAL_STEPS = ['Writing', 'Internal review', 'DRCP and DG', 'Sending to donor', 'Donor decides'];
+
+    /** Its place on PROPOSAL_STEPS, from 0. */
+    public static function proposalStep(Proposal $proposal): int
+    {
+        return match ($proposal->status) {
+            'internal_review' => 1,
+            'approved'        => self::awaiting($proposal) ? 2 : 3,
+            'submitted', 'awarded', 'declined' => 4,
+            default           => 0,
+        };
+    }
+
     /** Internal reviews done, of the three tracks. */
     public static function reviewsDone(Proposal $proposal): int
     {

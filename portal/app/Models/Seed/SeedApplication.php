@@ -128,7 +128,7 @@ class SeedApplication extends Model
 
     public function statusTone(): string
     {
-        return $this->isReturned() ? 'warn' : (SeedGrant::STATUS_TONES[$this->status] ?? '');
+        return $this->isReturned() ? 'warn' : (SeedGrant::STATUS_TONES[$this->status] ?? 'neutral');
     }
 
     /** GMU returned the concept note at screening with a note, and it waits on the applicant to correct it. */

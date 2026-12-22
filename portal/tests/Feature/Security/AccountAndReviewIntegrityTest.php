@@ -46,7 +46,7 @@ class AccountAndReviewIntegrityTest extends TestCase
     {
         $user = $this->user('coordinator', ['must_change_password' => true]);
 
-        $this->actingAs($user)->get(route('dashboard'))->assertRedirect(route('profile.edit'));
+        $this->actingAs($user)->get(route('dashboard'))->assertRedirect(route('settings.edit'));
 
         $this->actingAs($user)->put(route('password.update'), [
             'current_password'      => 'password',

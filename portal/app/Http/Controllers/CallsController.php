@@ -7,6 +7,7 @@ use App\Models\Donor;
 use App\Models\CallInterest;
 use App\Support\UploadRules;
 use App\Support\GrantFiles;
+use App\Support\StaffNav;
 use App\Services\Notifier;
 use Illuminate\Http\Request;
 
@@ -54,10 +55,16 @@ class CallsController extends Controller
             $query->where('donor_id', $request->donor_id);
         }
 
+        // Staff look for what they can still join: the open calls first, then the latest to close.
+        if (StaffNav::isStaff(auth()->user())) {
+            $query->orderByRaw("case when status = 'open' and (deadline is null or deadline >= ?) then 0 else 1 end", [today()->toDateString()])
+                ->orderByRaw("case when status = 'open' and deadline >= ? then deadline end", [today()->toDateString()])->orderByDesc('deadline');
+        }
         $calls  = $query->orderBy('deadline')->paginate(15)->withQueryString();
         $donors = Donor::orderBy('name')->get();
+        $mine   = CallInterest::where('user_id', auth()->id())->whereIn('funding_call_id', $calls->pluck('id'))->pluck('status', 'funding_call_id');
 
-        return view('calls.index', compact('calls', 'donors', 'counts'));
+        return view('calls.index', compact('calls', 'donors', 'counts', 'mine'));
     }
 
     public function create()

@@ -26,6 +26,9 @@
 @section('band', DonorLook::band($user))
 
 @section('content')
+@if(\App\Support\StaffNav::viewing())
+    @include('documents.staff-index')
+@else
 <x-page-header title="Document repository" :description="$gmu ? 'Contracts, approvals and reports for donor-funded work · each kept for its retention period' : 'Contracts, approvals and reports you are allowed to see'">
     @can('create', App\Models\Document::class)
         <x-slot:actions>
@@ -103,4 +106,5 @@
         @endif
     @endif
 </section>
+@endif
 @endsection

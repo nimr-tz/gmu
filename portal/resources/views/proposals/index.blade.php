@@ -29,6 +29,9 @@
 @section('band', DonorLook::band($user))
 
 @section('content')
+@if(\App\Support\StaffNav::viewing())
+    @include('proposals.staff-index')
+@else
 <x-page-header :title="$title"
     :description="$call ? 'For ' . $call->title : ($whole ? 'Proposals to outside donors' . ($counts['clearance'] ? ' · ' . $counts['clearance'] . ' waiting on clearance' : '') : 'Donor proposals you lead or work on')">
     <x-slot:actions>
@@ -114,4 +117,5 @@
         @endif
     @endif
 </section>
+@endif
 @endsection

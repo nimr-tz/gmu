@@ -231,7 +231,7 @@ class SendDeadlineReminders extends Command
 
     private function notifyOffice(int $days, array $reminders): void
     {
-        $staff = User::whereHas('role', fn($q) => $q->whereIn('name', ['coordinator', 'planning_officer']))
+        $staff = User::holding(['coordinator', 'planning_officer'])
             ->where('is_active', true)
             ->get();
 

@@ -16,7 +16,7 @@
         'concept'  => ['advance' => S::SHORTLISTED, 'revise' => S::CONCEPT_REVISION, 'decline' => S::CONCEPT_DECLINED],
         'proposal' => ['advance' => S::RECOMMENDED, 'revise' => S::PROPOSAL_REVISION, 'decline' => S::NOT_RECOMMENDED],
     ][$stage][$round->decision] ?? null : null;
-    $badgeTone = ['award' => 'award', 'ok' => 'ok', 'warn' => 'warn', 'danger' => 'danger', 'navy' => 'review', 'info' => 'neutral'];
+    $badgeTone = ['award' => 'award', 'ok' => 'ok', 'warn' => 'warn', 'danger' => 'danger', 'review' => 'review', 'neutral' => 'neutral'];
     $bars = ['relevance' => 'bg-blue-600', 'science' => 'bg-violet-600', 'feasibility' => 'bg-sky-600', 'impact' => 'bg-pink-600', 'innovation' => 'bg-indigo-600'];
     $newest = route('seed.reviews.done');
     $highest = route('seed.reviews.done', ['sort' => 'mark']);
@@ -87,7 +87,7 @@
                                 @endif
                                 @if($recommends)<td class="px-3 py-3.5">@if($review?->recommendation)<x-badge :tone="$said[$review->recommendation] ?? 'neutral'">{{ SeedReview::RECOMMENDATIONS[$review->recommendation] }}</x-badge>@endif</td>@endif
                                 <td class="px-3 py-3.5">
-                                    @if($status)<x-badge :tone="$badgeTone[S::STATUS_TONES[$status] ?? 'info'] ?? 'neutral'" dot>{{ S::STATUS_LABELS[$status] }}</x-badge>
+                                    @if($status)<x-badge :tone="$badgeTone[S::STATUS_TONES[$status] ?? 'neutral'] ?? 'neutral'" dot>{{ S::STATUS_LABELS[$status] }}</x-badge>
                                     @elseif($review)<span class="text-muted-foreground">No decision yet</span>@endif
                                 </td>
                                 <td class="whitespace-nowrap py-3.5 pl-3 pr-[18px] text-right text-muted-foreground">{{ $review?->submitted_at->format('j M Y') }}</td>

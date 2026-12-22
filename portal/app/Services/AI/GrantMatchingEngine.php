@@ -125,7 +125,7 @@ class GrantMatchingEngine
      */
     public function topMatches(FundingCall $call, int $limit = 10): array
     {
-        $researchers = User::whereHas('role', fn($q) => $q->whereIn('name', ['pi', 'research_scientist']))
+        $researchers = User::holding(['pi', 'research_scientist'])
             ->where('is_active', true)
             ->with('researcherProfile', 'proposals.award', 'fcoiDisclosures')
             ->get();

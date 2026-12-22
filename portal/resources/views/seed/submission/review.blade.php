@@ -60,7 +60,7 @@
                                 </article>
                             @endforeach
                         </div>
-                        @if($round->response)
+                        @if($round->responded_at && $round->response)
                             <div class="overflow-hidden rounded-[14px] border border-border"><header class="border-b border-border bg-muted px-4 py-2.5 text-[13.5px] font-semibold">Applicant’s response <span class="font-normal text-muted-foreground">· {{ $round->responded_at?->format('j M Y') }}</span></header><p class="whitespace-pre-line bg-card px-4 py-3.5 text-[13.5px] leading-relaxed">{{ $round->response }}</p></div>
                         @endif
                     </section>

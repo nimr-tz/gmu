@@ -25,7 +25,7 @@
 @if($manage)
     @section('topbar-colour', 'bg-office')
 @else
-    @section('topbar-colour', 'bg-blue-700')
+    @section('topbar-colour', 'bg-primary')
 @endif
 
 @section('content')
@@ -153,29 +153,15 @@
     </div>
 @else
     {{-- Staff: the calls they can apply to, and earlier ones (the owner's "Staff Pages" design, its blue band). --}}
-    <div class="-mx-4 -mt-5 flex flex-wrap items-start justify-between gap-5 bg-blue-700 px-7 pb-[100px] pt-5 text-white lg:-mx-6 lg:-mt-6">
-        <div class="flex min-w-0 flex-col gap-3">
-            <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">Calls</h1>
-            <p class="text-[15px] text-blue-100">Calls you can apply to, and earlier ones</p>
-            @if($total > 0 && count($filters) > 2)
-                <nav class="flex gap-0.5 self-start rounded-[9px] bg-white/15 p-[3px]" aria-label="Show calls">
-                    @foreach($filters as $url => [$label, $n])
-                        <a href="{{ $url }}" @if($url === $here) aria-current="page" @endif
-                           class="inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-medium {{ $url === $here ? 'bg-white text-blue-700' : 'text-white hover:bg-white/10' }}">{{ $label }}<span class="text-[11.5px] font-semibold opacity-70">{{ $n }}</span></a>
-                    @endforeach
-                </nav>
-            @endif
-        </div>
-    </div>
-
-    <div class="-mt-[72px]">
+    <x-staff-list title="Seed grant calls" :description="($n = $calls->filter->acceptingConceptNotes()->count()) ? 'NIMR’s own grants. ' . $n . ($n === 1 ? ' is' : ' are') . ' taking concept notes now.' : 'NIMR’s own grants. None is taking concept notes right now.'" :tabs="$filters" :active="$here" :total="count($filters) > 2 ? $total : 0">
+    <div>
         @if($calls->isEmpty())
             <section class="rounded-2xl border border-border bg-card px-6 py-12 text-center shadow-pop">
                 <p class="text-[14.5px] font-semibold">No calls are open right now</p>
                 <p class="mt-1 text-[13px] text-muted-foreground">When NIMR opens a call, it will appear here, and you will be told by email.</p>
             </section>
         @else
-            <div class="grid gap-[18px] [grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr))]">
+            <div class="grid gap-[18px] [grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr))]">
                 @foreach($calls as $call)
                     @php
                         $accepting = $call->acceptingConceptNotes();
@@ -192,45 +178,37 @@
                             default                    => 'Open · concept notes closed',
                         };
                     @endphp
-                    <section class="{{ $call->hueClass($over) }} flex flex-col overflow-hidden rounded-2xl border border-tint-line bg-card shadow-pop">
-                        <header class="flex flex-col gap-2 bg-tint px-[18px] py-4">
-                            <div class="flex items-center gap-2">
-                                <span class="{{ $call->tintClass() }} rounded-md bg-tint-chip px-1.5 py-0.5 font-mono text-xs font-medium text-tint-ink">{{ $call->code }}</span>
-                                <span class="text-[12.5px] text-muted-foreground">FY {{ $call->fiscal_year }}</span>
-                                <span class="ml-auto inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $open ? 'bg-blue-50 text-ok-ink' : 'bg-card text-gray-700 ring-1 ring-inset ring-input' }}"><span class="size-1.5 rounded-full {{ $open ? 'bg-primary' : 'bg-gray-400' }}"></span>{{ $badge }}</span>
+                    <section class="{{ $call->hueClass($over) }} flex flex-col overflow-hidden rounded-[18px] border border-tint-line bg-card shadow-lift">
+                        <header class="flex items-start gap-4 bg-tint px-5 py-4">
+                            <span class="flex w-[66px] shrink-0 flex-col items-center justify-center rounded-[12px] bg-tint-ink py-3 leading-none text-white">
+                                @if($call->concept_deadline)<b class="text-[26px] font-semibold tracking-[-0.03em] tabular-nums">{{ $call->concept_deadline->format('j') }}</b><span class="mt-1 text-[12px] font-medium text-white/90">{{ $call->concept_deadline->format($call->concept_deadline->isCurrentYear() ? 'M' : 'M y') }}</span>@else<x-icon name="calendar" class="size-6" />@endif
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p class="flex flex-wrap items-center gap-x-2 text-[12.5px]"><span class="font-mono font-medium text-tint-ink">{{ $call->code }}</span><span class="text-gray-600">FY {{ $call->fiscal_year }}</span></p>
+                                <h2 class="mt-0.5 text-balance text-[18.5px] font-semibold leading-snug tracking-[-0.018em]"><a href="{{ route('seed.calls.show', $call) }}" class="hover:text-tint-ink">{{ $call->title }}</a></h2>
+                                <p class="mt-1 text-[12.5px] text-gray-600">{{ $closedNotes ? 'Concept notes closed' : 'Concept notes close' }} {{ $call->concept_deadline?->format('j M Y') ?? 'on a date to be announced' }}{{ $call->lateWindowOpen() ? ', reopened until ' . $call->concept_reopened_until->format('H:i') . ' today' : '' }}</p>
                             </div>
-                            <h2 class="text-balance text-base font-semibold leading-snug">{{ $call->title }}</h2>
                         </header>
-                        <div class="flex flex-1 flex-col gap-4 border-t border-tint-line p-[18px]">
-                            @if($daysLeft !== null && ! $mineHere)
-                                <div class="flex flex-col gap-1 rounded-xl bg-blue-700 px-3.5 py-3 text-white">
-                                    <span class="text-[13px] font-semibold">Time left to send a concept note</span>
-                                    <x-countdown :to="$call->conceptClosesAt()" class="text-[24px] font-semibold leading-tight tracking-[-0.02em]" />
-                                    <span class="text-[12.5px] text-blue-100">{{ $call->lateWindowOpen() ? 'GMU reopened concept notes until ' . $call->concept_reopened_until->format('H:i') . ' today' : 'Concept notes close ' . $call->concept_deadline->format('j M Y') . ', end of day' }}</span>
-                                </div>
-                            @endif
-                            <dl class="grid grid-cols-3 gap-3">
-                                <div><dt class="text-[12.5px] text-muted-foreground">{{ $closedNotes ? 'Concept notes closed' : 'Concept notes close' }}</dt><dd class="mt-0.5 text-sm font-semibold">{{ $call->concept_deadline?->format('j M Y') ?? 'To be announced' }}</dd></div>
-                                <div><dt class="text-[12.5px] text-muted-foreground">Duration</dt><dd class="mt-0.5 text-sm font-semibold">{{ $call->duration_months ? $call->duration_months . ' months' : '—' }}</dd></div>
-                                <div><dt class="text-[12.5px] text-muted-foreground">Award, TZS</dt><dd class="mt-0.5 font-mono text-sm font-semibold">{{ $m($call->min_amount) }} – {{ $m($call->max_amount) }}</dd></div>
-                            </dl>
+                        <div class="flex flex-1 flex-col justify-between gap-4 border-t border-tint-line px-5 py-4">
                             @if($call->summary)<p class="text-pretty text-[13.5px] leading-normal text-gray-700">{{ $call->summary }}</p>@endif
-                            @if($mineHere)
-                                <div class="flex items-center gap-2.5 rounded-[10px] border border-border bg-muted px-3 py-2.5">
-                                    @include('seed.partials.status', ['application' => $mineHere])
-                                    <span class="min-w-0 flex-1 truncate text-[13px]">{{ $mineHere->title ?: 'Untitled' }}</span>
-                                    <span class="font-mono text-xs text-muted-foreground">{{ $mineHere->reference }}</span>
-                                </div>
-                            @endif
+                            <dl class="flex flex-wrap items-end gap-x-10 gap-y-3">
+                                <div><dt class="text-[12.5px] text-muted-foreground">Award, TZS</dt><dd class="mt-0.5 text-[17px] font-semibold tracking-[-0.02em] tabular-nums">{{ $m($call->min_amount) }} to {{ $m($call->max_amount) }}</dd></div>
+                                <div><dt class="text-[12.5px] text-muted-foreground">Study length</dt><dd class="mt-0.5 text-[17px] font-semibold tracking-[-0.02em]">{{ $call->duration_months ? $call->duration_months . ' months' : 'Not set' }}</dd></div>
+                                @if($daysLeft !== null && ! $mineHere)
+                                    <div class="ml-auto text-right"><dt class="text-[12.5px] text-muted-foreground">Time left</dt><dd class="mt-0.5"><x-countdown :to="$call->conceptClosesAt()" class="text-[17px] font-medium tracking-[-0.02em] text-tint-ink" /></dd></div>
+                                @endif
+                            </dl>
                         </div>
-                        <footer class="flex items-center gap-2 border-t border-border bg-gray-50 px-3.5 py-2.5">
+                        <footer class="flex min-h-[60px] flex-wrap items-center justify-between gap-3 border-t border-border bg-muted px-5 py-2.5">
                             @if($mineHere)
-                                <a href="{{ route('seed.applications.show', $mineHere) }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-[13px] font-medium hover:bg-gray-100">My application<x-icon name="arrow-right" class="size-3.5" /></a>
-                                <a href="{{ route('seed.calls.show', $call) }}" class="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-gray-700 hover:bg-gray-100 hover:text-foreground">Read the call</a>
+                                <span class="flex min-w-0 items-center gap-2.5 text-[13px]">@include('seed.partials.status', ['application' => $mineHere])<span class="font-mono text-xs text-muted-foreground">{{ $mineHere->reference }}</span></span>
+                                <a href="{{ route('seed.applications.show', $mineHere) }}" class="inline-flex h-10 items-center gap-2 rounded-xl border border-input bg-card px-4 text-[13.5px] font-semibold hover:bg-gray-100">My application<x-icon name="arrow-right" class="size-4" /></a>
                             @elseif($accepting)
-                                <a href="{{ route('seed.calls.show', $call) }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-700 px-3 text-[13px] font-medium text-white hover:bg-blue-800">Read and apply<x-icon name="arrow-right" class="size-3.5" /></a>
+                                <span class="text-[13px] text-gray-700">{{ $badge }}</span>
+                                <a href="{{ route('seed.calls.show', $call) }}" class="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-[13.5px] font-semibold text-white hover:bg-blue-700">Read and apply<x-icon name="arrow-right" class="size-4" /></a>
                             @else
-                                <a href="{{ route('seed.calls.show', $call) }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-[13px] font-medium hover:bg-gray-100">Read the call<x-icon name="arrow-right" class="size-3.5" /></a>
+                                <span class="text-[13px] text-gray-700">{{ $badge }}</span>
+                                <a href="{{ route('seed.calls.show', $call) }}" class="inline-flex items-center gap-1 text-[13.5px] font-medium text-primary hover:underline">Read the call<x-icon name="arrow-right" class="size-3.5" /></a>
                             @endif
                         </footer>
                     </section>
@@ -238,5 +216,6 @@
             </div>
         @endif
     </div>
+    </x-staff-list>
 @endif
 @endsection

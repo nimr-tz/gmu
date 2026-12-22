@@ -70,6 +70,10 @@ class ReportsController extends Controller
             });
         }
 
+        // Staff see what they still owe first, the most late at the top; finished ones after.
+        if (! $user->isGmuStaff()) {
+            $query->orderByRaw("case when sent_to_donor_on is null and status <> 'approved' then 0 else 1 end");
+        }
         $reports = $query->orderBy('due_date')->paginate(20)->withQueryString();
 
         return view('reports.index', compact('reports', 'counts'));

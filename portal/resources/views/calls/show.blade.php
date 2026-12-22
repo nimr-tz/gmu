@@ -19,10 +19,14 @@
 @endphp
 
 @section('title', $call->title)
-@section('context', 'Donor funding · Funding calls · ' . $call->reference())
+@section('context', (\App\Support\StaffNav::viewing() ? 'Calls · Donor calls · ' : 'Donor funding · Funding calls · ') . $call->reference())
+@if(\App\Support\StaffNav::viewing())@section('topbar-colour', ($stTone === 'neutral' ? 'tint-closed' : 'tint-4') . ' bg-tint-ink')@endif
 @section('band', DonorLook::band($user))
 
 @section('content')
+@if(\App\Support\StaffNav::viewing())
+    @include('calls.staff-show')
+@else
 <header class="mb-[18px] flex flex-col gap-2">
     <div class="flex flex-wrap items-center gap-2">
         @if($call->theme)<span class="inline-flex h-5 items-center rounded-md px-[7px] text-xs font-semibold {{ DonorLook::theme($call->theme) }}">{{ DonorLook::themeShort($call->theme) }}</span>@endif
@@ -204,4 +208,5 @@
         </x-card>
     </div>
 </div>
+@endif
 @endsection

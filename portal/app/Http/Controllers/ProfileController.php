@@ -46,7 +46,7 @@ class ProfileController extends Controller
         }
         $user->save();
 
-        return Redirect::route('profile.edit')->with('status', 'profile-updated');
+        return Redirect::route('profile.edit')->with('success', 'Your details are saved.');
     }
 
     // Closing one's own account was removed (the owner's "Staff Pages" design): only the

@@ -49,22 +49,18 @@
 @section('band', DonorLook::band($user))
 
 @section('content')
-<header class="mb-[18px] flex flex-col gap-2">
-    <div class="flex flex-wrap items-center gap-2">
+<x-record-header :title="$report->title">
+    <x-slot:chips>
         <span class="font-mono text-xs text-muted-foreground">{{ $report->reference() }}</span>
         <x-badge :tone="$stTone" dot>{{ $stLabel }}</x-badge>
-    </div>
-    <div class="max-w-[820px]">
-        <h1 class="text-[22px] font-semibold leading-[30px] tracking-tight">{{ $report->title }}</h1>
-        <p class="text-[13.5px] text-muted-foreground">
+    </x-slot:chips>
+    <x-slot:description>
             @if($award)
                 <a href="{{ route('awards.show', $award) }}" class="font-mono text-primary hover:underline">{{ $award->reference() }}</a> · {{ $award->title }}@if($award->donor) · {{ $award->donor->name }}@endif
             @else
                 No award linked
             @endif
-        </p>
-    </div>
-</header>
+        </x-slot:description>
 
 @if($turn)
     <div class="mb-[18px] flex flex-wrap items-start gap-2">
@@ -141,6 +137,7 @@
         @endif
     </div>
 @endif
+</x-record-header>
 
 <div class="flex flex-wrap items-start gap-4">
     <div class="flex min-w-0 flex-[999_1_560px] flex-col gap-4">

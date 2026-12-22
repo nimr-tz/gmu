@@ -11,9 +11,6 @@
 @php
     use App\Support\ApplicantView as V;
     use App\Support\SeedGrant as S;
-    $hour = (int) now()->format('G');
-    $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
-    $first = \Illuminate\Support\Str::of($user->name)->replaceMatches('/^(Dr\.?|Prof\.?|Mr\.?|Ms\.?|Mrs\.?)\s+/i', '')->before(' ');
     $words = fn ($n) => [0 => 'No', 1 => 'One', 2 => 'Two', 3 => 'Three', 4 => 'Four', 5 => 'Five'][$n] ?? (string) $n;
     $m = fn ($n) => 'TZS ' . rtrim(rtrim(number_format($n / 1e6, 2), '0'), '.') . 'M';
     $chip = fn ($date) => $date ? [$date->format('j'), $date->format('M')] : ['—', ''];
@@ -21,8 +18,8 @@
     $label = fn ($date) => ($d = V::daysTo($date)) !== null && $d <= 60 ? V::when($date) : $date?->format('Y');
 @endphp
 
-@section('title', 'Dashboard')
-@section('context', 'Home · Dashboard')
+@section('title', 'My grants')
+@section('context', 'Home · My grants')
 @section('topbar-colour', 'bg-primary')
 
 @section('content')
@@ -30,8 +27,8 @@
     {{-- ───────────── 3a: before they apply ───────────── --}}
     <div class="-mx-4 -mt-5 flex flex-wrap items-end justify-between gap-6 bg-primary px-7 pb-[104px] pt-5 text-white lg:-mx-6 lg:-mt-6">
         <div class="flex flex-col gap-2">
-            <p class="text-[13px] text-blue-200">{{ now()->format('l, j F Y') }}</p>
-            <h1 class="text-[30px] font-semibold tracking-[-0.025em] text-white">{{ $greeting }}, {{ $first }}.</h1>
+            <p class="text-[13px] text-blue-100">My grants · {{ $user->name }}</p>
+            <h1 class="text-[34px] font-semibold leading-[1.12] tracking-[-0.03em] text-white">You have not applied for anything yet</h1>
             <p class="text-[15px] text-blue-100">
                 @if($openCalls->isEmpty())
                     No call is open for concept notes right now.
@@ -228,8 +225,8 @@
 
     <div class="-mx-4 -mt-5 flex flex-wrap items-end justify-between gap-6 bg-primary px-7 pb-24 pt-5 text-white lg:-mx-6 lg:-mt-6">
         <div class="flex max-w-3xl flex-col gap-2">
-            <p class="text-[13px] text-blue-200">{{ now()->format('l, j F Y') }}</p>
-            <h1 class="text-[30px] font-semibold tracking-[-0.025em] text-white">{{ $greeting }}, {{ $first }}.</h1>
+            <p class="text-[13px] text-blue-100">My grants · {{ $user->name }}</p>
+            <h1 class="text-[34px] font-semibold leading-[1.12] tracking-[-0.03em] text-white">{{ ($todo = $applications->filter(fn ($a) => V::needsYou($a))->count()) ? $todo . ($todo === 1 ? ' needs' : ' need') . ' something from you' : 'Nothing is due from you' }}</h1>
             <p class="text-[15px] text-blue-100">{{ $sentence }}</p>
         </div>
         <div class="flex gap-2">

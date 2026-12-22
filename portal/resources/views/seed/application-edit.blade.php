@@ -1,15 +1,15 @@
 @extends('layouts.app')
 
 {{--
-    The concept note and full proposal form, from the owner's "Concept Note" design:
-    a blue band with the call and the deadline, a save bar that stays in view (save
-    state, sections done, length, Save, Check and submit), the section list with
-    what is done, the sections in the call document's order, and a check window
-    before submitting. Unsaved text is kept on this device until it is saved.
+    Writing the concept note or the full proposal (rebuilt 22 Dec 2026). The band says what it is and
+    until when. One bar stays in view: what is saved, the length, Save, and Check and submit. The list
+    of sections beside the writing is the one place that shows what is done; on a small screen it opens
+    from the bar. Done or not comes from the same list of gaps the check window shows
+    (Workflow::completenessProblems), so the two never disagree. "Check and submit" saves first when
+    there is unsaved text. Unsaved text is kept on this device until it is saved.
 --}}
 
 @php
-    use App\Support\ApplicantView as V;
     use App\Support\SeedGrant;
     $call      = $application->call;
     $isConcept = $stage === 'concept';
@@ -17,144 +17,105 @@
     $pages     = $application->pageEstimate($stage);
     $lines     = $application->budgetLines($stage);
     $blankRows = max(3, 6 - $lines->count());
-    $cell      = 'h-9 w-full rounded-md border-field bg-card px-2 text-sm shadow-none transition-colors hover:border-gray-500 focus:border-primary focus:ring-2 focus:ring-primary/20';
+    $cell      = 'h-10 w-full rounded-md border-field bg-card px-2.5 text-[14px] shadow-none transition-colors hover:border-gray-500 focus:border-primary focus:ring-2 focus:ring-primary/20';
     $revising  = $application->isRevising();
-    $deadline  = $isConcept ? $call->concept_deadline : $call->proposal_deadline;
     $noun      = $isConcept ? 'concept note' : 'full proposal';
-
-    // Section list: [anchor, label, state ok|no|over].
-    $nav = [];
-    if ($isConcept) {
-        $priorDone = ! $form->priorGrant() || $application->priorLargeGrant() === 'no'
-            || ($application->priorLargeGrant() === 'yes' && filled($application->conceptField('prior_grant_details')));
-        $aDone = $priorDone &&($form->mentorWords() === null || ($application->mentor_name && $application->mentor_suitability));
-        $nav[] = ['project', 'A. Applicant', $aDone ? 'ok' : 'no'];
-        $nav[] = ['s-title', 'Title', $application->title ? 'ok' : 'no'];
-    }
-    foreach ($sections as $key => [$heading, , $limit]) {
-        $w = SeedGrant::wordCount($application->sectionText($stage, $key));
-        $needed = ! $isConcept || $form->sectionRequired($key, $application->choice($key));
-        $answered = ! $isConcept || ! isset($form->choices()[$key]) || $application->choice($key) !== null;
-        $nav[] = ['s-' . $key, $isConcept ? preg_replace('/^(\d+|[A-Z])\. /', '$1. ', \Illuminate\Support\Str::before($heading, ' and ')) : $heading,
-                  $w > $limit ? 'over' : (($w === 0 && $needed) || ! $answered ? 'no' : 'ok')];
-    }
-    $nav[] = ['budget', $isConcept ? 'D. Budget' : 'Budget', $lines->isEmpty() ? 'no' : 'ok'];
-    if ($isConcept && $form->declarations()) {
-        $nav[] = ['declaration', 'E. Declaration', count(array_intersect(array_keys($form->declarations()), $application->declarations())) === count($form->declarations()) ? 'ok' : 'no'];
-    }
-    if (! $isConcept) {
-        $nav[] = ['documents', 'Documents', $application->documents->isEmpty() ? 'no' : 'ok'];
-    }
-    $doneCount = collect($nav)->where(2, 'ok')->count();
-    $donePct   = (int) round($doneCount / max(1, count($nav)) * 100);
-    $leftCount = count($nav) - $doneCount;
-    $todo      = collect($nav)->reject(fn ($n) => $n[2] === 'ok');
+    $next      = \App\Support\ApplicantView::next($application);
 
     // A section's letter or number, and its title without it.
     $badge = fn ($heading, $i) => preg_match('/^(\d+|[A-Z])\. /', $heading, $mm) ? $mm[1] : (string) ($i + 1);
     $title = fn ($heading) => preg_replace('/^(\d+|[A-Z])\. /', '', $heading);
+
+    // Where each gap is put right, so the list, the count and the check window say the same.
+    $place = fn (string $key) => match (true) {
+        $key === 'response' => 'response',
+        $key === 'title' => 's-title',
+        $key === 'declarations' => 'declaration',
+        str_starts_with($key, 'budget') => 'budget',
+        str_starts_with($key, 'document') => 'documents',
+        str_contains($key, '.') => 's-' . \Illuminate\Support\Str::after($key, '.'),
+        default => 'project',
+    };
+    $gaps = collect($problems)->map(fn ($text, $key) => [$place((string) $key), $text])->groupBy(0);
+
+    // The sections: [anchor, letter or number, name].
+    $nav = collect($round ? [['response', '', 'Your response']] : []);
+    if ($isConcept) {
+        $nav->push(['project', 'A', 'Applicant and project'], ['s-title', 'B', 'Project title']);
+    }
+    foreach (array_keys($sections) as $i => $key) $nav->push(['s-' . $key, $badge($sections[$key][0], $i), $title($sections[$key][0])]);
+    $nav->push(['budget', $isConcept ? 'D' : '', 'Budget']);
+    if ($isConcept && $form->declarations()) $nav->push(['declaration', 'E', 'Declaration']);
+    if (! $isConcept) $nav->push(['documents', '', 'Supporting documents']);
+    $doneCount = $nav->reject(fn ($n) => $gaps->has($n[0]))->count();
+
     // The small word meter under each answer.
     $meterBar = fn ($w, $limit) => $w > $limit ? 'bg-danger' : ($limit && $w / $limit > 0.9 ? 'bg-warn' : 'bg-primary');
     $meter = function ($id, $w, $limit) use ($meterBar) {
-        return '<div class="mt-1.5 flex items-center gap-2.5"><div class="h-[3px] flex-1 overflow-hidden rounded-full bg-gray-100"><div data-bar-for="' . e($id) . '" class="h-full rounded-full transition-[width] ' . $meterBar($w, $limit) . '" style="width: ' . min(100, $limit ? $w / $limit * 100 : 0) . '%"></div></div>'
-            . '<span data-count-for="' . e($id) . '" class="font-mono text-xs tabular-nums ' . ($w > $limit ? 'text-danger-ink' : 'text-muted-foreground') . '">' . $w . ' / ' . $limit . ' words</span></div>';
+        return '<div class="mt-2 flex items-center gap-3"><div class="h-1 flex-1 overflow-hidden rounded-full bg-gray-100"><div data-bar-for="' . e($id) . '" class="h-full rounded-full transition-[width] ' . $meterBar($w, $limit) . '" style="width: ' . min(100, $limit ? $w / $limit * 100 : 0) . '%"></div></div>'
+            . '<span data-count-for="' . e($id) . '" class="text-[13px] tabular-nums ' . ($w > $limit ? 'text-danger-ink' : 'text-muted-foreground') . '">' . $w . ' / ' . $limit . ' words</span></div>';
     };
-    $sectionHead = 'flex items-start gap-3 border-b border-border bg-muted px-[18px] py-3.5';
+    $card = 'scroll-mt-40 lg:scroll-mt-36 overflow-hidden rounded-[18px] border border-border bg-card';
+    $sectionHead = 'flex items-start gap-3.5 border-b border-border bg-muted px-6 py-4';
+    $letter = 'grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-[14px] font-semibold text-white';
+    $h2 = 'text-[17px] font-semibold leading-snug tracking-[-0.015em]';
+    $checkLabel = $revising ? 'Check and send' : 'Check and submit';
 @endphp
 
 @section('title', $isConcept ? 'Concept note' : 'Full proposal')
-@section('context', 'My application · ' . $application->reference . ' · ' . ($isConcept ? 'Concept note' : 'Full proposal'))
+@section('context', 'My grants · ' . $application->reference . ' · ' . ($isConcept ? 'Concept note' : 'Full proposal'))
 @section('topbar-colour', 'bg-primary')
+{{-- What was just done is said in the bar, beside "Saved" --}}
+@section('own-flash', '1')
 
 @section('content')
-<div x-data="{ check: false }" @keydown.escape.window="check = false">
-<form id="app-form" method="POST" action="{{ route('seed.applications.update', $application) }}" data-draft-key="seed-draft-{{ $application->id }}-{{ $stage }}" data-saved-at="{{ $application->updated_at->timestamp }}">
-    @csrf @method('PUT')
+<div x-data="{ check: {{ request()->boolean('check') ? 'true' : 'false' }} }" @keydown.escape.window="check = false" @open-check.window="check = true">
+<x-staff-band :title="$application->title ?: ($isConcept ? 'Untitled concept note' : 'Full proposal')">
+    <x-slot:chips>
+        <span class="rounded-md bg-white/15 px-2 py-0.5 font-mono text-[12.5px] font-medium text-white">{{ $application->reference }}</span>
+        <span class="text-[13.5px] text-blue-50">{{ $call->title }}</span>
+        @include('seed.partials.status')
+    </x-slot:chips>
+    <p class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[15px] text-white/90">
+        @if($isConcept && ! $revising && $call->lateWindowOpen())
+            <span>GMU has reopened concept notes until {{ $call->concept_reopened_until->format('H:i') }} today. Submit before then; after that it locks again.</span>
+        @elseif($next['date'])
+            <span>{{ $next['label'] }} <b class="font-semibold text-white">{{ $next['value'] }}</b>, at the end of the day.</span>
+        @endif
+        @if($next['until'])<x-countdown :to="$next['until']" class="font-medium text-white" />@endif
+    </p>
+</x-staff-band>
 
-    {{-- The band --}}
-    <div class="-mx-4 -mt-5 flex flex-col gap-2 bg-primary px-7 pb-[22px] pt-[18px] text-white lg:-mx-6 lg:-mt-6">
-        <div class="flex flex-wrap items-center gap-2.5">
-            <span class="rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-xs font-medium">{{ $call->code }}</span>
-            <span class="text-[13px] text-blue-100">{{ $call->title }}</span>
-            <span class="inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-white/15 px-2 text-xs font-medium text-white"><span class="size-1.5 rounded-full {{ $revising || $application->isReturned() ? 'bg-amber-300' : 'bg-gray-300' }}"></span>{{ $application->statusLabel() }}</span>
+<div class="flex flex-col gap-5">
+    {{-- The bar that stays in view --}}
+    <div class="sticky top-12 z-20 flex flex-wrap items-center gap-x-2 gap-y-2 rounded-[16px] border border-border bg-card px-3 py-2.5 shadow-lift sm:gap-x-5 sm:px-5 sm:py-3">
+        <p class="flex min-w-0 flex-1 items-center gap-2.5 text-[13.5px] text-gray-700"><span data-save-dot class="size-2 shrink-0 rounded-full bg-primary"></span><span data-save-state role="status">{{ session('success') && session('success') !== 'Saved.' ? session('success') : ($application->updated_at->gt(now()->subMinute()) ? 'Saved just now' : 'Saved ' . $application->updated_at->diffForHumans()) }}</span></p>
+        <div class="relative lg:hidden" x-data="{ open: false }" @click.outside="open = false">
+            <button type="button" @click="open = ! open" :aria-expanded="open" class="inline-flex h-10 items-center gap-1.5 rounded-xl border border-input bg-card px-3 text-[13.5px] font-medium hover:bg-muted">Sections <x-icon name="chevron-down" class="size-4" /></button>
+            <div x-cloak x-show="open" @click="open = false" class="absolute right-0 top-12 z-30 max-h-[60vh] w-[280px] overflow-y-auto rounded-[14px] border border-border bg-card p-2 shadow-pop">@include('seed.partials.form-sections')</div>
         </div>
-        <h1 class="text-balance text-[26px] font-semibold leading-tight tracking-[-0.02em] text-white">{{ $application->title ?: ($isConcept ? 'Untitled concept note' : 'Full proposal') }}</h1>
-        <p class="text-sm text-blue-100">
-            @if($revising && $round?->response_due_at)
-                Your response to the reviewers is due {{ $round->response_due_at->format('j M Y') }}{{ ($d = V::daysTo($round->response_due_at)) !== null && $d >= 0 ? ', ' . mb_strtolower(V::when($round->response_due_at)) : '' }}.
-            @elseif($isConcept && $call->lateWindowOpen())
-                GMU has reopened concept notes until {{ $call->concept_reopened_until->format('H:i') }} today ({{ $call->concept_reopened_until->diffForHumans(['parts' => 1]) }}). Submit before then; after that it locks again.
-            @elseif($isConcept && $call->acceptingConceptNotes() && $call->conceptClosesAt())
-                Concept notes close {{ $deadline->format('j M Y') }}, at the end of the day. <x-countdown :to="$call->conceptClosesAt()" class="font-medium text-white" />
-            @elseif($deadline)
-                {{ $isConcept ? 'Concept notes close' : 'Full proposals are due' }} {{ $deadline->format('j M Y') }}{{ ($d = V::daysTo($deadline)) !== null && $d >= 0 ? ', ' . mb_strtolower(V::when($deadline)) : '' }}.
-            @endif
-            {{ $isConcept ? 'Write online; nothing is uploaded at this stage.' : 'Upload the mentor letter and your CV under Documents.' }}
-        </p>
-    </div>
-
-    {{-- The save bar: stays in view while writing --}}
-    <div class="sticky top-12 z-20 -mx-4 mb-7 flex flex-wrap items-center gap-x-7 gap-y-3 border-b border-border bg-card/95 px-7 py-3 backdrop-blur lg:-mx-6">
-        <div class="flex min-w-[220px] flex-1 items-center gap-2.5">
-            <span data-save-dot class="size-2 rounded-full bg-primary"></span>
-            <span data-save-state class="text-[13px] text-gray-700">Saved {{ $application->updated_at->diffForHumans() }}</span>
-        </div>
-        <div class="flex min-w-[130px] flex-[0_1_170px] flex-col gap-1.5">
-            <div class="flex justify-between text-xs"><span class="whitespace-nowrap text-muted-foreground">Sections done</span><b class="whitespace-nowrap font-mono font-medium">{{ $doneCount }} / {{ count($nav) }}</b></div>
-            <div class="h-1.5 overflow-hidden rounded-full bg-gray-100"><div class="h-full rounded-full bg-primary" style="width: {{ $donePct }}%"></div></div>
-        </div>
-        <div class="flex min-w-[130px] flex-[0_1_170px] flex-col gap-1.5">
-            <div class="flex justify-between text-xs"><span class="text-muted-foreground">Length</span><b class="whitespace-nowrap font-mono font-medium {{ $pages > $maxPages ? 'text-danger-ink' : '' }}" data-pages>{{ $pages }} / {{ $maxPages }} pages</b></div>
-            <div class="h-1.5 overflow-hidden rounded-full bg-gray-100"><div data-pages-bar class="h-full rounded-full transition-[width] {{ $pages > $maxPages ? 'bg-danger' : 'bg-primary' }}" style="width: {{ min(100, $pages / $maxPages * 100) }}%"></div></div>
-        </div>
-        <div class="flex gap-2">
-            <button type="submit" data-save class="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-input bg-card px-3.5 text-[13px] font-medium text-foreground shadow-xs hover:bg-muted"><x-icon name="save" class="size-4" />Save</button>
-            <button type="button" @click="check = true" class="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[7px] bg-foreground px-3.5 text-[13px] font-medium text-white hover:bg-gray-800">{{ $revising ? 'Check and send' : 'Check and submit' }}<x-icon name="arrow-right" class="size-4" /></button>
+        <p class="text-[13.5px] text-gray-700 max-sm:hidden"><span class="tabular-nums font-medium {{ $pages > $maxPages ? 'text-danger-ink' : 'text-foreground' }}" data-pages>{{ $pages }} / {{ $maxPages }} pages</span></p>
+        <div class="flex gap-2 max-sm:basis-full max-sm:justify-end">
+            <button type="submit" form="app-form" data-save class="inline-flex h-10 items-center rounded-xl border border-input bg-card px-3.5 text-[14px] font-medium hover:bg-muted">Save</button>
+            <button type="button" data-check class="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3.5 text-[14px] font-semibold text-white hover:bg-blue-700">{{ $checkLabel }}<x-icon name="arrow-right" class="size-4 max-sm:hidden" /></button>
         </div>
     </div>
 
-    <x-alert tone="info" class="mb-6 hidden" data-restored title="Unsaved text restored">
+    <x-alert tone="info" class="hidden" data-restored title="Unsaved text restored">
         Text you typed on this device since your last save has been put back. Press Save to keep it.
         <x-slot:actions><x-button size="sm" variant="ghost" data-discard>Discard it</x-button></x-slot:actions>
     </x-alert>
 
-    <div class="flex flex-wrap items-start gap-8">
-        {{-- Sections, with what is done --}}
-        <aside class="flex flex-[0_0_250px] flex-col gap-3.5 max-lg:hidden lg:sticky lg:top-[7.5rem]">
-            <div class="flex items-center gap-3.5 rounded-[14px] border border-border bg-muted p-3.5">
-                <span class="relative grid size-[52px] shrink-0 place-items-center">
-                    <svg viewBox="0 0 36 36" class="absolute inset-0 size-full -rotate-90" aria-hidden="true">
-                        <circle cx="18" cy="18" r="15.5" fill="none" stroke-width="4" class="stroke-gray-200"></circle>
-                        <circle cx="18" cy="18" r="15.5" fill="none" stroke-width="4" class="stroke-primary" stroke-dasharray="{{ round($donePct / 100 * 97.4, 1) }} 97.4"></circle>
-                    </svg>
-                    <span class="relative font-mono text-[11px] font-medium">{{ $donePct }}%</span>
-                </span>
-                <div class="leading-snug"><p class="text-[13.5px] font-semibold">{{ $doneCount }} of {{ count($nav) }} sections done</p><p class="text-[12.5px] text-muted-foreground">{{ $leftCount === 0 ? 'Nothing left to write' : $leftCount . ' still to do' }}</p></div>
-            </div>
-            <ul class="flex flex-col gap-px" aria-label="Sections">
-                @foreach($nav as [$anchor, $label, $state])
-                    <li>
-                        <a href="#{{ $anchor }}" class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-gray-700 hover:bg-gray-100 hover:text-foreground">
-                            @if($state === 'ok')<span class="grid size-4 shrink-0 place-items-center rounded-full bg-primary text-white"><x-icon name="check" class="size-2.5" /></span>
-                            @elseif($state === 'over')<span class="grid size-4 shrink-0 place-items-center rounded-full bg-danger-soft text-[10px] font-bold text-danger-ink">!</span>
-                            @else<span class="size-4 shrink-0 rounded-full border-[1.5px] border-gray-300"></span>@endif
-                            <span class="truncate">{{ $label }}</span>
-                        </a>
-                    </li>
-                @endforeach
-            </ul>
-            @if($problems)
-                <div class="rounded-xl border border-warn-line bg-warn-soft p-3.5">
-                    <p class="text-[13px] font-semibold text-warn-ink">Before you can submit</p>
-                    <ul class="mt-2 flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-snug text-warn-ink">@foreach($problems as $p)<li>{{ $p }}</li>@endforeach</ul>
-                    <p class="mt-2 text-[11px] text-warn-ink/80">As of your last save.</p>
-                </div>
-            @else
-                <div class="rounded-xl border border-blue-100 bg-blue-50 p-3.5"><p class="text-[13px] font-semibold text-blue-700">Ready to submit</p><p class="mt-1 text-[12.5px] text-blue-700">Everything required is in place.</p></div>
-            @endif
-        </aside>
+    <div class="grid items-start gap-5 lg:grid-cols-[232px_minmax(0,1fr)]">
+        <nav aria-label="Sections" class="overflow-hidden rounded-[18px] border border-border bg-card max-lg:hidden lg:sticky lg:top-[136px]">
+            <p class="border-b border-border bg-muted px-5 py-3 text-[14px] font-semibold">{{ $doneCount }} of {{ $nav->count() }} done</p>
+            <div class="max-h-[calc(100vh-210px)] overflow-y-auto p-2">@include('seed.partials.form-sections')</div>
+        </nav>
 
-        <div class="flex min-w-0 max-w-[980px] flex-[1_1_520px] flex-col gap-5">
+        <div class="flex min-w-0 flex-col gap-5">
+        <form id="app-form" method="POST" action="{{ route('seed.applications.update', $application) }}" class="flex flex-col gap-5" data-draft-key="seed-draft-{{ $application->id }}-{{ $stage }}" data-saved-at="{{ $application->updated_at->timestamp }}">
+            @csrf @method('PUT')
+            <input type="hidden" name="check" value="" data-check-after>
             @if($isConcept && $application->isReturned())
                 <x-alert tone="warn" icon="rotate-ccw" title="GMU returned your concept note for correction">
                     @if($returned = $application->screenings()->latest('id')->first()?->sectionLabels())
@@ -166,19 +127,18 @@
             @endif
 
             @if($round)
-                <section id="response" class="scroll-mt-40 overflow-hidden rounded-[14px] border border-warn-line">
-                    <header class="flex items-start gap-3 border-b border-warn-line bg-warn-soft px-[18px] py-3.5">
-                        <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-warn text-white"><x-icon name="message-square" class="size-3.5" /></span>
-                        <div><h2 class="text-[15px] font-semibold">Your response to the reviewers</h2><p class="text-[13px] text-gray-700">Say what you changed for each comment, or why you did not.{{ $round->response_due_at ? ' Due ' . $round->response_due_at->format('j M Y') . '.' : '' }}</p></div>
+                <section id="response" class="scroll-mt-40 lg:scroll-mt-36 overflow-hidden rounded-[18px] border border-warn-line bg-card">
+                    <header class="border-b border-warn-line bg-warn-soft px-6 py-4">
+                        <h2 class="{{ $h2 }}">Your response to the reviewers</h2><p class="mt-0.5 text-[14px] text-gray-700">Say what you changed for each comment, or why you did not.</p>
                     </header>
-                    <div class="bg-card p-5"><textarea name="response" class="textarea" rows="6" aria-label="Your response to the reviewers" data-keep>{{ old('response') }}</textarea></div>
+                    <div class="px-6 py-5"><textarea name="response" class="textarea text-[15px] leading-[1.65]" rows="6" aria-label="Your response to the reviewers" data-keep>{{ old('response', $round->response) }}</textarea></div>
                 </section>
             @endif
 
             @if($application->rounds->whereNotNull('decision')->isNotEmpty())
                 <details class="group" @if($round) open @endif>
-                    <summary class="mb-3 flex cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-                        <x-icon name="chevron-right" class="text-subtle transition-transform group-open:rotate-90" /> Reviewer feedback
+                    <summary class="mb-3 flex cursor-pointer list-none items-center gap-2 text-[15px] font-semibold [&::-webkit-details-marker]:hidden">
+                        <x-icon name="chevron-right" class="text-subtle transition-transform group-open:rotate-90" /> Reviewers’ comments
                     </summary>
                     @include('seed.partials.feedback', ['compact' => true])
                 </details>
@@ -194,13 +154,13 @@
                     $priorDetails = old('prior_grant_details', $application->conceptField('prior_grant_details'));
                 @endphp
                 {{-- A --}}
-                <section id="project" class="scroll-mt-40 overflow-hidden rounded-[14px] border border-border">
+                <section id="project" class="{{ $card }}">
                     <header class="{{ $sectionHead }}">
-                        <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-primary text-[13px] font-semibold text-white">A</span>
-                        <div><h2 class="text-[15px] font-semibold">Applicant and project information</h2><p class="text-[13px] text-muted-foreground">Your details come from your profile. If any is wrong, ask GMU to correct it.</p></div>
+                        <span class="{{ $letter }}">A</span>
+                        <div><h2 class="{{ $h2 }}">Applicant and project information</h2><p class="text-[14px] text-gray-700">Your details come from your profile. If any is wrong, ask GMU to correct it.</p></div>
                     </header>
-                    <div class="flex flex-col gap-[22px] bg-card p-5">
-                        <dl class="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-5 gap-y-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+                    <div class="flex flex-col gap-6 px-6 py-5">
+                        <dl class="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-6 gap-y-4 border-b border-border pb-6">
                             @foreach([
                                 'Lead applicant (PI)'       => $pi->name,
                                 'Current designation'       => $pi->designation,
@@ -211,18 +171,18 @@
                                 'Employment'                => \App\Models\User::EMPLOYMENT_TYPES[$pi->employment_type] ?? null,
                                 'Date of first appointment' => $pi->first_appointment_date?->format('j M Y'),
                             ] as $k => $v)
-                                <div class="min-w-0"><dt class="text-xs text-muted-foreground">{{ $k }}</dt><dd class="mt-0.5 truncate text-[13.5px] font-medium">{{ $v ?: '—' }}</dd>
-                                    @if($k === 'Date of first appointment' && $service)<dd class="mt-0.5 text-xs text-blue-700">{{ $service['years'] }} y {{ $service['months'] }} m{{ $form->serviceYears() && $pi->withinServiceLimit($form->serviceYears()) ? ', under ' . $form->serviceYears() . ' years' : '' }}</dd>@endif
+                                <div class="min-w-0"><dt class="text-[13px] text-muted-foreground">{{ $k }}</dt><dd class="mt-0.5 break-words text-[14.5px] font-medium">{{ $v ?: '—' }}</dd>
+                                    @if($k === 'Date of first appointment' && $service)<dd class="text-[13px] text-muted-foreground">{{ $service['years'] }} y {{ $service['months'] }} m{{ $form->serviceYears() && $pi->withinServiceLimit($form->serviceYears()) ? ', under ' . $form->serviceYears() . ' years' : '' }}</dd>@endif
                                 </div>
                             @endforeach
                         </dl>
 
                         @if($priorRule = $form->priorGrant())
                             <fieldset class="flex flex-col gap-2.5">
-                                <legend class="mb-2.5 text-[13.5px] font-medium">Have you previously received a research grant exceeding USD {{ number_format($priorRule['usd']) }} as Principal Investigator?</legend>
+                                <legend class="mb-2.5 text-[14.5px] font-medium">Have you previously received a research grant exceeding USD {{ number_format($priorRule['usd']) }} as Principal Investigator?</legend>
                                 <div class="flex gap-2">
                                     @foreach(['no' => 'No', 'yes' => 'Yes'] as $value => $label)
-                                        <label class="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-input px-3.5 text-[13.5px] has-[:checked]:border-primary has-[:checked]:bg-blue-50"><input type="radio" class="radio" name="prior_grant" value="{{ $value }}" @checked($prior === $value) data-reveal="prior-details" data-reveal-on="yes">{{ $label }}</label>
+                                        <label class="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-input px-4 text-[14px] has-[:checked]:border-primary has-[:checked]:bg-blue-50"><input type="radio" class="radio" name="prior_grant" value="{{ $value }}" @checked($prior === $value) data-reveal="prior-details" data-reveal-on="yes">{{ $label }}</label>
                                     @endforeach
                                 </div>
                                 <div id="prior-details" @if($prior !== 'yes') hidden @endif>
@@ -263,22 +223,23 @@
                     </div>
                 </section>
 
-                {{-- B: the title --}}
-                <section id="s-title" class="scroll-mt-40 overflow-hidden rounded-[14px] border border-border">
-                    <header class="{{ $sectionHead }} items-center">
-                        <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-sky-500 text-[13px] font-semibold text-white">B</span>
-                        <h2 class="text-[15px] font-semibold">Concept note technical questions</h2>
-                    </header>
-                    <div class="bg-card p-5">
-                        @php $titleText = old('title', $application->title); @endphp
-                        <label for="title" class="label">Proposed project title</label>
-                        <input id="title" name="title" class="input mt-1.5 h-[42px] text-[15px] font-medium" maxlength="255" value="{{ $titleText }}" data-words data-limit="{{ $form->titleWords() }}">
-                        {!! $meter('title', SeedGrant::wordCount($titleText), $form->titleWords()) !!}
-                    </div>
-                </section>
             @endif
 
-            {{-- The questions --}}
+            {{-- The questions, one continuous sheet --}}
+            <div class="{{ $card }}">
+                @if($isConcept)
+                    <header class="{{ $sectionHead }} items-center">
+                        <span class="{{ $letter }}">B</span>
+                        <h2 class="{{ $h2 }}">Concept note technical questions</h2>
+                    </header>
+                    <div id="s-title" class="scroll-mt-40 lg:scroll-mt-36 border-b border-border px-6 py-6">
+                        @php $titleText = old('title', $application->title); @endphp
+                        <label for="title" class="text-[15.5px] font-semibold tracking-[-0.01em]">Proposed project title</label>
+                        <input id="title" name="title" class="input mt-2 h-11 text-[16px] font-medium" maxlength="255" value="{{ $titleText }}" data-words data-limit="{{ $form->titleWords() }}">
+                        {!! $meter('title', SeedGrant::wordCount($titleText), $form->titleWords()) !!}
+                    </div>
+                @endif
+
             @foreach(array_keys($sections) as $i => $key)
                 @php
                     [$heading, $guidance, $limit] = $sections[$key];
@@ -287,28 +248,28 @@
                     $answer = $choice ? old("choices.$key", $application->choice($key)) : null;
                     $showText = ! $choice || in_array($answer, $choice['describe'], true);
                 @endphp
-                <section id="s-{{ $key }}" class="scroll-mt-40 overflow-hidden rounded-[14px] border border-border bg-card">
-                    <div class="flex flex-col gap-3 px-5 py-[18px]">
+                <section id="s-{{ $key }}" class="scroll-mt-40 lg:scroll-mt-36 border-b border-border px-6 py-6">
+                    <div class="flex flex-col gap-3">
                         <div class="flex items-start gap-3">
-                            <span class="grid h-7 min-w-7 shrink-0 place-items-center rounded-lg bg-sky-100 px-1.5 font-mono text-[12.5px] font-medium text-sky-700">{{ $badge($heading, $i) }}</span>
+                            <span class="grid h-8 min-w-8 shrink-0 place-items-center rounded-lg px-1.5 text-[14px] font-semibold tabular-nums {{ ctype_alpha($badge($heading, $i)) ? 'bg-primary text-white' : 'bg-blue-50 text-blue-700' }}">{{ $badge($heading, $i) }}</span>
                             <div class="flex flex-col gap-0.5 pt-0.5">
-                                <h3 class="text-[15px] font-semibold leading-snug"><label for="sec-{{ $key }}">{{ $title($heading) }}</label></h3>
-                                @if($choice)<p class="text-pretty text-[13px] leading-normal text-muted-foreground">{{ $choice['question'] }}</p>
-                                @elseif($guidance)<p class="text-pretty text-[13px] leading-normal text-muted-foreground">{{ $guidance }}</p>@endif
+                                <h3 class="text-[16px] font-semibold leading-snug tracking-[-0.01em]"><label for="sec-{{ $key }}">{{ $title($heading) }}</label></h3>
+                                @if($choice)<p class="max-w-[80ch] text-pretty text-[14px] leading-normal text-gray-700">{{ $choice['question'] }}</p>
+                                @elseif($guidance)<p class="max-w-[80ch] text-pretty text-[14px] leading-normal text-gray-700">{{ $guidance }}</p>@endif
                             </div>
                         </div>
                         @if($choice)
-                            <fieldset class="flex flex-wrap gap-2 pl-10">
+                            <fieldset class="flex flex-wrap gap-2 sm:pl-11">
                                 <legend class="sr-only">{{ $title($heading) }}</legend>
                                 @foreach($choice['options'] as $value => $label)
-                                    <label class="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-input px-3.5 text-[13.5px] has-[:checked]:border-primary has-[:checked]:bg-blue-50"><input type="radio" class="radio" name="choices[{{ $key }}]" value="{{ $value }}" @checked($answer === $value)
+                                    <label class="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-input px-4 text-[14px] has-[:checked]:border-primary has-[:checked]:bg-blue-50"><input type="radio" class="radio" name="choices[{{ $key }}]" value="{{ $value }}" @checked($answer === $value)
                                            data-reveal="describe-{{ $key }}" data-reveal-on="{{ implode(',', $choice['describe']) }}">{{ $label }}</label>
                                 @endforeach
                             </fieldset>
                         @endif
-                        <div id="describe-{{ $key }}" class="flex flex-col gap-1.5 pl-10" @unless($showText) hidden @endunless>
-                            @if($choice)<span class="text-[13px] font-medium">{{ $guidance }}</span>@endif
-                            <textarea id="sec-{{ $key }}" name="sections[{{ $key }}]" class="textarea text-[14.5px] leading-[1.65]" rows="{{ $limit <= 150 ? 4 : 7 }}" placeholder="Write here"
+                        <div id="describe-{{ $key }}" class="flex flex-col gap-1.5 sm:pl-11" @unless($showText) hidden @endunless>
+                            @if($choice)<span class="text-[14px] font-medium">{{ $guidance }}</span>@endif
+                            <textarea id="sec-{{ $key }}" name="sections[{{ $key }}]" class="textarea text-[15px] leading-[1.7]" rows="{{ $limit <= 150 ? 4 : 7 }}" placeholder="Write here"
                                       data-words data-page data-limit="{{ $limit }}">{{ $text }}</textarea>
                             {!! $meter('sec-' . $key, SeedGrant::wordCount($text), $limit) !!}
                         </div>
@@ -318,30 +279,31 @@
 
             {{-- References: optional, outside the word and page limits --}}
             @php $refs = old('references', $application->references($stage)); @endphp
-            <section id="references" class="scroll-mt-40 overflow-hidden rounded-[14px] border border-border bg-card">
-                <div class="flex flex-col gap-3 px-5 py-[18px]">
+            <section id="references" class="scroll-mt-40 lg:scroll-mt-36 px-6 py-6">
+                <div class="flex flex-col gap-3">
                     <div class="flex items-start gap-3">
-                        <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-sky-100 text-sky-700"><x-icon name="list" class="size-3.5" /></span>
+                        <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-700"><x-icon name="list" class="size-3.5" /></span>
                         <div class="flex flex-col gap-0.5 pt-0.5">
-                            <h3 class="text-[15px] font-semibold leading-snug"><label for="references-text">References <span class="font-normal text-muted-foreground">(optional)</span></label></h3>
-                            <p class="text-pretty text-[13px] leading-normal text-muted-foreground">The sources you cite, one per line. They do not count towards the word limits or the {{ $maxPages }}-page length.</p>
+                            <h3 class="text-[16px] font-semibold leading-snug tracking-[-0.01em]"><label for="references-text">References <span class="font-normal text-muted-foreground">(optional)</span></label></h3>
+                            <p class="max-w-[80ch] text-pretty text-[14px] leading-normal text-gray-700">The sources you cite, one per line. They do not count towards the word limits or the {{ $maxPages }}-page length.</p>
                         </div>
                     </div>
-                    <div class="pl-10">
+                    <div class="sm:pl-11">
                         <textarea id="references-text" name="references" class="textarea text-[13.5px] leading-[1.6]" rows="5" placeholder="Author, title, journal, year">{{ $refs }}</textarea>
                     </div>
                 </div>
             </section>
+            </div>
 
             {{-- D: the budget --}}
-            <section id="budget" class="scroll-mt-40 overflow-hidden rounded-[14px] border border-border">
+            <section id="budget" class="{{ $card }}">
                 <header class="{{ $sectionHead }}">
-                    <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-indigo-500 text-[13px] font-semibold text-white">@if($isConcept)D@else<x-icon name="wallet" class="size-3.5" />@endif</span>
-                    <div><h2 class="text-[15px] font-semibold">{{ $isConcept ? 'Estimated budget' : 'Detailed budget' }}</h2><p class="text-[13px] text-muted-foreground">{{ $isConcept ? 'A detailed quarterly budget comes at stage 2.' : 'From the NIMR finance template: four categories by quarter.' }}</p></div>
+                    <span class="{{ $letter }}">@if($isConcept){{ 'D' }}@else<x-icon name="wallet" class="size-3.5" />@endif</span>
+                    <div><h2 class="{{ $h2 }}">{{ $isConcept ? 'Estimated budget' : 'Detailed budget' }}</h2><p class="text-[14px] text-gray-700">{{ $isConcept ? 'A detailed quarterly budget comes at stage 2.' : 'From the NIMR finance template: four categories by quarter.' }}</p></div>
                 </header>
                 <div class="overflow-x-auto bg-card">
                     <table class="w-full text-sm {{ $isConcept ? 'min-w-[460px]' : 'min-w-[860px]' }}" data-budget>
-                        <thead class="bg-gray-50 text-xs text-muted-foreground">
+                        <thead class="text-[13px] text-muted-foreground">
                             <tr>
                                 @unless($isConcept)<th class="w-40 border-b border-border px-3 py-2 pl-5 text-left font-medium">Category</th>@endunless
                                 <th class="border-b border-border px-3 py-2 text-left font-medium {{ $isConcept ? 'pl-5' : '' }}">Item</th>
@@ -378,16 +340,16 @@
                         </tbody>
                     </table>
                 </div>
-                <div class="flex flex-col gap-3.5 bg-card px-5 pb-5 pt-3">
-                    <button type="button" data-add-row class="inline-flex h-7 items-center gap-1.5 self-start rounded-md px-2.5 text-[12.5px] font-medium text-muted-foreground hover:bg-gray-100 hover:text-foreground"><x-icon name="plus" class="size-3.5" />Add line</button>
+                <div class="flex flex-col gap-3.5 px-6 pb-6 pt-3">
+                    <button type="button" data-add-row class="inline-flex h-10 items-center gap-1.5 self-start rounded-xl border border-input px-3.5 text-[13.5px] font-medium hover:bg-muted"><x-icon name="plus" class="size-3.5" />Add line</button>
                     @php $minPct = $call->max_amount ? $call->min_amount / $call->max_amount * 100 : 0; @endphp
                     <div class="flex flex-col gap-2.5 rounded-xl bg-muted px-[18px] py-4">
-                        <div class="flex items-baseline justify-between"><span class="text-sm font-semibold">Total</span><span class="font-mono text-[22px] font-semibold tabular-nums" data-total>{{ SeedGrant::tzs($application->budgetTotal($stage)) }}</span></div>
+                        <div class="flex items-baseline justify-between"><span class="text-sm font-semibold">Total</span><span class="text-[24px] font-semibold tracking-[-0.02em] tabular-nums" data-total>{{ SeedGrant::tzs($application->budgetTotal($stage)) }}</span></div>
                         <div class="relative h-2.5 overflow-hidden rounded-full bg-card ring-1 ring-inset ring-border" data-range>
                             <div class="absolute inset-y-0 left-0 z-10 rounded-full bg-primary transition-[width]" style="width: 0%"></div>
                             <div class="absolute inset-y-0 right-0 bg-blue-50" style="left: {{ $minPct }}%" aria-hidden="true"></div>
                         </div>
-                        <div class="relative h-4 font-mono text-[11.5px] text-muted-foreground">
+                        <div class="relative h-4 text-[12.5px] tabular-nums text-muted-foreground">
                             <span class="absolute left-0">0</span>
                             <span class="absolute -translate-x-1/2 whitespace-nowrap" style="left: {{ $minPct }}%">{{ number_format($call->min_amount) }} min</span>
                             <span class="absolute right-0">{{ number_format($call->max_amount) }} max</span>
@@ -401,14 +363,14 @@
             @if($isConcept && $form->declarations())
                 @php $ticked = old('declarations', $application->declarations()); @endphp
                 {{-- E: the declaration --}}
-                <section id="declaration" class="scroll-mt-40 overflow-hidden rounded-[14px] border border-border">
+                <section id="declaration" class="{{ $card }}">
                     <header class="{{ $sectionHead }}">
-                        <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-foreground text-[13px] font-semibold text-white">E</span>
-                        <div><h2 class="text-[15px] font-semibold">Applicant declaration</h2><p class="text-[13px] text-muted-foreground">Tick every statement. Submitting from your account stands as your signature and date.</p></div>
+                        <span class="{{ $letter }}">E</span>
+                        <div><h2 class="{{ $h2 }}">Applicant declaration</h2><p class="text-[14px] text-gray-700">Tick every statement. Submitting from your account stands as your signature and date.</p></div>
                     </header>
-                    <div class="flex flex-col gap-2.5 bg-card px-5 py-[18px]">
+                    <div class="flex flex-col gap-2.5 px-6 py-5">
                         @foreach($form->declarations() as $value => $statement)
-                            <label class="flex cursor-pointer items-start gap-3 rounded-[10px] border border-border px-3.5 py-3 text-sm leading-normal hover:bg-gray-50">
+                            <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border px-4 py-3 text-[14.5px] leading-normal hover:bg-gray-50 has-[:checked]:border-primary has-[:checked]:bg-blue-50/60">
                                 <input type="checkbox" class="checkbox mt-0.5" name="declarations[]" value="{{ $value }}" @checked(in_array($value, (array) $ticked, true))>
                                 <span>{{ $statement }}</span>
                             </label>
@@ -418,22 +380,15 @@
                 </section>
             @endif
 
-            <div class="flex justify-end gap-2 pb-6 pt-1">
-                <button type="submit" class="h-10 rounded-[7px] border border-input bg-card px-4 text-sm font-medium text-foreground hover:bg-muted">Save</button>
-                <button type="button" @click="check = true" class="inline-flex h-10 items-center gap-1.5 rounded-[7px] bg-foreground px-4 text-sm font-medium text-white hover:bg-gray-800">{{ $revising ? 'Check and send' : 'Check and submit' }}<x-icon name="arrow-right" class="size-4" /></button>
-            </div>
-        </div>
-    </div>
-</form>
+        </form>
 
 @unless($isConcept)
-    <div class="mt-2 lg:ml-[calc(250px+2rem)] lg:max-w-[980px]">
-        <section id="documents" class="scroll-mt-40 overflow-hidden rounded-[14px] border border-border">
+        <section id="documents" class="{{ $card }}">
             <header class="{{ $sectionHead }}">
-                <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-foreground text-white"><x-icon name="paperclip" class="size-3.5" /></span>
-                <div><h2 class="text-[15px] font-semibold">Supporting documents</h2><p class="text-[13px] text-muted-foreground">PDF or Word, up to 10 MB each.</p></div>
+                <span class="{{ $letter }}"><x-icon name="paperclip" class="size-3.5" /></span>
+                <div><h2 class="{{ $h2 }}">Supporting documents</h2><p class="text-[14px] text-gray-700">PDF or Word, up to 10 MB each.</p></div>
             </header>
-            <div class="bg-card p-5">
+            <div class="px-6 py-5">
                 <ul class="divide-y divide-border overflow-hidden rounded-lg border border-border">
                     @forelse($application->documents as $doc)
                         <li class="flex items-center gap-3 px-4 py-3">
@@ -472,8 +427,15 @@
                 </form>
             </div>
         </section>
-    </div>
 @endunless
+
+            <div class="flex flex-wrap justify-end gap-2 pb-4">
+                <button type="submit" form="app-form" class="inline-flex h-11 items-center rounded-xl border border-input bg-card px-5 text-[14.5px] font-medium hover:bg-muted">Save</button>
+                <button type="button" data-check class="inline-flex h-11 items-center gap-1.5 rounded-xl bg-primary px-5 text-[14.5px] font-semibold text-white hover:bg-blue-700">{{ $checkLabel }}<x-icon name="arrow-right" class="size-4" /></button>
+            </div>
+        </div>
+    </div>
+</div>
 
 {{-- The check window, before submitting --}}
 <div x-cloak x-show="check" x-transition.opacity class="fixed inset-0 z-50 grid place-items-center bg-foreground/50 p-6" @click.self="check = false" role="dialog" aria-modal="true" aria-labelledby="check-title">
@@ -483,29 +445,20 @@
             <h2 id="check-title" class="text-xl font-semibold tracking-[-0.015em]">{{ $problems ? 'Almost there: ' . count($problems) . ' ' . (count($problems) === 1 ? 'thing' : 'things') . ' to finish' : ($revising ? 'Ready to send your response' : 'Ready to submit your ' . $noun) }}</h2>
         </header>
         <div class="flex flex-col gap-4 px-6 py-[18px]">
-            <div class="grid grid-cols-3 gap-2.5">
-                <div class="rounded-[10px] bg-muted px-3.5 py-3"><p class="text-xs text-muted-foreground">Sections done</p><p class="mt-0.5 font-mono text-base font-medium">{{ $doneCount }} / {{ count($nav) }}</p></div>
-                <div class="rounded-[10px] bg-muted px-3.5 py-3"><p class="text-xs text-muted-foreground">Length</p><p class="mt-0.5 font-mono text-base font-medium">{{ $pages }} / {{ $maxPages }} pages</p></div>
-                <div class="rounded-[10px] bg-muted px-3.5 py-3"><p class="text-xs text-muted-foreground">Requested</p><p class="mt-0.5 font-mono text-base font-medium">TZS {{ number_format($application->budgetTotal($stage) / 1e6, 2) }}M</p></div>
-            </div>
-            <p class="text-xs text-muted-foreground" data-check-unsaved hidden>You have unsaved changes. This check is as of your last save: save to check again.</p>
             @if($problems)
-                <div class="rounded-xl border border-warn-line bg-warn-soft px-4 py-3.5">
-                    <p class="text-[13.5px] font-semibold text-warn-ink">Fix these first</p>
-                    <ul class="mt-2 flex flex-col gap-1.5">
-                        @foreach($todo as [$anchor, $label])
-                            <li class="flex items-center gap-2 text-[13.5px] text-warn-ink"><span class="size-1.5 shrink-0 rounded-full bg-warn"></span><span class="flex-1">{{ $label }}</span><a href="#{{ $anchor }}" @click="check = false" class="text-[13px] font-medium text-warn-ink underline">Go there</a></li>
-                        @endforeach
-                        @foreach($problems as $p)
-                            <li class="flex items-center gap-2 text-[13.5px] text-warn-ink"><span class="size-1.5 shrink-0 rounded-full bg-warn"></span><span class="flex-1">{{ $p }}</span></li>
+                <div>
+                    <ul class="divide-y divide-gray-100">
+                        @foreach($problems as $key => $p)
+                            <li><a href="#{{ $place((string) $key) }}" @click="check = false" class="group flex items-start gap-3 py-2 text-[14.5px] leading-snug hover:text-primary"><span class="flex-1">{{ $p }}</span><span class="shrink-0 text-[13.5px] font-medium text-primary group-hover:underline">Go there</span></a></li>
                         @endforeach
                     </ul>
                 </div>
             @else
-                <div class="flex flex-wrap gap-1.5">
-                    @foreach($nav as [, $label])<span class="inline-flex h-[26px] items-center gap-1.5 rounded-[7px] bg-blue-50 px-2.5 text-[12.5px] font-medium text-blue-700"><x-icon name="check" class="size-[11px]" />{{ $label }}</span>@endforeach
-                </div>
-                <div class="text-pretty rounded-xl bg-muted px-4 py-3.5 text-[13.5px] leading-relaxed text-gray-700">
+                <dl class="grid grid-cols-2 gap-6">
+                    <div><dt class="text-[13px] text-muted-foreground">Length</dt><dd class="mt-0.5 text-[18px] font-semibold tabular-nums">{{ $pages }} of {{ $maxPages }} pages</dd></div>
+                    <div><dt class="text-[13px] text-muted-foreground">Requested</dt><dd class="mt-0.5 text-[18px] font-semibold tabular-nums">{{ SeedGrant::tzs($application->budgetTotal($stage)) }}</dd></div>
+                </dl>
+                <div class="text-pretty rounded-xl bg-muted px-4 py-3.5 text-[14.5px] leading-relaxed text-gray-700">
                     @if($revising)
                         <b class="font-semibold text-foreground">When you send it,</b> your revised version and your response go back to the reviewers. Submitting from your account stands as your signature and date.
                     @else
@@ -515,11 +468,11 @@
             @endif
         </div>
         <footer class="flex justify-end gap-2 border-t border-border px-6 pb-5 pt-3.5">
-            <button type="button" @click="check = false" class="h-10 rounded-[7px] border border-input bg-card px-4 text-sm font-medium text-foreground hover:bg-muted">Go back and edit</button>
             @if($problems)
-                <button type="submit" form="app-form" class="h-10 rounded-[7px] bg-foreground px-4 text-sm font-medium text-white hover:bg-gray-800">Save and check again</button>
+                <button type="button" @click="check = false" class="h-11 rounded-xl bg-primary px-5 text-[14.5px] font-semibold text-white hover:bg-blue-700">Keep writing</button>
             @else
-                <button type="submit" form="app-form" formaction="{{ route('seed.applications.submit', $application) }}" class="inline-flex h-10 items-center gap-2 rounded-[7px] bg-primary px-4 text-sm font-semibold text-white hover:bg-blue-700">
+                <button type="button" @click="check = false" class="h-11 rounded-xl border border-input bg-card px-5 text-[14.5px] font-medium hover:bg-muted">Go back and edit</button>
+                <button type="submit" form="app-form" formaction="{{ route('seed.applications.submit', $application) }}" class="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-[14.5px] font-semibold text-white hover:bg-blue-700">
                     <x-icon name="send" class="size-4" />{{ $revising ? 'Send response to reviewers' : ($isConcept ? 'Submit concept note' : 'Submit full proposal') }}
                 </button>
             @endif
@@ -552,11 +505,9 @@
             if (meter) { meter.style.width = Math.min(100, limit ? w / limit * 100 : 0) + '%'; bar(meter, w > limit ? 'bg-danger' : (limit && w / limit > 0.9 ? 'bg-warn' : 'bg-primary')); }
             a.setAttribute('aria-invalid', w > limit ? 'true' : 'false');
         });
-        var pages = Math.round(all / perPage * 10) / 10, pb = document.querySelector('[data-pages-bar]'), pt = document.querySelector('[data-pages]');
+        var pages = Math.round(all / perPage * 10) / 10, pt = document.querySelector('[data-pages]');
         pt.textContent = pages + ' / ' + maxPages + ' pages';
         pt.classList.toggle('text-danger-ink', pages > maxPages);
-        pb.style.width = Math.min(100, pages / maxPages * 100) + '%';
-        bar(pb, pages > maxPages ? 'bg-danger' : 'bg-primary');
     }
     areas.forEach(function (a) { a.addEventListener('input', updateWords); });
 
@@ -609,12 +560,11 @@
     // Nothing typed is lost: unsaved text is kept on this device until it is saved,
     // and put back if the page is reopened after a dropped connection.
     var key = form.dataset.draftKey, savedAt = +form.dataset.savedAt, dirty = false;
-    var state = document.querySelector('[data-save-state]'), dot = document.querySelector('[data-save-dot]'), unsaved = document.querySelector('[data-check-unsaved]');
+    var state = document.querySelector('[data-save-state]'), dot = document.querySelector('[data-save-dot]');
     function markDirty() {
         dirty = true;
-        state.textContent = 'Unsaved changes · kept on this device until you save';
+        state.textContent = 'Not saved yet, kept on this device';
         dot.classList.remove('bg-primary'); dot.classList.add('bg-warn');
-        if (unsaved) unsaved.hidden = false;
     }
     var kept = form.querySelectorAll('textarea, [data-keep], input[name^="budget"], select[name^="budget"]');
     function store() {
@@ -638,6 +588,16 @@
     window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
     var discard = document.querySelector('[data-discard]');
     if (discard) discard.addEventListener('click', function () { try { localStorage.removeItem(key); } catch (e) {} dirty = false; location.reload(); });
+
+    // The check reads what is saved, so unsaved text is saved first and the check opens on the way back.
+    document.querySelectorAll('[data-check]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            if (! dirty) return window.dispatchEvent(new CustomEvent('open-check'));
+            form.querySelector('[data-check-after]').value = '1';
+            form.requestSubmit(document.querySelector('[data-save]'));
+        });
+    });
+    if (location.search.indexOf('check=1') > -1) history.replaceState(null, '', location.pathname);
 
     updateWords();
     updateBudget();

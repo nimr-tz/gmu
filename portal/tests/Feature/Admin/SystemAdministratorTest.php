@@ -26,9 +26,11 @@ class SystemAdministratorTest extends TestCase
 
     private function giveRole(User $by, User $subject, string $role, bool $active = true)
     {
+        $this->roleId($role);
+
         return $this->actingAs($by)->put(route('admin.users.update', $subject), [
             'name' => $subject->name, 'email' => $subject->email,
-            'role_id' => $this->roleId($role), 'is_active' => $active ? '1' : '0',
+            'roles' => [$role], 'is_active' => $active ? '1' : '0',
         ]);
     }
 
@@ -67,7 +69,7 @@ class SystemAdministratorTest extends TestCase
         $coordinator = $this->user('coordinator');
         $staff = $this->user('pi');
 
-        $this->giveRole($coordinator, $staff, Role::ADMIN)->assertSessionHasErrors('role_id');
+        $this->giveRole($coordinator, $staff, Role::ADMIN)->assertSessionHasErrors('roles.0');
 
         $this->assertFalse($staff->fresh()->isSystemAdmin());
     }

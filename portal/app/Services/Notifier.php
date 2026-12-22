@@ -209,7 +209,7 @@ class Notifier
     public function gmuOffice(string $type, string $title, string $message, ?Model $related = null): int
     {
         return $this->send(
-            User::whereHas('role', fn($q) => $q->whereIn('name', ['coordinator', 'planning_officer']))
+            User::holding(['coordinator', 'planning_officer'])
                 ->where('is_active', true)->get(),
             $type,
             $title,
@@ -220,7 +220,7 @@ class Notifier
 
     private function researchers(): Collection
     {
-        return User::whereHas('role', fn($q) => $q->whereIn('name', User::RESEARCH_ROLES))
+        return User::holding(User::RESEARCH_ROLES)
             ->where('is_active', true)
             ->get();
     }

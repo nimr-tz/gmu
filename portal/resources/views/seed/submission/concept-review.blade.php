@@ -147,7 +147,7 @@
                 @if($r->decision_note)
                     <div class="overflow-hidden rounded-[14px] border border-border"><header class="border-b border-border bg-muted px-4 py-2.5 text-[13.5px] font-semibold">GMU’s note to the applicant</header><p class="whitespace-pre-line bg-card px-4 py-3.5 text-[13.5px] leading-relaxed">{{ $r->decision_note }}</p></div>
                 @endif
-                @if($r->response)
+                @if($r->responded_at && $r->response)
                     <div class="overflow-hidden rounded-[14px] border border-border"><header class="border-b border-border bg-muted px-4 py-2.5 text-[13.5px] font-semibold">Applicant’s response <span class="font-normal text-muted-foreground">· {{ $r->responded_at?->format('j M Y') }}</span></header><p class="whitespace-pre-line bg-card px-4 py-3.5 text-[13.5px] leading-relaxed">{{ $r->response }}</p></div>
                 @endif
             </section>

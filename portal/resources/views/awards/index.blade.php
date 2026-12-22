@@ -34,6 +34,9 @@
 @section('band', DonorLook::band($user))
 
 @section('content')
+@if(\App\Support\StaffNav::viewing())
+    @include('awards.staff-index')
+@else
 <x-page-header :title="$title" :description="$description">
     @can('create', App\Models\Award::class)
         <x-slot:actions>
@@ -140,4 +143,5 @@
         </div>
     @endif
 </section>
+@endif
 @endsection

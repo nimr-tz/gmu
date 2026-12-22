@@ -34,7 +34,7 @@ class User extends Authenticatable
      */
     protected $fillable = [
         'name', 'email', 'password', 'role_id', 'phone', 'department', 'research_center',
-        'is_active', 'is_reviewer', 'must_change_password',
+        'is_active', 'is_reviewer', 'must_change_password', 'starts_as',
         'designation', 'employment_type', 'first_appointment_date',
     ];
 
@@ -122,20 +122,105 @@ class User extends Authenticatable
         return $this->belongsTo(Role::class);
     }
 
+    /** Roles held besides the main one (role_id). */
+    public function otherRoles()
+    {
+        return $this->belongsToMany(Role::class);
+    }
+
+    /** The role they work in on this request, when they hold several (App\Support\RoleSwitch). */
+    private ?string $workingAs = null;
+
+    /** @var \Illuminate\Support\Collection<int, Role>|null */
+    private $held = null;
+
+    /** Every role they hold, in the portal's order. Reviewer is not one of these: it is is_reviewer. */
+    public function heldRoles(): \Illuminate\Support\Collection
+    {
+        if ($this->workingAs !== null && $this->held) {
+            return $this->held; // `role` is the one in hand now, not the main one
+        }
+
+        return $this->otherRoles->concat([$this->role])->filter()->unique('id')
+            ->sortBy(fn (Role $r) => \App\Support\RoleLook::order($r->name))->values();
+    }
+
+    /** Work in one of their roles: until the request ends they may do only what it may. */
+    public function workAs(Role $role): void
+    {
+        $this->held = $this->heldRoles();
+        $this->workingAs = $role->name;
+        $this->setRelation('role', $role);
+    }
+
+    /** The roles that sign proposals off, by level. The levels check each other, so one person is only ever at one (the owner, 22 Dec 2026). */
+    public const SIGN_OFF = ['coordinator' => 'gmu', 'planning_officer' => 'gmu', 'drcp' => 'drcp', 'dg' => 'dg'];
+
+    public const SIGN_OFF_RULE = 'GMU, the DRCP and the Director General check each other, so one person cannot hold roles in more than one of them.';
+
+    /** Whether these roles, by name, would let one person sign the same proposal off at two levels. */
+    public static function signsOffTwice(iterable $names): bool
+    {
+        return collect($names)->map(fn ($name) => self::SIGN_OFF[$name] ?? null)->filter()->unique()->count() > 1;
+    }
+
+    /** Give them exactly these roles. The main one stays if they still hold it. */
+    public function giveRoles(\Illuminate\Support\Collection $roles): void
+    {
+        if (self::signsOffTwice($roles->pluck('name'))) {
+            throw new \DomainException(self::SIGN_OFF_RULE);
+        }
+
+        $names = fn ($held) => $held->map(fn (Role $r) => \App\Support\RoleLook::label($r->name, $r->display_name))->implode(', ') ?: 'No role';
+        $before = $names($this->heldRoles());
+
+        $roles = $roles->sortBy(fn (Role $r) => \App\Support\RoleLook::order($r->name))->values();
+        $main = $roles->firstWhere('id', $this->role_id) ?? $roles->first();
+        $this->role_id = $main?->id;
+        if (! $roles->contains('name', $this->starts_as) && $this->starts_as !== \App\Support\RoleSwitch::REVIEWER) {
+            $this->starts_as = null;
+        }
+        $this->saveQuietly();
+        $this->otherRoles()->sync($roles->pluck('id')->reject(fn ($id) => $id === $main?->id)->all());
+        $this->unsetRelation('role')->unsetRelation('otherRoles');
+
+        // One line in the audit register for the whole change, in words.
+        if ($before !== ($after = $names($roles))) {
+            $this->writeLog('updated', ['roles' => $before], ['roles' => $after]);
+        }
+    }
+
+    /** People holding any of these roles, as their main role or besides it. */
+    public function scopeHolding($query, string|array $names)
+    {
+        $named = fn ($q) => $q->whereIn('name', (array) $names);
+
+        return $query->where(fn ($q) => $q->whereHas('role', $named)->orWhereHas('otherRoles', $named));
+    }
+
+    /** The role in hand, for the person using the portal; for anyone else, any role they hold. */
     public function hasRole(string $role): bool
     {
-        return $this->role?->name === $role;
+        return $this->hasAnyRole([$role]);
     }
 
     public function hasAnyRole(array $roles): bool
     {
-        return in_array($this->role?->name, $roles, true);
+        return $this->workingAs !== null
+            ? in_array($this->workingAs, $roles, true)
+            : $this->heldRoles()->contains(fn (Role $r) => in_array($r->name, $roles, true));
     }
 
     public function isCoordinator(): bool { return $this->hasRole('coordinator'); }
 
     /** The System administrator: in charge of accounts and roles, with no part in grant work. */
     public function isSystemAdmin(): bool { return $this->hasRole(Role::ADMIN); }
+
+    /** Holds nothing but System administrator, so takes no part in grants at all. */
+    public function isOnlySystemAdmin(): bool
+    {
+        return $this->heldRoles()->pluck('name')->all() === [Role::ADMIN];
+    }
 
     /** Opens People and roles and the audit register: the System administrator, and the Coordinator for GMU's own people. */
     public function managesPeople(): bool { return $this->hasAnyRole([Role::ADMIN, 'coordinator']); }

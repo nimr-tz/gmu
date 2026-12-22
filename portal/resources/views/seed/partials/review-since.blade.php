@@ -14,7 +14,7 @@
             @if($previousRound->decision_note)
                 <div><p class="text-[13px] text-muted-foreground">GMU asked the applicant:</p><p class="mt-1 whitespace-pre-line text-[13.5px] leading-relaxed text-gray-800">{{ $previousRound->decision_note }}</p></div>
             @endif
-            @if($previousRound->response)
+            @if($previousRound->responded_at && $previousRound->response)
                 <div><p class="text-[13px] font-semibold">The applicant’s response</p><p class="mt-1 whitespace-pre-line text-[13.5px] leading-relaxed text-gray-800">{{ $previousRound->response }}</p></div>
             @endif
             @if($changed !== null)

@@ -85,6 +85,11 @@
         --approve: var(--office); --approve-deep: var(--office-deep); --approve-bright: var(--office-bright); --approve-soft: var(--office-soft); --approve-edge: var(--office-edge);
     }
 
+    /* The Staff side panel, and the page frame it sits on: NIMR blue, deeper than the band. The panel
+       alone takes these; the pages beside it keep ink buttons. */
+    .as-staff { --office-panel: 28 65 156; }
+    .staff-panel { --office: var(--primary); --office-deep: 29 79 196; --office-panel: 28 65 156; --office-line: 91 138 242; --office-bright: 220 230 253; }
+
     html { -webkit-text-size-adjust: 100%; }
     body {
         @apply bg-background text-foreground font-sans text-sm antialiased;

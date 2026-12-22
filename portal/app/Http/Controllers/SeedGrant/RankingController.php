@@ -82,7 +82,7 @@ class RankingController extends Controller
             ?? $rows->first();
 
         // Ticked to begin with: the best recommended ones, as far as the money left goes.
-        $money = $stage === 'proposal' ? CallMoney::of($call, $rows->pluck('application')) : null;
+        $money = $stage === 'proposal' ? CallMoney::of($call, $call->applications()->with('budgetItems')->get()) : null;
         $sign = $rows->where('needs', 'sign')->map(fn ($row) => ['id' => $row['application']->id, 'amount' => $row['amount']])->values();
 
         return view('seed.ranking', [
@@ -100,6 +100,7 @@ class RankingController extends Controller
             // Still writing their full proposal, so not on this ladder yet; or notes not yet with reviewers.
             'toCome' => $call->applications()->whereIn('status', $stage === 'concept' ? [SeedGrant::SUBMITTED, SeedGrant::SCREENED] : [SeedGrant::SHORTLISTED])->count(),
             'toMark' => $stage === 'concept' ? $rows->filter(fn ($row) => $row['unmarked'])->count() : 0,
+            'own' => $call->applications()->where('pi_id', $request->user()->id)->where('status', '!=', SeedGrant::DRAFT)->exists(),
             'calls' => \App\Support\CallPicker::options(),
             'nextAfterGmu' => $call->form()->nextApprovalLevel('gmu'),
         ]);
@@ -205,7 +206,8 @@ class RankingController extends Controller
 
         $sent = 0;
         $next = null;
-        SeedApplication::with('call')->whereIn('id', $data['ids'])->where('status', SeedGrant::RECOMMENDED)->get()
+        SeedApplication::with('call')->whereIn('id', $data['ids'])->where('status', SeedGrant::RECOMMENDED)
+            ->where('pi_id', '!=', $request->user()->id)->get()   // nobody signs off their own
             ->each(function (SeedApplication $application) use ($workflow, $request, &$sent, &$next) {
                 $workflow->approve($application, $request->user(), 'gmu', 'approved', null);
                 $next = $application->call->form()->nextApprovalLevel('gmu');
@@ -227,6 +229,7 @@ class RankingController extends Controller
     public static function rank(Collection $applications, string $stage = 'proposal'): Collection
     {
         return $applications
+            ->reject(fn (SeedApplication $a) => $a->pi_id === auth()->id())   // applicants never see their scores, whatever other role they hold
             ->map(function (SeedApplication $a) use ($stage) {
                 $means = $a->meanScores($stage);
                 $score = null;

@@ -49,8 +49,8 @@ class DonorFundingPagesTest extends TestCase
         $gmu = $this->coordinator();
         $staff = $this->as('f.mchome@nimr.or.tz');
 
-        foreach ([$gmu, $staff] as $user) {
-            $this->actingAs($user)->get(route('calls.index'))->assertOk()->assertSee('Funding calls');
+        foreach ([[$gmu, 'Funding calls'], [$staff, 'Donor calls']] as [$user, $title]) {
+            $this->actingAs($user)->get(route('calls.index'))->assertOk()->assertSee($title);
             foreach (['open', 'closing_soon', 'past'] as $filter) {
                 $this->actingAs($user)->get(route('calls.index', ['filter' => $filter]))->assertOk();
             }
@@ -288,6 +288,27 @@ class DonorFundingPagesTest extends TestCase
         $this->actingAs(User::factory()->role('pi')->create())->get(route('ai.hub'))->assertForbidden();
     }
 
+    public function test_staff_lists_put_what_needs_them_first(): void
+    {
+        $award = Award::where('status', 'active')->first();
+        $lead = $award->proposal->leadPi;
+        Report::where('award_id', $award->id)->update(['status' => 'approved', 'due_date' => today()->subMonths(6)]);
+        $late = Report::where('award_id', $award->id)->latest('id')->first();
+        $late->forceFill(['status' => 'pending', 'sent_to_donor_on' => null, 'title' => 'The late one', 'due_date' => today()->subDays(3)])->save();
+
+        // An overdue report comes before the finished ones, and My grants never says nothing is due.
+        $first = $this->actingAs($lead)->get(route('reports.index'))->assertOk()->viewData('reports')->first();
+        $this->assertSame($late->id, $first->id);
+        $this->actingAs($lead)->get(route('my-grants'))->assertOk()->assertSee('overdue on your')->assertDontSee('Nothing is due from you');
+
+        // Donor calls: the open ones first, and what they said about each.
+        $open = FundingCall::where('status', 'open')->whereDate('deadline', '>=', today())->orderBy('deadline')->first();
+        \App\Models\CallInterest::updateOrCreate(['funding_call_id' => $open->id, 'user_id' => $lead->id], ['motivation' => str_repeat('It fits my work. ', 5), 'relevant_experience' => str_repeat('Two trials led. ', 4), 'status' => 'pending']);
+        $page = $this->actingAs($lead)->get(route('calls.index'))->assertOk()->assertSee('You are interested: waiting on GMU');
+        $this->assertSame($open->id, $page->viewData('calls')->first()->id);
+        $this->actingAs($lead)->get(route('calls.show', $open))->assertOk()->assertSee('Update my interest');
+    }
+
     public function test_the_home_page_shows_both_parts_for_gmu_and_staff(): void
     {
         $gmu = $this->coordinator();
@@ -296,12 +317,12 @@ class DonorFundingPagesTest extends TestCase
         $this->actingAs($gmu)->get(route('seed.overview'))->assertRedirect(route('dashboard'));   // the old address
 
         $lead = Award::where('status', 'active')->first()->proposal->leadPi;
-        $this->actingAs($lead)->get(route('dashboard'))->assertOk()
-            ->assertSee('My grants')->assertSee('My applications and proposals')->assertSee('My deliverables');
+        $this->actingAs($lead)->get(route('my-grants'))->assertOk()
+            ->assertSee('My grants')->assertSee('My active award')->assertSee('My deliverables');
         $this->actingAs($lead)->get(route('seed.overview'))->assertForbidden();
 
-        $this->actingAs(User::factory()->role('pi')->create())->get(route('dashboard'))->assertOk()
-            ->assertSee('Nothing yet')->assertSee('Browse funding calls')
+        $this->actingAs(User::factory()->role('pi')->create())->get(route('my-grants'))->assertOk()
+            ->assertSee('You have not applied for anything yet')->assertSee('See donor calls')
             ->assertDontSee('Compliance flags')->assertDontSee('My deliverables');   // no award figures before there is an award
 
         config(['gmu.external_grants' => false]);

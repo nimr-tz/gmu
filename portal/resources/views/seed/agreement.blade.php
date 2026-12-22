@@ -16,8 +16,8 @@
     $drcp = $application->approvalAt('drcp');
     $s = $application->status;
     $accepted = (bool) $application->agreement_accepted_at;
-    $band = $gmu ? 'bg-office' : 'bg-blue-700'; // the Staff Pages design's blue
-    $muted = $gmu ? 'text-office-bright' : 'text-blue-200';
+    $band = $gmu ? 'bg-office' : 'bg-primary'; // the blue of every Staff page
+    $muted = $gmu ? 'text-office-bright' : 'text-blue-100';
     $soft = $gmu ? 'text-office-bright' : 'text-blue-100';
     $h = 'mb-1.5 mt-[26px] font-sans text-[15px] font-semibold text-foreground';
     $chip = $accepted ? ['text-ok-ink', 'bg-primary'] : ['text-warn-ink', 'bg-warn'];
@@ -44,7 +44,7 @@
             <span class="inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md bg-white px-2 text-xs font-semibold {{ $s === S::AWARDED ? 'text-award-ink' : $chip[0] }}"><span class="size-1.5 rounded-full {{ $s === S::AWARDED ? 'bg-award' : $chip[1] }}"></span>{{ $application->statusLabel() }}</span>
             <span class="whitespace-nowrap font-mono text-[12.5px] {{ $muted }}">{{ $application->reference }}</span>
         </div>
-        <h1 class="text-[30px] font-semibold leading-tight tracking-[-0.025em] text-white">Grant agreement</h1>
+        <h1 class="text-[34px] font-semibold leading-[1.12] tracking-[-0.03em] text-white">Grant agreement</h1>
         <p class="max-w-[760px] text-[15px] {{ $soft }}">{{ $application->title }} · {{ $pi->name }}</p>
     </div>
     <div class="flex shrink-0 gap-2">

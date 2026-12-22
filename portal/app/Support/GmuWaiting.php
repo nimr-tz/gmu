@@ -36,6 +36,7 @@ final class GmuWaiting
 
         return ($applications ?? SeedApplication::with(['pi:id,name', 'call', 'rounds.reviews', 'assignments'])->get())
             ->where('status', '!=', S::DRAFT)
+            ->reject(fn (SeedApplication $a) => $a->pi_id === auth()->id())   // someone else handles their own
             ->map(function (SeedApplication $a) use ($workflow, $words) {
                 if (! $step = GmuNext::step($a, $workflow)) {
                     return null;

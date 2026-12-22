@@ -40,14 +40,20 @@
     $asReviewer = $role === \App\Support\RoleSwitch::REVIEWER;
     // A Reviewer's panel is dark, on the reviewer's green, and shows how far they have come (components/reviewer-panel).
     // The Coordinator's is dark too, on their own colour (the office tokens), with the usual entries.
-    $dark = $asCoordinator = ! $asReviewer && $user->isCoordinator();
+    // So is the Staff panel, in NIMR blue (the as-staff and staff-panel tokens in app.css).
+    $asCoordinator = ! $asReviewer && $user->isCoordinator();
+    $asStaff = ! $asReviewer && \App\Support\StaffNav::isStaff($user);
+    $dark = $asCoordinator || $asStaff;
+    // Staff pages have a full band, so their top bar joins it instead of the thin line.
+    if ($asStaff && $band) {
+        [$bar, $band] = [$bar ?: 'bg-primary', ''];
+    }
     $reviews = $asReviewer ? \App\Support\SeedNav::reviews($user) : null;
     $reviewsWaiting = $asReviewer ? count($reviews['todo']) : (count($roles) > 1 ? \App\Support\SeedNav::reviewsWaiting($user) : 0);
 
     $seedGroups = $asReviewer ? [] : \App\Support\SeedNav::groups($user);
-    $staffHome = $external && in_array($user->role?->name, \App\Models\User::RESEARCH_ROLES, true);
     // The System administrator has no grant pages: People and roles is their home.
-    $panel = $user->isSystemAdmin() || $asReviewer ? [] : ['Home' => [$external ? 'bg-gray-400' : null, [[$staffHome ? 'My grants' : 'Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]]]];
+    $panel = $user->isSystemAdmin() || $asReviewer ? [] : ['Home' => [$external ? 'bg-gray-400' : null, [['Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]]]];
     foreach ($seedGroups as $heading => $items) {
         if ($external && $heading === 'Account') {
             continue; // the account menu at the foot holds notifications and the profile
@@ -70,17 +76,23 @@
         ]];
     }
 
+    // Staff have their own entries, and their applications still running right after home (App\Support\StaffNav).
+    if ($asStaff) {
+        $panel = array_map(fn ($items) => [null, $items], \App\Support\StaffNav::groups($user));
+    }
+    $mine = $asStaff ? \App\Support\StaffNav::applications($user) : null;
+
     $link = fn (bool $active) => 'group flex h-8 items-center gap-2.5 rounded-md px-2 text-[13.5px] transition-colors '
         . ($dark ? ($active ? 'bg-office font-medium text-white' : 'text-white/85 hover:bg-white/10 hover:text-white') . ' focus-visible:ring-white'
             : ($active ? 'bg-card font-medium text-foreground shadow-xs ring-1 ring-border' : 'text-gray-700 hover:bg-gray-200/60 hover:text-foreground'));
     $icon = fn (bool $active) => 'size-4 ' . ($dark ? ($active ? 'text-white' : 'text-office-bright/80 group-hover:text-white') : ($active ? 'text-foreground' : 'text-subtle group-hover:text-gray-600'));
 @endphp
-<body class="h-full {{ $asReviewer ? 'bg-emerald-950 print:bg-white' : ($asCoordinator ? 'as-coordinator bg-office-panel print:bg-white' : 'bg-background') }}" x-data="{ nav: false }" @keydown.escape.window="nav = false">
+<body class="h-full {{ $asReviewer ? 'bg-emerald-950 print:bg-white' : ($asCoordinator ? 'as-coordinator bg-office-panel print:bg-white' : ($asStaff ? 'as-staff bg-office-panel print:bg-white' : 'bg-background')) }}" x-data="{ nav: false }" @keydown.escape.window="nav = false">
 
 {{-- Side panel: the only navigation. Fixed on desktop, slides in on small screens. --}}
 <div x-cloak x-show="nav" x-transition.opacity class="fixed inset-0 z-40 bg-foreground/30 lg:hidden" @click="nav = false"></div>
 <aside id="sidebar" aria-label="Side panel"
-       class="fixed inset-y-0 left-0 z-50 flex -translate-x-full flex-col {{ $asReviewer ? 'w-64 bg-emerald-950' : ($dark ? 'w-60 bg-office-panel' : 'w-60 bg-background') }} transition-transform duration-200 lg:translate-x-0 print:hidden max-lg:shadow-pop"
+       class="fixed inset-y-0 left-0 z-50 flex -translate-x-full flex-col {{ $asReviewer ? 'w-64 bg-emerald-950' : ($dark ? 'w-60 bg-office-panel' : 'w-60 bg-background') }} {{ $asStaff ? 'staff-panel' : '' }} transition-transform duration-200 lg:translate-x-0 print:hidden max-lg:shadow-pop"
        :class="nav && 'translate-x-0'">
     <div class="flex h-14 shrink-0 items-center justify-between gap-2 px-4">
         <a href="{{ $roles[$role]['url'] }}" class="flex min-w-0 items-center gap-2.5">
@@ -107,7 +119,7 @@
             @continue(empty($items))
             <div>
                 <p class="mb-1 flex items-center gap-1.5 px-2 text-[13px] {{ $dark ? 'text-office-bright' : 'text-muted-foreground' }}">
-                    @if($mark && ! $dark)<span class="size-1.5 rounded-sm {{ $mark }}" aria-hidden="true"></span>@endif{{ $heading === 'Home' || $mark ? $heading : ucfirst(strtolower($heading)) }}
+                    @if($mark && ! $dark)<span class="size-1.5 rounded-sm {{ $mark }}" aria-hidden="true"></span>@endif{{ $heading === 'Home' || $mark || $asStaff ? $heading : ucfirst(strtolower($heading)) }}
                 </p>
                 <div class="space-y-px">
                     @foreach($items as [$label, $url, $iconName, $pattern, $count, $alert])
@@ -122,6 +134,7 @@
                     @endforeach
                 </div>
             </div>
+            @if($heading === 'Home' && $mine && $mine['shown']->isNotEmpty())<x-staff-applications :applications="$mine" />@endif
         @endforeach
     </nav>
     @endif
@@ -134,7 +147,7 @@
                     <span class="relative grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold {{ $asReviewer ? 'bg-emerald-300 text-emerald-950' : ($dark ? 'bg-office-bright text-office-panel' : 'bg-review-soft text-review-ink') }}">{{ $initials }}</span>
                     <span class="min-w-0 flex-1 leading-tight">
                         <span class="block truncate text-[13px] font-semibold">{{ $user->name }}</span>
-                        <span class="block truncate text-xs {{ $asReviewer ? 'text-emerald-200' : ($dark ? 'text-office-bright' : 'text-muted-foreground') }}">{{ $user->role ? \App\Support\RoleLook::label($user->role->name, $user->role->display_name) : 'No role assigned' }}</span>
+                        <span class="block truncate text-xs {{ $asReviewer ? 'text-emerald-200' : ($dark ? 'text-office-bright' : 'text-muted-foreground') }}">{{ $roles[$role]['label'] }}</span>
                     </span>
                     <x-icon name="chevrons-up-down" class="size-3.5 {{ $asReviewer ? 'text-emerald-200' : ($dark ? 'text-office-bright' : 'text-subtle') }}" />
                 </button>
@@ -144,7 +157,8 @@
                 <p class="truncate text-xs text-muted-foreground">{{ $user->email }}</p>
             </div>
             <div class="py-1">
-                <x-dropdown-item :href="route('profile.edit')" icon="user">My account</x-dropdown-item>
+                <x-dropdown-item :href="route('profile.edit')" icon="user">My profile</x-dropdown-item>
+                <x-dropdown-item :href="route('settings.edit')" icon="sliders">Settings</x-dropdown-item>
                 <x-dropdown-item :href="route('notifications.index')" icon="bell">Notifications</x-dropdown-item>
             </div>
             <form method="POST" action="{{ route('logout') }}" class="border-t border-border pt-1">
@@ -190,7 +204,8 @@
                 $ownFlash = trim($__env->yieldContent('own-flash')) !== '';
             @endphp
             @if((session('success') && ! $ownFlash) || session('error') || session('status') || $showErrors)
-                <div class="mb-5 space-y-3">
+                {{-- A band pulls itself up over the padding, so the message needs that much more room above one. --}}
+                <div class="space-y-3 {{ $bar ? 'mb-10 lg:mb-11' : 'mb-5' }}">
                     @if(session('success') && ! $ownFlash)<x-alert tone="ok">{{ session('success') }}</x-alert>@endif
                     @if(session('error'))<x-alert tone="danger">{{ session('error') }}</x-alert>@endif
                     @if(session('status'))<x-alert tone="info">{{ session('status') }}</x-alert>@endif

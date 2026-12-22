@@ -20,7 +20,7 @@
     $cap      = $form->equipmentCap();
     $maxTotal = max(1, $form->maxTotal());
     $passPct  = $form->passMark() / $maxTotal * 100;
-    $pill     = ['ok' => ['text-blue-700', 'bg-primary'], 'award' => ['text-award-ink', 'bg-award'], 'warn' => ['text-warn-ink', 'bg-warn'], 'danger' => ['text-danger-ink', 'bg-danger'], 'navy' => ['text-review-ink', 'bg-review']][$application->statusTone()] ?? ['text-gray-700', 'bg-gray-400'];
+    $pill     = ['ok' => ['text-blue-700', 'bg-primary'], 'award' => ['text-award-ink', 'bg-award'], 'warn' => ['text-warn-ink', 'bg-warn'], 'danger' => ['text-danger-ink', 'bg-danger'], 'review' => ['text-review-ink', 'bg-review']][$application->statusTone()] ?? ['text-gray-700', 'bg-gray-400'];
 
     // The decision: [value, label, sub], and what happens after each.
     $next = $form->nextApprovalLevel($level);

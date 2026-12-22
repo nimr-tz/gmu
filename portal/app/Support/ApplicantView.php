@@ -67,6 +67,40 @@ class ApplicantView
         };
     }
 
+    /**
+     * The one date the applicant's page shows, or, with none to give, who has the application.
+     * The countdown runs only while there is time left.
+     *
+     * @return array{label:string, date:?CarbonInterface, until:?CarbonInterface, value:string, note:string, late:bool}
+     */
+    public static function next(SeedApplication $a): array
+    {
+        $call = $a->call;
+        $round = $a->latestRound();
+        $s = $a->status;
+        $open = fn ($date) => $date && ! Days::isPast($date);
+
+        // [label, date, the moment it ends, note, the applicant has to meet it]
+        [$label, $date, $until, $note, $mine] = match (true) {
+            $a->submissionClosed() => [$a->closedDeadline() ? 'Closed' : 'Now', $a->closedDeadline(), null, 'It can no longer be submitted.', false],
+            $a->isRevising() && (bool) $round?->response_due_at => ['Your response is due', $round->response_due_at, $round->response_due_at->copy()->endOfDay(), 'Before the end of that day', true],
+            $s === S::DRAFT && $call->lateWindowOpen() => ['Concept notes reopened until', $call->concept_reopened_until, $call->concept_reopened_until, 'Submit before ' . $call->concept_reopened_until->format('H:i') . ' today', true],
+            $s === S::DRAFT && $open($call->concept_deadline) => ['Concept notes close', $call->concept_deadline, $call->concept_deadline->copy()->endOfDay(), 'Submit before the end of that day', true],
+            $s === S::SHORTLISTED && $open($call->proposal_deadline) => ['Full proposal due', $call->proposal_deadline, $call->proposal_deadline->copy()->endOfDay(), 'Before the end of that day', true],
+            $s === S::CONCEPT_REVIEW && (bool) ($due = $a->conceptReviewsDue()) => ['Reviews due', $due, $due, 'By ' . $due->format('H:i') . ' that day', false],
+            $s === S::PROPOSAL_REVIEW && (bool) $round?->due_at => ['Reviews due', $round->due_at, $round->due_at->copy()->endOfDay(), 'By the end of that day', false],
+            default => ['Now', null, null, '', false],
+        };
+        if (! $date) {
+            return ['label' => $label, 'date' => null, 'until' => null, 'late' => false, 'value' => self::needsYou($a) ? 'With you' : self::waiting($a)[0],
+                'note' => $a->submissionClosed() ? 'It can no longer be submitted.' : ''];
+        }
+        $late = $until !== null && $until->isPast();
+
+        return ['label' => $label, 'date' => $date, 'until' => $late ? null : $until, 'value' => $date->format('j M Y'), 'late' => $late,
+            'note' => ! $late ? $note : ($mine ? 'This date has passed. Send it now, or contact GMU.' : 'The reviewers are late. GMU is following up.')];
+    }
+
     /** Whole days from today to the date: negative once it has passed. */
     public static function daysTo(?CarbonInterface $date): ?int
     {

@@ -25,6 +25,6 @@ class PasswordController extends Controller
             'must_change_password' => false,
         ]);
 
-        return back()->with('status', 'password-updated');
+        return back()->with('success', 'Your password is changed.');
     }
 }

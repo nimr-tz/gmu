@@ -21,7 +21,7 @@
 
 @section('title', 'Edit researcher profile')
 @section('context', ($own ? 'Account · Researcher profile · Edit' : 'Resources · Researcher profiles · ' . $user->name . ' · Edit'))
-@section('band', $own ? 'bg-blue-700' : \App\Support\DonorLook::band(auth()->user()))
+@section('band', $own ? 'bg-primary' : \App\Support\DonorLook::band(auth()->user()))
 
 @section('content')
 <x-page-header title="Edit researcher profile" :description="$own ? 'GMU sees this profile when it builds proposal teams' : $user->name . ' · GMU sees this profile when it builds proposal teams'" />

@@ -112,15 +112,13 @@
 @section('band', DonorLook::band($user))
 
 @section('content')
-<header class="mb-[18px] flex flex-col gap-2">
-    <div class="flex flex-wrap items-center gap-2">
+<x-record-header :title="$award->title">
+    <x-slot:chips>
         @if($running)<x-badge :tone="$hTone" dot>{{ $hLabel }}</x-badge>@endif
         <span class="font-mono text-xs text-muted-foreground">{{ $award->reference() }}</span>
         <x-badge :tone="$stTone" dot>{{ $stLabel }}</x-badge>
-    </div>
-    <div class="max-w-[820px]">
-        <h1 class="text-[22px] font-semibold leading-[30px] tracking-tight">{{ $award->title }}</h1>
-        <p class="text-[13.5px] text-muted-foreground">
+    </x-slot:chips>
+    <x-slot:description>
             {{ collect([$award->donor?->name, 'contract ' . $award->contract_number, $award->reporting_frequency ? Str::of($award->reporting_frequency)->replace('_', '-')->ucfirst() . ' reporting' : null])->filter()->implode(' · ') }}
             @if($award->proposal)
                 · from <a href="{{ route('proposals.show', $award->proposal) }}" class="text-primary hover:underline">{{ $award->proposal->reference() }}</a>
@@ -128,9 +126,7 @@
             @if($award->signed_contract)
                 · <a href="{{ route('awards.contract', $award) }}" class="text-primary hover:underline">Signed contract</a>
             @endif
-        </p>
-    </div>
-</header>
+        </x-slot:description>
 
 @if($buttons->isNotEmpty())
     <div class="mb-[18px] flex flex-wrap gap-2">
@@ -160,6 +156,7 @@
         @endif
     </div>
 @endif
+</x-record-header>
 
 @if($running)
     @php
@@ -187,7 +184,7 @@
     ];
 
 @endphp
-<div class="mb-4 grid gap-3 grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
+<div class="mb-4 grid gap-3 {{ \App\Support\StaffNav::viewing() ? 'sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-[repeat(auto-fit,minmax(180px,1fr))]' }}">
     @foreach($tiles as [$label, $value, $note, $mono, $tint])
         <div class="flex min-w-0 flex-col gap-1 rounded-xl border px-4 py-3.5 {{ $tint ? 'border-violet-100 bg-violet-50' : 'border-border bg-muted' }}">
             <span class="text-[12.5px] text-muted-foreground">{{ $label }}</span>
