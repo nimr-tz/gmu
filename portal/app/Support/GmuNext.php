@@ -33,6 +33,7 @@ class GmuNext
             $waiting = $slots->reject(fn ($as) => $as->submittedIn($round));
 
             return match (true) {
+                $a->heldResult() !== null                => null,   // decided; it goes out with the whole call's results
                 $slots->count() < count(Workflow::SLOTS) => ['Pick a reviewer', 'danger', false],
                 $waiting->isEmpty()                      => ['Decide', 'warn', false],
                 // The reviewers are busy; GMU's own mark waits for nobody.

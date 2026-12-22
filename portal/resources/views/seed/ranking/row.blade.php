@@ -64,8 +64,17 @@
     @endif
     <p class="w-12 shrink-0 text-right text-[13.5px] font-medium tabular-nums {{ $quiet ? 'text-muted-foreground' : '' }}">{{ $m($row['amount']) }}</p>
     <div class="flex w-[146px] shrink-0 justify-end max-md:hidden">
-        @if(in_array($needs, ['decide', 'assign', 'mark'], true))
+        @if($concept && $needs === 'decide')
+            {{-- Shortlist it from here, without scrolling to the decision beside the ladder. It can be changed until release. --}}
+            <form method="POST" action="{{ route('seed.submissions.decide', $a) }}" class="relative z-10">
+                @csrf
+                <input type="hidden" name="from" value="ranking"><input type="hidden" name="item" value="{{ $id }}"><input type="hidden" name="show" :value="show">
+                <x-button type="submit" name="decision" value="advance" icon="check" aria-label="Shortlist {{ $a->title }}">Shortlist</x-button>
+            </form>
+        @elseif(in_array($needs, ['decide', 'assign', 'mark'], true))
             <span class="inline-flex h-[24px] items-center rounded-md bg-office px-2 text-xs font-semibold text-white">{{ ['decide' => 'Decide', 'assign' => $concept ? 'Pick a reviewer' : 'Pick reviewers', 'mark' => 'Mark it'][$needs] }}</span>
+        @elseif($held = $a->heldResult())
+            <span class="flex flex-col items-end gap-0.5"><x-badge :tone="$held === 'advance' ? 'ok' : 'danger'" dot>{{ S::STATUS_LABELS[$held === 'advance' ? S::SHORTLISTED : S::CONCEPT_DECLINED] }}</x-badge><span class="text-[12px] text-muted-foreground">Not told yet</span></span>
         @elseif($concept && $needs === 'through')
             <x-badge tone="ok" dot>{{ S::STATUS_LABELS[S::SHORTLISTED] }}</x-badge>
         @else

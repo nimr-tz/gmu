@@ -56,7 +56,7 @@ class ApplicantView
             $s === S::SUBMITTED          => ['With GMU', 'GMU screens it next: eligibility, completeness and the budget. Nothing is due from you.'],
             $s === S::SCREENED           => ['With GMU', 'GMU picks the two reviewers next. Nothing is due from you.'],
             $s === S::CONCEPT_REVIEW && $a->conceptReviewsDue() => ['With reviewers', 'Two reviewers are marking it. GMU then decides.'],
-            $s === S::CONCEPT_REVIEW     => ['With GMU', 'Both reviews are in. GMU decides next and tells you here and by email.'],
+            $s === S::CONCEPT_REVIEW     => ['With GMU', 'Both reviews are in. GMU tells every applicant the result at the same time.'],
             $s === S::PROPOSAL_SUBMITTED => ['With GMU', 'GMU picks the reviewers next. Nothing is due from you.'],
             $s === S::PROPOSAL_REVIEW    => ['With reviewers', 'GMU decides once the reviews are in.'],
             $s === S::WITH_DRCP          => ['With the DRCP', 'The DRCP decides next, then the Director General.'],

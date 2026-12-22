@@ -22,7 +22,7 @@ class RankingController extends Controller
 {
     /** What an application on the ladder needs, in the order GMU should take them: key => filter label. */
     public const NEEDS = [
-        'sign' => 'To sign off', 'decide' => 'To decide', 'assign' => 'Needs reviewers', 'mark' => 'To mark', 'wait' => 'In review', 'up' => 'With the DRCP or DG',
+        'sign' => 'To sign off', 'decide' => ['concept' => 'Not picked', 'proposal' => 'To decide'], 'assign' => 'Needs reviewers', 'mark' => 'To mark', 'wait' => 'In review', 'up' => 'With the DRCP or DG',
         'through' => ['concept' => 'Shortlisted', 'proposal' => 'Approved'], 'out' => ['concept' => 'Not shortlisted', 'proposal' => 'Not recommended'],
     ];
 
@@ -96,9 +96,11 @@ class RankingController extends Controller
             'money' => $money,
             'sign'  => $sign,
             'on'    => $money ? CallMoney::ticks($rows->where('needs', 'sign')->pluck('application'), $money['left']) : collect(),
-            'reach' => $stage === 'concept' ? $this->reach($call, $rows) : null,
+            'endsAt' => $stage === 'concept' ? CallMoney::endsAt($rows, (int) $call->envelope) : null,
+            'chosen' => $stage === 'concept' ? $rows->where('needs', 'through')->values() : collect(),   // the shortlisted, which take the call's money
             // Still writing their full proposal, so not on this ladder yet; or notes not yet with reviewers.
             'toCome' => $call->applications()->whereIn('status', $stage === 'concept' ? [SeedGrant::SUBMITTED, SeedGrant::SCREENED] : [SeedGrant::SHORTLISTED])->count(),
+            'list' => $stage === 'concept' ? \App\Support\Shortlist::of($call) : null,
             'toMark' => $stage === 'concept' ? $rows->filter(fn ($row) => $row['unmarked'])->count() : 0,
             'own' => $call->applications()->where('pi_id', $request->user()->id)->where('status', '!=', SeedGrant::DRAFT)->exists(),
             'calls' => \App\Support\CallPicker::options(),
@@ -154,7 +156,8 @@ class RankingController extends Controller
             $panel = $a->activeAssignments('concept')->whereIn('label', Workflow::SLOTS);
 
             return match (true) {
-                $a->status === SeedGrant::CONCEPT_DECLINED => 'out',
+                $a->status === SeedGrant::CONCEPT_DECLINED, $a->heldResult() === 'decline' => 'out',
+                $a->heldResult() === 'advance' => 'through',
                 ! in_array($a->status, SeedGrant::CONCEPT_STATUSES, true) => 'through',
                 $round && $panel->count() < count(Workflow::SLOTS) => 'assign',
                 $round && $panel->every(fn ($slot) => $slot->submittedIn($round) !== null) => 'decide',
@@ -172,15 +175,6 @@ class RankingController extends Controller
             SeedGrant::PROPOSAL_REVIEW => $round && $this->workflow->roundComplete($round) ? 'decide' : 'wait',
             default => 'through',
         };
-    }
-
-    /** The rank the call's money would reach if every note above it were funded at what it asks; null when it reaches them all. */
-    private function reach(SeedCall $call, Collection $rows): ?int
-    {
-        $ranked = $rows->whereNotNull('rank')->where('needs', '!=', 'out')->values();
-        $fits = CallMoney::covers($ranked->pluck('amount'), $call->envelope ? (int) $call->envelope : null);
-
-        return $fits > 0 && $fits < $ranked->count() ? $ranked[$fits - 1]['rank'] : null;
     }
 
     /** Every full proposal of the call, ranked; those not ranked yet come last. */

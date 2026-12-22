@@ -18,9 +18,13 @@
                     if ($application->concept_submitted_at && ! $application->screenings->contains(fn ($sc) => $sent($sc->submitted_at) === $sent($application->concept_submitted_at))) {
                         $events->push($event($application->screenings->isEmpty() ? 'Concept note submitted' : 'Corrected concept note resubmitted', $application->concept_submitted_at));
                     }
+                    // GMU's decision on the concept note, made before the results went out.
+                    if ($application->shortlist_at) {
+                        $events->push($event($application->shortlist_choice === 'advance' ? 'GMU chose to shortlist it' : 'GMU chose not to shortlist it', $application->shortlist_at, $application->shortlister?->name));
+                    }
                     foreach ($application->rounds as $r) {
                         $events->push($event(($r->stage === 'proposal' ? 'Full proposal' : 'Concept note') . ' round ' . $r->number . ' opened', $r->created_at, 'Reviews due ' . $r->due_at?->format('j M Y')));
-                        if ($r->decided_at) $events->push($event('Round ' . $r->number . ': ' . \App\Models\Seed\SeedReviewRound::DECISIONS[$r->decision], $r->decided_at, trim(($r->decider?->name ?? '') . ($r->decision_note ? ' — ' . $r->decision_note : ''))));
+                        if ($r->decided_at) $events->push($event($r->stage === 'concept' && $r->decision !== 'revise' && $application->shortlist_at ? 'Result released: ' . ($r->decision === 'advance' ? 'shortlisted' : 'not shortlisted') : 'Round ' . $r->number . ': ' . \App\Models\Seed\SeedReviewRound::DECISIONS[$r->decision], $r->decided_at, trim(($r->decider?->name ?? '') . ($r->decision_note ? ' — ' . $r->decision_note : ''))));
                         if ($r->responded_at) $events->push($event('Applicant responded', $r->responded_at, \Illuminate\Support\Str::limit($r->response, 160)));
                     }
                     if ($application->proposal_submitted_at) $events->push($event('Full proposal submitted', $application->proposal_submitted_at));

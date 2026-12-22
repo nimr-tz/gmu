@@ -26,6 +26,7 @@ class SeedGrantNotice extends Mailable
         'call'     => ['band' => '#1D4FC4', 'muted' => '#BCD0FB', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'New call'],
         'review'   => ['band' => '#047857', 'muted' => '#A7F3D0', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Review assigned'],
         'approval' => ['band' => '#4338CA', 'muted' => '#C7D2FE', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Awaiting decision'],
+        'copy'     => ['band' => '#4338CA', 'muted' => '#C7D2FE', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'For your information'],
         'outcome'  => ['band' => '#18181B', 'muted' => '#A1A1AA', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Decision'],
         'gmu'      => ['band' => '#6D1F5E', 'muted' => '#EBC9E1', 'chip' => '#F59E0B', 'chipInk' => '#451A03', 'kicker' => 'Action needed'],
         'update'   => ['band' => '#18181B', 'muted' => '#A1A1AA', 'chip' => 'rgba(255,255,255,0.16)', 'chipInk' => '#FFFFFF', 'kicker' => 'Update'],
@@ -48,6 +49,8 @@ class SeedGrantNotice extends Mailable
         // How they sign in, for the line under the button; and whether the portal holds a copy.
         public string $signIn = 'with NREIMS',
         public bool $inPortal = true,
+        // The shortlisted notes, in leadership's copy: [title, who and where].
+        public array $list = [],
     ) {}
 
     /** The email for one person about one application or call. */
@@ -58,6 +61,7 @@ class SeedGrantNotice extends Mailable
 
         // The band follows who it is for; a reminder keeps that colour and says "Reminder".
         $kind = match ($audience) {
+            'copy'      => 'copy',
             'call'      => 'call',
             'reviewer'  => 'review',
             'approver'  => 'approval',
@@ -74,6 +78,9 @@ class SeedGrantNotice extends Mailable
         if ($type === 'seed_reminder' && $kind === 'review') {
             $style['kicker'] = 'Reminder';
         }
+        if ($type === 'seed_decision' && $application->status === S::SHORTLISTED) {
+            $style['kicker'] = 'Shortlisted';
+        }
         if ($type === 'seed_review_withdrawn') {
             $style['kicker'] = 'Review ended';
         }
@@ -86,12 +93,16 @@ class SeedGrantNotice extends Mailable
             $style,
             self::facts($kind, $type, $application, $subject, $user),
             NotificationLook::why($type, $user, $subject),
+            list: $kind === 'copy' ? self::shortlisted($subject) : [],
         );
     }
 
     /** @return array<int, array{0:string,1:string}> */
     private static function facts(string $kind, string $type, ?SeedApplication $application, SeedApplication|SeedCall $subject, User $user): array
     {
+        if ($kind === 'copy') {
+            return $subject->proposal_deadline && self::shortlisted($subject) ? [['Full proposals due', $subject->proposal_deadline->format('j M Y')]] : [];
+        }
         if ($subject instanceof SeedCall) {
             return array_values(array_filter([
                 $subject->concept_deadline ? ['Concept notes close', $subject->concept_deadline->format('j M Y') . ', end of day EAT'] : null,
@@ -111,9 +122,17 @@ class SeedGrantNotice extends Mailable
             $kind === 'deadline' => [($due = NotificationLook::deadline($application)) ? ['Deadline', $due] : null],
             $type === 'seed_reviews_late' => [$round?->due_at ? ['Reviews were due', $round->due_at->format('j M Y')] : null],
             $kind === 'approval' => [[$application->reference, ($means ? 'Mean ' . $means['total'] . ' · ' : '') . 'TZS ' . number_format($application->requestedAmount() / 1e6, 1) . 'M']],
+            $type === 'seed_decision' && $application->status === S::SHORTLISTED => [['Full proposal due', NotificationLook::deadline($application) ?? 'GMU will tell you']],
             $type === 'seed_decision' && ($due = $application->latestRound()?->response_due_at) => [['Response due', $due->format('j M Y')]],
             default              => [],
         }));
+    }
+
+    /** @return list<array{0:string,1:string}> the call's shortlisted notes */
+    private static function shortlisted(SeedCall $call): array
+    {
+        return $call->applications()->with('pi:id,name,research_center')->whereNotIn('status', S::CONCEPT_STATUSES)->orderBy('reference')->get()
+            ->map(fn (SeedApplication $a) => [(string) $a->title, collect([$a->reference, $a->pi?->name, $a->pi?->research_center])->filter()->implode(' · ')])->all();
     }
 
     public function envelope(): Envelope

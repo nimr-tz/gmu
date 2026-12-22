@@ -32,7 +32,7 @@
         S::SCREENED => ['Your concept note passed screening', 'GMU picks the two reviewers next. Nothing is due from you.'],
         S::CONCEPT_REVIEW => $application->conceptReviewsDue()
             ? ['Two reviewers are marking your concept note', 'GMU decides once both reviews are in, and tells you here and by email.']
-            : ['GMU is deciding on your concept note', 'Both reviews are in. GMU decides next and tells you here and by email.'],
+            : ['GMU is deciding on your concept note', 'Both reviews are in. GMU tells every applicant the result at the same time, here and by email.'],
         S::CONCEPT_REVISION => ['GMU asked you to revise', 'Read the reviewers’ comments below, revise your concept note and send your response.'],
         S::PROPOSAL_REVISION => ['Reviewers asked you to revise', 'Read their comments below, revise your full proposal and send your response.'],
         S::SHORTLISTED => ['You are shortlisted', 'Write your full proposal and detailed budget, and upload the documents. Shortlisting does not guarantee an award.'],
@@ -43,7 +43,7 @@
         S::AGREEMENT_ISSUED => ['Your grant agreement is ready', 'Read it, then accept it online.'],
         S::AGREEMENT_ACCEPTED => ['You accepted the agreement', 'You accepted it online' . ($application->agreement_accepted_at ? ' on ' . $application->agreement_accepted_at->format('j M Y') : '') . '. GMU is collecting the remaining signatures.'],
         S::AWARDED => ['Your grant is awarded', 'The signed agreement is on file.'],
-        S::CONCEPT_DECLINED => ['Your concept note was not shortlisted', 'Thank you for applying.' . ($application->rounds->whereNotNull('decision')->isNotEmpty() ? ' GMU’s decision and the reviewers’ comments are below.' : '')],
+        S::CONCEPT_DECLINED => ['Your concept note was not shortlisted', 'Thank you for applying.' . (\App\Support\ResultLetter::hasComments($application) ? ' The reviewers’ comments are below.' : '')],
         S::NOT_RECOMMENDED => ['Your proposal was not recommended for funding', 'Thank you for applying. GMU’s decision and the reviewers’ comments are below.'],
         S::INELIGIBLE => ['Your concept note was not eligible', $application->screening_note ?: 'GMU checked it before review.'],
         default => ['Your concept note is not submitted yet', 'Finish it, then check and submit it. GMU sees it only once you submit.'],

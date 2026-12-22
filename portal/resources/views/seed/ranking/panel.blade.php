@@ -21,7 +21,7 @@
     $head = 'border-t border-border px-5 pt-4 text-[13.5px] font-semibold';
 @endphp
 <article class="{{ $call->tintClass() }} overflow-clip rounded-2xl bg-card shadow-lift ring-1 ring-border" aria-label="{{ $a->reference }}">
-<div class="xl:max-h-[calc(100vh-5rem)] xl:overflow-y-auto xl:overscroll-contain xl:[scrollbar-width:thin]">
+<div class="xl:max-h-[calc(100vh-5rem)] xl:overflow-y-auto xl:[scrollbar-width:thin]">
     <header class="flex items-start justify-between gap-5 px-5 pb-4 pt-5">
         <div class="min-w-0">
             <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]"><span class="font-mono text-xs text-muted-foreground">{{ $a->reference }}</span><a href="{{ $record }}" class="inline-flex items-center gap-1 font-medium text-primary hover:underline">Open the whole {{ $concept ? 'note' : 'proposal' }}<x-icon name="arrow-right" class="size-3.5" /></a></p>
@@ -76,7 +76,10 @@
         <h3 class="{{ $head }}">Your mark for mentorship</h3>
         <div class="px-5 pb-5 pt-3">@include('dashboard.work.mentorship', ['row' => ['model' => $a, 'call' => $call], 'save' => 'Save the mark', 'narrow' => true, 'from' => 'ranking'])</div>
     @endif
-    @if($needs === 'decide')
+    @if($concept && ($needs === 'decide' || $a->heldResult()))
+        <h3 class="{{ $head }}">Your decision</h3>
+        @include('seed.partials.shortlist-choice', ['from' => 'ranking'])
+    @elseif($needs === 'decide')
         <h3 class="{{ $head }}">Your decision</h3>
         @include('seed.partials.decision', ['meets' => $d['meets'], 'from' => 'ranking'])
     @elseif($needs === 'sign')

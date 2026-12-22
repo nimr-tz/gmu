@@ -32,11 +32,11 @@ use Illuminate\Support\Str;
  */
 class SeedGrantDemoSeeder extends Seeder
 {
-    private Workflow $workflow;
-    private User $gmu;
+    protected Workflow $workflow;
+    protected User $gmu;
     private ?User $drcp;
     private ?User $dg;
-    private array $reviewers;
+    protected array $reviewers;
 
     public function run(Workflow $workflow): void
     {
@@ -232,6 +232,7 @@ class SeedGrantDemoSeeder extends Seeder
                     $this->markMentorship($a);
                     $at($sent - 40);
                     $w->decide($a->fresh(), $this->gmu, $decision, $reason);
+                    $w->releaseResult($a->fresh());
                 }
             }
 
@@ -402,11 +403,13 @@ class SeedGrantDemoSeeder extends Seeder
         $this->reviewAll($app, 2, $target === S::CONCEPT_DECLINED ? ['weak', 'weak'] : ['strong', 'fair']);
         if ($target === S::CONCEPT_DECLINED) {
             $w->decide($app->fresh(), $this->gmu, 'decline', 'The panel found the implementation question too broad for this fund.');
+            $w->releaseResult($app->fresh());
 
             return;
         }
 
         $w->decide($app->fresh(), $this->gmu, 'advance', null);
+        $w->releaseResult($app->fresh());
         if ($target === S::SHORTLISTED) {
             return;
         }
@@ -475,7 +478,7 @@ class SeedGrantDemoSeeder extends Seeder
     }
 
     /** GMU's own mark on a concept note, 5 to 9.5 out of 10, fixed by its title; nothing where the call leaves it out. */
-    private function markMentorship(SeedApplication $app): void
+    protected function markMentorship(SeedApplication $app): void
     {
         if ($criterion = $app->call->form()->gmuCriterion()) {
             $share = (50 + crc32('mentor' . $app->title) % 46) / 100;
@@ -507,7 +510,7 @@ class SeedGrantDemoSeeder extends Seeder
 
     // ── Helpers ─────────────────────────────────────────────────────────────
 
-    private function person(string $name, string $handle, string $role, string $centre, int $years): User
+    protected function person(string $name, string $handle, string $role, string $centre, int $years): User
     {
         $user = User::firstOrNew(['email' => "{$handle}@demo.nimr.or.tz"]);
         $user->fill([
@@ -523,7 +526,7 @@ class SeedGrantDemoSeeder extends Seeder
         return $user;
     }
 
-    private function text(int $words, string $topic): string
+    protected function text(int $words, string $topic): string
     {
         $sentences = [
             "This study examines how {$topic} can be delivered reliably in routine primary care.",
@@ -540,7 +543,7 @@ class SeedGrantDemoSeeder extends Seeder
     }
 
     /** An applicant who answers No is still marked on it, and gets nothing for it. */
-    private function markNo(SeedApplication $application, array $marks): array
+    protected function markNo(SeedApplication $application, array $marks): array
     {
         foreach ($application->call->form()->conceptQuestions() as $key => $q) {
             if (isset($marks[$key]) && $application->choice($q['section']) === 'no') {
@@ -551,7 +554,7 @@ class SeedGrantDemoSeeder extends Seeder
         return $marks;
     }
 
-    private function writeConcept(SeedApplication $application, string $title): void
+    protected function writeConcept(SeedApplication $application, string $title): void
     {
         $form = $application->call->form();
         $topic = Str::lower(Str::after(Str::before($title, ' to '), 'Brief: ')) ?: 'the intervention';
@@ -626,7 +629,7 @@ class SeedGrantDemoSeeder extends Seeder
      *                               do not recommend; a full proposal: each reviewer's recommendation
      * @param  string|null  $scores  'good' or 'low' for the full proposal
      */
-    private function reviewAll(SeedApplication $application, int $howMany, array $says, ?string $scores = null, ?array $plan = null): void
+    protected function reviewAll(SeedApplication $application, int $howMany, array $says, ?string $scores = null, ?array $plan = null): void
     {
         $application->refresh()->load('assignments.application');
         $stage = $application->stage();

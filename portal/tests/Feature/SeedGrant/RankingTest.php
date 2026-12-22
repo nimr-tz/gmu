@@ -155,23 +155,49 @@ class RankingTest extends TestCase
         $this->assertNotSame($mark->id, $this->ladder('concept', ['show' => 'mark'])->viewData('open')['application']->id);
 
         $note = $rows->firstWhere('needs', 'decide')['application'];
-        $this->ladder('concept', ['open' => $note->id])->assertSee('Your decision')->assertSee('is invited to write the full proposal');
-        $this->post(route('seed.submissions.decide', $note), ['decision' => 'advance', 'from' => 'ranking'])->assertSessionHasNoErrors()
-            ->assertRedirect(route('seed.ranking', ['call' => $this->call->id, 'stage' => 'concept', 'show' => 'decide']));
+        $this->ladder('concept', ['open' => $note->id])->assertSee('Your decision')->assertSee('is not told now');
+        $this->post(route('seed.submissions.decide', $note), ['decision' => 'advance', 'from' => 'ranking', 'show' => 'all'])->assertSessionHasNoErrors()
+            ->assertRedirect(route('seed.ranking', ['call' => $this->call->id, 'stage' => 'concept']));
         $this->assertSame('through', $this->row($note, 'concept')['needs']);
+        $this->theMoneyFollowsTheShortlist();
 
-        // Not shortlisting says so plainly to the applicant, and points to the reviewers' comments.
+        // It can change until the results go out; not shortlisting is held the same way.
         $other = $this->ladder('concept')->viewData('rows')->firstWhere('needs', 'decide')['application'] ?? null;
         $this->assertNotNull($other, 'The demo data has another note waiting for a decision.');
         if ($other) {
             $this->post(route('seed.submissions.decide', $other), ['decision' => 'decline', 'decision_note' => 'No framework is named.', 'from' => 'ranking'])->assertSessionHasNoErrors();
-            $this->assertSame(S::CONCEPT_DECLINED, $other->fresh()->status);
-            $told = \App\Models\GmuNotification::where('user_id', $other->pi_id)->latest('id')->first();
-            $this->assertSame('Not shortlisted: ' . $other->reference, $told->title);
-            $this->assertStringContainsString('GMU has decided not to shortlist your concept note. No framework is named.', $told->message);
-            $this->actingAs($other->pi)->get(route('seed.applications.show', $other))->assertOk()->assertSee('Not shortlisted')->assertDontSee('Not taken forward');
-            $this->actingAs($this->gmu);
+            $this->assertSame('decline', $other->fresh()->heldResult());
+            $this->assertSame('out', $this->row($other, 'concept')['needs']);
+            $this->ladder('concept', ['open' => $other->id])->assertSee('Change to shortlisted')->assertSee('No framework is named.')->assertSee('Not fully reviewed');
         }
+    }
+
+    private function theMoneyFollowsTheShortlist(): void
+    {
+        $page = $this->ladder('concept');
+        $chosen = $page->viewData('chosen');
+        $asked = $chosen->sum('amount');
+        $before = $this->call->envelope;
+
+        // Room for all but the last one shortlisted: the line falls just above it, whoever was passed over.
+        $this->call->update(['envelope' => $asked - 1]);
+        $page = $this->ladder('concept')->assertSee('asked for by the ' . $chosen->count() . ' shortlisted')->assertSee('more than the call’s')->assertSee('ends here');
+        $this->assertSame($chosen->last()['application']->id, $page->viewData('endsAt'));
+
+        // Another one not picked yet: its panel says what it would add.
+        $next = $page->viewData('rows')->firstWhere('needs', 'decide');
+        $this->ladder('concept', ['open' => $next['application']->id])->assertSee('If you shortlist it, the ' . ($chosen->count() + 1) . ' shortlisted notes ask')
+            ->assertSee(S::tzs($asked + $next['amount']));
+
+        // Management raises the call's money: the line stays, and says what is left after those shortlisted.
+        $rest = $page->viewData('rows')->where('needs', 'decide')->sum('amount');
+        $this->call->update(['envelope' => $asked + $rest + 1_000_000]);
+        $page = $this->ladder('concept')->assertSee('covers ' . ($chosen->count() === 1 ? 'the one' : 'all ' . $chosen->count()) . ' shortlisted')->assertDontSee('ends here');
+        $this->assertNull($page->viewData('endsAt'));
+
+        $this->call->update(['envelope' => null]);
+        $this->assertNull($this->ladder('concept')->assertSee('Set this call’s funds')->assertDontSee('ends here')->viewData('endsAt'));
+        $this->call->update(['envelope' => $before]);
     }
 
     private function onlyGmuOpensAPanel(): void

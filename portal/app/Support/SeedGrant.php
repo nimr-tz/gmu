@@ -57,6 +57,9 @@ final class SeedGrant
     /** A concept note GMU returned at screening is still a draft, but says so: what it is called then. */
     public const RETURNED_LABEL = 'Returned for correction';
 
+    /** A concept note GMU has decided but not released: what GMU alone sees it called, by the decision. */
+    public const HELD_LABELS = ['advance' => 'Shortlisted, not told yet', 'decline' => 'Not shortlisted, not told yet'];
+
     /** Pill colour per status: blue done/positive, amber waiting on someone, red stopped, grey in progress. */
     // The semantic tones: neutral (in progress), review, ok, warn, danger, award.
     public const STATUS_TONES = [

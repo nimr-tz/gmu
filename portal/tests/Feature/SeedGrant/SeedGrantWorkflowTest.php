@@ -221,11 +221,12 @@ class SeedGrantWorkflowTest extends TestCase
         $this->review($this->reviewerB, $application, 'revise');
         $this->assertSame(S::CONCEPT_REVIEW, $application->fresh()->status);
         $this->assertNull($application->fresh()->conceptReviewsDue());
-        $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()->assertSee('Both reviews are in. GMU decides next');
+        $this->actingAs($this->pi)->get(route('seed.applications.show', $application))->assertOk()->assertSee('Both reviews are in. GMU tells every applicant the result at the same time');
         $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $application), ['decision' => 'revise', 'decision_note' => 'Name a framework.'])
             ->assertSessionHasErrors('decision');
         $this->assertSame(S::CONCEPT_REVIEW, $application->fresh()->status);
         $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $application), ['decision' => 'advance', 'decision_note' => 'Name a framework in the full proposal.'])->assertSessionHasNoErrors();
+        app(\App\Services\SeedGrant\Workflow::class)->releaseResult($application->fresh());
         $this->assertSame(S::SHORTLISTED, $application->fresh()->status);
 
         // The applicant sees the feedback by letter, never the reviewers' names or the note to GMU.

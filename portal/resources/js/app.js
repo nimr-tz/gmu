@@ -3,6 +3,7 @@ import './bootstrap';
 import Alpine from 'alpinejs';
 import conceptReview from './concept-review';
 import ranking from './ranking';
+import shortlistRelease from './shortlist-release';
 import emailCompose from './email-compose';
 import emailList from './email-list';
 
@@ -69,6 +70,7 @@ Alpine.data('reviewList', (sort, show) => ({
 }));
 Alpine.data('conceptReview', conceptReview);
 Alpine.data('ranking', ranking);
+Alpine.data('release', shortlistRelease);
 Alpine.data('emailCompose', emailCompose);
 Alpine.data('emailList', emailList);
 Alpine.start();

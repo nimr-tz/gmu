@@ -13,6 +13,8 @@ use App\Mail\SeedGrantNotice;
 use App\Models\User;
 use App\Services\Notifier;
 use App\Support\NameCheck;
+use App\Support\ResultLetter;
+use App\Support\Shortlist;
 use App\Support\SeedGrant;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -820,7 +822,8 @@ class Workflow
 
     /**
      * GMU decides a round: revise (back to the applicant), advance (shortlist
-     * or recommend) or decline.
+     * or recommend) or decline. On a concept note the decision is only held: GMU can
+     * change it, and the applicant hears nothing, until the results are released.
      */
     public function decide(SeedApplication $application, User $by, string $decision, ?string $note, ?string $responseDue = null): void
     {
@@ -843,18 +846,24 @@ class Workflow
             $this->fail('decision', 'Wait for at least one submitted review.');
         }
 
-        if ($stage === 'proposal' && $decision === 'advance' && ! $application->meetsThreshold()) {
+        if ($stage === 'concept') {
+            $application->forceFill(['shortlist_choice' => $decision, 'shortlist_note' => filled($note) ? trim($note) : null,
+                'shortlist_by' => $by->id, 'shortlist_at' => now()])->save();
+
+            return;
+        }
+
+        if ($decision === 'advance' && ! $application->meetsThreshold()) {
             $form = $application->call->form();
             $mins = collect($form->minimums())->map(fn ($min, $key) => SeedGrant::trimNumber($min) . ' for ' . mb_strtolower($form->criteria()[$key][0]))->implode(', ');
             $this->fail('decision', 'Below the funding threshold: a proposal needs at least ' . SeedGrant::trimNumber($form->passMark()) . ' overall'
                 . ($mins !== '' ? ' and ' . $mins : '') . '.');
         }
-        if ($decision === 'revise' && $stage === 'proposal' && blank($note)) {
+        if ($decision === 'revise' && blank($note)) {
             $this->fail('decision_note', 'Tell the applicant what to revise.');
         }
 
-        // Concept notes have no response date (owner, 15 Dec 2026); the reviewers' comments say what to revise.
-        $responseBy = $decision === 'revise' && $stage === 'proposal'
+        $responseBy = $decision === 'revise'
             ? ($responseDue ? Carbon::parse($responseDue) : now()->addDays(self::RESPONSE_DAYS))
             : null;
 
@@ -866,37 +875,100 @@ class Workflow
             'decided_at'      => now(),
         ]);
 
-        $application->status = match ([$stage, $decision]) {
-            ['concept', 'revise']   => SeedGrant::CONCEPT_REVISION,
-            ['concept', 'advance']  => SeedGrant::SHORTLISTED,
-            ['concept', 'decline']  => SeedGrant::CONCEPT_DECLINED,
-            ['proposal', 'revise']  => SeedGrant::PROPOSAL_REVISION,
-            ['proposal', 'advance'] => SeedGrant::RECOMMENDED,
-            ['proposal', 'decline'] => SeedGrant::NOT_RECOMMENDED,
+        $application->status = match ($decision) {
+            'revise'  => SeedGrant::PROPOSAL_REVISION,
+            'advance' => SeedGrant::RECOMMENDED,
+            'decline' => SeedGrant::NOT_RECOMMENDED,
         };
         $application->save();
 
         [$title, $message] = match ($application->status) {
-            SeedGrant::CONCEPT_REVISION => [
-                'Revise your concept note: ' . $application->reference,
-                'GMU has asked you to revise your concept note. Read the reviewers’ comments' . ($note ? ' and GMU’s note' : '') . ', revise it and send it back. It then goes to the same two reviewers.'],
             SeedGrant::PROPOSAL_REVISION => [
                 'Reviewers asked you to revise ' . $application->reference,
                 'Read the reviewers’ comments and respond by ' . $responseBy->format('j M Y') . '.'],
-            SeedGrant::SHORTLISTED => [
-                'You are shortlisted: ' . $application->reference,
-                'You are invited to submit a full proposal' . ($application->call->proposal_deadline ? ' by ' . $application->call->proposal_deadline->format('j M Y') : '') . '. Shortlisting does not guarantee an award.'],
             SeedGrant::RECOMMENDED => [
                 'Recommended for funding: ' . $application->reference,
                 'The review panel recommends your proposal. It now goes for institutional approval.'],
-            SeedGrant::CONCEPT_DECLINED => [
-                'Not shortlisted: ' . $application->reference,
-                'GMU has decided not to shortlist your concept note.' . ($note ? ' ' . $note : '') . ' The reviewers’ comments are on the application page. Thank you for applying.'],
             default => [
                 'Decision on ' . $application->reference,
                 'Your full proposal was not taken forward.' . ($note ? ' ' . $note : '')],
         };
         $this->tell($application->pi, 'seed_decision', $title, $message, $application);
+    }
+
+    /**
+     * Release a call's concept note results (the owner, 22 Dec 2026): every applicant hears at the
+     * same time, the shortlisted ones with the day their full proposal is due, which GMU sets here.
+     * GMU picks who is shortlisted; every other reviewed note is not.
+     * The DRCP and the Director General get a copy of the list, for information: nothing waits for them.
+     *
+     * @return array{in: int, out: int}  how many were told each
+     */
+    public function releaseShortlist(SeedCall $call, User $by, ?string $deadline): array
+    {
+        return DB::transaction(function () use ($call, $by, $deadline) {
+            $call = SeedCall::lockForUpdate()->findOrFail($call->id);
+            $list = Shortlist::of($call);
+            if ($list->hasOwnOf($by)) {
+                $this->fail('release', 'Your own concept note is in this call, so someone else in GMU has to release the results.');
+            }
+            if ($why = $list->blocked()) {
+                $this->fail('release', $why);
+            }
+
+            $before = $call->proposal_deadline;
+            if ($list->in->isNotEmpty()) {
+                if (blank($deadline)) {
+                    $this->fail('proposal_deadline', 'Set the day full proposals are due. The shortlisted applicants are told this date.');
+                }
+                $due = Carbon::parse($deadline)->startOfDay();
+                if (! $due->isAfter(today())) {
+                    $this->fail('proposal_deadline', 'Choose a day after today.');
+                }
+                $call->proposal_deadline = $due;
+            }
+            $call->forceFill(['shortlist_released_at' => now(), 'shortlist_released_by' => $by->id])->save();
+
+            // Reviewed and not picked: not shortlisted, by whoever releases the results.
+            $list->rest->each(fn (SeedApplication $a) => $a->forceFill(['shortlist_choice' => 'decline', 'shortlist_note' => null,
+                'shortlist_by' => $by->id, 'shortlist_at' => now()])->save());
+            $list->held()->each(fn (SeedApplication $a) => $this->releaseResult($a));
+
+            // Anyone shortlisted on an earlier release and still writing hears if their date moved.
+            if ($before && $call->proposal_deadline && ! $before->isSameDay($call->proposal_deadline)) {
+                foreach ($list->through->where('status', SeedGrant::SHORTLISTED) as $a) {
+                    $this->tell($a->pi, 'seed_reminder', 'Your full proposal is now due ' . $call->proposal_deadline->format('j M Y') . ': ' . $a->reference,
+                        'GMU has changed the day full proposals are due, from ' . $before->format('j M Y') . ' to the end of ' . $call->proposal_deadline->format('j M Y') . '.', $a);
+                }
+            }
+
+            [$in, $out] = [$list->in->count(), $list->declining()->count()];
+            $leaders = $this->leadership();
+            $title = $in ? $in . ' concept ' . str('note')->plural($in) . ' shortlisted: ' . $call->title : 'No concept note shortlisted: ' . $call->title;
+            $message = 'This is a copy for your information; nothing is needed from you. GMU released the concept note results on ' . now()->format('j M Y') . ': '
+                . $in . ' shortlisted and ' . $out . ' not shortlisted.'
+                . ($in ? "\n\n" . 'The full proposal stage has started. ' . ($in === 1 ? 'The shortlisted applicant has' : 'The shortlisted applicants have') . ' until the end of ' . $call->proposal_deadline->format('j M Y') . ' to submit. Proposals that are recommended after review come to you for approval.' : '');
+            $this->notifier->send($leaders, 'seed_shortlist', $title, $message, $call);
+            $this->email($leaders, 'seed_shortlist', $title, $message, $call);
+
+            return ['in' => $in, 'out' => $out];
+        });
+    }
+
+    /** Give one concept note the result GMU holds for it, and tell its applicant. Results go out call by call: releaseShortlist(). */
+    public function releaseResult(SeedApplication $application): void
+    {
+        $round = $application->openRound('concept');
+        if (! ($choice = $application->heldResult()) || ! $round || ! $this->conceptReviewsIn($application, $round)) {
+            $this->fail('release', $application->reference . ' has no decision to release.');
+        }
+
+        $note = $application->shortlist_note;
+        $round->update(['decision' => $choice, 'decision_note' => $note, 'decided_by' => $application->shortlist_by, 'decided_at' => now()]);
+        $application->forceFill(['status' => $choice === 'advance' ? SeedGrant::SHORTLISTED : SeedGrant::CONCEPT_DECLINED])->save();
+
+        [$title, $paragraphs] = ResultLetter::for($application, $choice, $note, $application->call->proposal_deadline?->format('j M Y') ?? 'the day GMU sets');
+        $this->tell($application->pi, 'seed_decision', $title, implode("\n\n", $paragraphs), $application);
     }
 
     // ── Reviewers ───────────────────────────────────────────────────────────
@@ -1390,6 +1462,7 @@ class Workflow
         }
 
         $send = function () use ($mails, $type) {
+            @set_time_limit(0);   // a whole call's results can be dozens of emails
             foreach ($mails as [$user, $mail]) {
                 try {
                     Mail::to($user->email)->send($mail);
@@ -1406,6 +1479,12 @@ class Workflow
     public function gmu()
     {
         return $this->usersWithRole(['coordinator', 'planning_officer']);
+    }
+
+    /** The DRCP and the Director General. */
+    public function leadership()
+    {
+        return $this->usersWithRole(['drcp', 'dg']);
     }
 
     private function usersWithRole(string|array $roles)
