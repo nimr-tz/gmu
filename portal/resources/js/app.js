@@ -4,6 +4,7 @@ import Alpine from 'alpinejs';
 import conceptReview from './concept-review';
 import ranking from './ranking';
 import emailCompose from './email-compose';
+import emailList from './email-list';
 
 window.Alpine = Alpine;
 
@@ -69,6 +70,7 @@ Alpine.data('reviewList', (sort, show) => ({
 Alpine.data('conceptReview', conceptReview);
 Alpine.data('ranking', ranking);
 Alpine.data('emailCompose', emailCompose);
+Alpine.data('emailList', emailList);
 Alpine.start();
 
 // Charts load only on pages that have one, so other pages stay light.

@@ -9,7 +9,6 @@ use App\Models\EmailList;
 use App\Models\EmailMessage;
 use App\Services\Email\AddressBook;
 use App\Services\Email\Outbox;
-use App\Support\EmailStarts;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -18,6 +17,9 @@ use Illuminate\Support\Str;
 /** The email manager's messages: write one, choose who gets it, send it, and see what became of it. */
 class EmailsController extends Controller
 {
+    /** More typed addresses than this go on a list. */
+    private const TYPED_AT_MOST = 100;
+
     public function __construct(private AddressBook $book, private Outbox $outbox) {}
 
     public function index()
@@ -32,26 +34,19 @@ class EmailsController extends Controller
                     'recipients as gone_count'    => fn ($q) => $q->where('status', 'sent'),
                     'recipients as failed_count'  => fn ($q) => $q->where('status', 'failed'),
                     'recipients as waiting_count' => fn ($q) => $q->whereIn('status', ['waiting', 'sending']),
-                    'recipients as new_count'     => fn ($q) => $q->where('was_new', true)->where('status', 'sent'),
-                    'recipients as came_count'    => fn ($q) => $q->where('was_new', true)->where('status', 'sent')->whereHas('contact', fn ($c) => $c->hasSignedIn()),
                 ])->latest('sent_at')->latest('id')->paginate(20),
             'people'   => EmailContact::current()->count(),
-            'notIn'    => EmailContact::reachable()->notSignedIn()->count(),
-            'calls'    => EmailStarts::calls(),
+            'lists'    => EmailList::withCount(['contacts' => fn ($q) => $q->reachable()])->orderBy('name')->get(),
         ]);
     }
 
-    /** A new message: blank, the invitation (?start=invitation) or a call's announcement (?start=call&call=1). */
+    /** A new message, to a list if one was chosen (?list=). */
     public function create(Request $request)
     {
-        $call = $request->query('start') === 'call' ? EmailStarts::calls()->firstWhere('id', (int) $request->query('call')) : null;
-        $words = match (true) {
-            $call !== null                              => EmailStarts::call($call),
-            $request->query('start') === 'invitation'   => EmailStarts::invitation() + ['audience' => ['everyone' => true, 'only_new' => true]],
-            default                                     => [],
-        };
-
-        return $this->form(new EmailMessage($words + ['reply_to' => $request->user()->email]));
+        return $this->form(new EmailMessage([
+            'reply_to' => $request->user()->email,
+            'audience' => ['lists' => array_filter([(int) $request->query('list')])],
+        ]));
     }
 
     public function store(Request $request)
@@ -68,21 +63,16 @@ class EmailsController extends Controller
 
         $show = $request->query('show');
         $counts = $email->recipients()->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
-        $new = $email->recipients()->where('was_new', true)->where('status', 'sent');
-        $cameIn = (clone $new)->whereHas('contact', fn ($c) => $c->hasSignedIn())->count();
 
         return view('admin.emails.show', [
             'email'      => $email,
             'counts'     => $counts,
             'total'      => $counts->sum(),
             'waiting'    => ($counts['waiting'] ?? 0) + ($counts['sending'] ?? 0),
-            'newcomers'  => $new->count(),
-            'cameIn'     => $cameIn,
             'show'       => $show,
             'recipients' => $email->recipients()->with('contact.user')
                 ->when($show === 'failed', fn ($q) => $q->where('status', 'failed'))
                 ->when($show === 'waiting', fn ($q) => $q->whereIn('status', ['waiting', 'sending']))
-                ->when($show === 'not-in', fn ($q) => $this->notInYet($q))
                 ->orderByRaw("case status when 'failed' then 0 when 'sending' then 1 when 'waiting' then 2 else 3 end")->orderBy('name')->orderBy('email')
                 ->paginate(50)->withQueryString(),
         ]);
@@ -115,17 +105,19 @@ class EmailsController extends Controller
         $known = EmailContact::whereIn('email', $typed)->get()->keyBy('email');
         $chosen = $typed ? (clone $ids)->whereIn('email', $typed)->pluck('email')->all() : [];
         $extra = collect($typed)->reject(fn ($e) => in_array($e, $chosen, true))
-            ->filter(fn ($e) => ! ($c = $known[$e] ?? null) || EmailContact::whereKey($c->id)->reachable()
-                ->when($message->audience['only_new'], fn ($q) => $q->notSignedIn())->exists());
+            ->filter(fn ($e) => ! ($c = $known[$e] ?? null) || EmailContact::whereKey($c->id)->reachable()->exists());
 
         $count = (clone $ids)->count();
         $first = (clone $ids)->with('user')->orderBy('id')->first();
+
+        // Opened as the first person will get it; until somebody is chosen, no name is made up.
+        $name = $first ? $first->displayName() : ($extra->isNotEmpty() ? $parsed['people'][$extra->first()]['name'] : '(their name)');
 
         return response()->json([
             'count'  => $count + $extra->count(),
             'optout' => $named->whereNotNull('opted_out_at')->count(),
             'unread' => $parsed['unread'],
-            'html'   => (new OfficeMessage($message, $first?->displayName() ?? 'Dr Rose Kitali'))->render(),
+            'html'   => (new OfficeMessage($message, $name))->render(),
         ]);
     }
 
@@ -143,28 +135,13 @@ class EmailsController extends Controller
         return back()->with('success', $n ? $n . ' ' . Str::plural('email', $n) . ' will not be sent. Those already gone cannot be called back.' : 'Every email had already gone.');
     }
 
-    /** A new draft from this one: to the same people, or only those who have not signed in since. */
+    /** A new draft with the same words, to the same people. */
     public function again(Request $request, EmailMessage $email)
     {
-        $this->book->sync();
-        $reminder = $request->input('to') === 'not-in';
+        $draft = EmailMessage::create($email->only(['subject', 'greeting', 'greet_by_name', 'body', 'button_label', 'button_url', 'audience'])
+            + ['reply_to' => $request->user()->email, 'created_by' => $request->user()->id]);
 
-        $draft = EmailMessage::create([
-            'subject'  => $reminder ? Str::limit('Reminder: ' . preg_replace('/^(Reminder: )+/', '', $email->subject), 250) : $email->subject,
-            'audience' => $reminder
-                ? AddressBook::audience(['people' => $this->notInYet($email->recipients())->pluck('email_contact_id')->filter()->all(), 'only_new' => true])
-                : $email->audience,
-            'reply_to' => $request->user()->email,
-            'created_by' => $request->user()->id,
-        ] + $email->only(['body', 'button_label', 'button_url']));
-
-        return redirect()->route('admin.emails.show', $draft)
-            ->with('success', $reminder ? 'A reminder is ready for those who have not signed in. Read it, then send it.' : 'A copy is ready as a draft. Nothing has been sent.');
-    }
-
-    private function notInYet($recipients)
-    {
-        return $recipients->where('status', 'sent')->whereHas('contact', fn ($c) => $c->reachable()->notSignedIn());
+        return redirect()->route('admin.emails.show', $draft)->with('success', 'A copy is ready as a draft. Nothing has been sent.');
     }
 
     private function form(EmailMessage $email)
@@ -188,6 +165,7 @@ class EmailsController extends Controller
         $going = in_array($do, ['test', 'send'], true);
         $request->validate([
             'subject'      => [$going ? 'required' : 'nullable', 'string', 'max:255', 'not_regex:/[\r\n]/'],
+            'greeting'     => ['nullable', 'string', 'max:60', 'not_regex:/[\r\n]/'],
             'body'         => [$going ? 'required' : 'nullable', 'string', 'max:20000'],
             'button_label' => ['nullable', 'string', 'max:60', 'required_with:button_url'],
             'button_url'   => ['nullable', 'url:http,https', 'max:500', 'required_with:button_label'],
@@ -205,8 +183,13 @@ class EmailsController extends Controller
         [$email, $parsed] = $this->read($request, $email);
         if ($parsed['people']) {
             // Addresses typed for this message join the address book, so there is one place for everyone.
-            $ids = $this->book->add($parsed['people'], null, $request->user())['ids'];
-            $email->audience = AddressBook::audience(['people' => [...$email->audience['people'], ...$ids]] + $email->audience);
+            // Many at once go on a list of their own: the page can only show and send back so many names.
+            $many = count($parsed['people']) > self::TYPED_AT_MOST;
+            $list = $many ? EmailList::firstOrCreate(['name' => 'List of ' . now()->format('j M Y H:i:s')]) : null;
+            $ids = $this->book->add($parsed['people'], $list?->id, $request->user())['ids'];
+            $email->audience = AddressBook::audience(($list
+                ? ['lists' => [...$email->audience['lists'], $list->id]]
+                : ['people' => [...$email->audience['people'], ...$ids]]) + $email->audience);
         }
         $email->save();
         $here = redirect()->route('admin.emails.show', $email);
@@ -214,6 +197,10 @@ class EmailsController extends Controller
         if ($parsed['unread']) {
             return $here->withInput(['extra' => implode("\n", $parsed['unread'])] + $request->except('extra', 'audience'))
                 ->with('error', 'Saved, but nothing was sent: no email address could be read in "' . implode('", "', array_slice($parsed['unread'], 0, 3)) . '".');
+        }
+
+        if ($do === 'bring') {
+            return redirect()->route('admin.emails.people.create', ['email' => $email->id]);
         }
 
         if ($do === 'test') {
@@ -253,6 +240,8 @@ class EmailsController extends Controller
         $text = fn (string $key) => is_string($v = $request->input($key)) && trim($v) !== '' ? trim($v) : null;
         $email->fill([
             'subject'      => $text('subject'),
+            'greeting'     => $text('greeting'),
+            'greet_by_name' => $request->boolean('greet_by_name', true),
             'body'         => $text('body'),
             'button_label' => $text('button_label'),
             'button_url'   => $text('button_url'),

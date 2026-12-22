@@ -6,9 +6,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Someone GMU can write to, known by their email address. Most have never been in the portal: NREIMS
- * only tells us who a person is once they sign in. When they do, user_id ties the two together
- * (App\Services\Email\AddressBook::sync).
+ * Someone GMU can write to, in the portal or not, known by their email address. user_id ties the
+ * entry to a portal account, when there is one (App\Services\Email\AddressBook::sync).
  */
 class EmailContact extends Model
 {
@@ -24,11 +23,6 @@ class EmailContact extends Model
     public function lists()
     {
         return $this->belongsToMany(EmailList::class);
-    }
-
-    public function signedIn(): bool
-    {
-        return $this->user?->last_login_at !== null;
     }
 
     /** What to call them: their portal name, or the one GMU gave; null when nobody knows it. */
@@ -52,15 +46,5 @@ class EmailContact extends Model
     public function scopeReachable(Builder $query): Builder
     {
         return $query->current()->whereNull('opted_out_at');
-    }
-
-    public function scopeNotSignedIn(Builder $query): Builder
-    {
-        return $query->where(fn ($q) => $q->whereNull('user_id')->orWhereHas('user', fn ($u) => $u->whereNull('last_login_at')));
-    }
-
-    public function scopeHasSignedIn(Builder $query): Builder
-    {
-        return $query->whereHas('user', fn ($u) => $u->whereNotNull('last_login_at'));
     }
 }

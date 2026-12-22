@@ -41,13 +41,15 @@
             <section class="{{ $card }}" aria-labelledby="who-title">
                 <header class="{{ $head }}"><h2 id="who-title" class="{{ $h2 }}">Who it is for</h2><p class="text-[13px] text-muted-foreground">Tick as many as you need. Someone on two lists still gets one email.</p></header>
                 <div class="space-y-5 p-5">
-                    <label class="{{ $pick }}"><input type="checkbox" name="audience[everyone]" value="1" class="checkbox" @checked($audience['everyone'])><span class="flex-1 font-medium">Everyone in the address book</span><span class="tabular-nums text-muted-foreground">{{ $everyone }}</span></label>
+                    <fieldset><legend class="label mb-2">Your lists</legend>
+                        <div class="grid gap-2 sm:grid-cols-2">@foreach($lists as $l)<label class="{{ $pick }}"><input type="checkbox" name="audience[lists][]" value="{{ $l->id }}" class="checkbox" @checked(in_array($l->id, $audience['lists'], true))><span class="min-w-0 flex-1 truncate">{{ $l->name }}</span><span class="tabular-nums text-muted-foreground">{{ number_format($l->contacts_count) }}</span></label>@endforeach
+                            <button type="submit" name="do" value="bring" class="flex items-center gap-3 rounded-xl border border-dashed border-input px-3.5 py-2.5 text-left text-[13.5px] font-medium hover:border-office hover:bg-office-soft"><x-icon name="upload" class="size-4" />Bring in a list</button></div>
+                    </fieldset>
 
-                    @if($lists->isNotEmpty())
-                        <fieldset><legend class="label mb-2">Lists</legend>
-                            <div class="grid gap-2 sm:grid-cols-2">@foreach($lists as $l)<label class="{{ $pick }}"><input type="checkbox" name="audience[lists][]" value="{{ $l->id }}" class="checkbox" @checked(in_array($l->id, $audience['lists'], true))><span class="min-w-0 flex-1 truncate">{{ $l->name }}</span><span class="tabular-nums text-muted-foreground">{{ $l->contacts_count }}</span></label>@endforeach</div>
-                        </fieldset>
-                    @endif
+                    <x-field label="Or type addresses" name="extra" optional help="Separate them with commas, or put one on each line. Names are welcome.">
+                        <textarea id="extra" name="extra" rows="2" class="textarea" spellcheck="false" placeholder="amina@example.org, Peter Moshi &lt;peter@example.org&gt;">{{ old('extra') }}</textarea>
+                        <span x-cloak x-show="unread.length" class="error-text" x-text="'No email address in: ' + unread.slice(0, 3).join('; ')"></span>
+                    </x-field>
 
                     <fieldset><legend class="label mb-2">People in the portal, by role</legend>
                         <div class="grid gap-2 sm:grid-cols-2">@foreach($roles as [$key, $label, $n])<label class="{{ $pick }}"><input type="checkbox" name="audience[roles][]" value="{{ $key }}" class="checkbox" @checked(in_array($key, $audience['roles'], true))><span class="min-w-0 flex-1 truncate">{{ $label }}</span><span class="tabular-nums text-muted-foreground">{{ $n }}</span></label>@endforeach</div>
@@ -59,12 +61,7 @@
                         </fieldset>
                     @endif
 
-                    <x-field label="Other addresses" name="extra" optional help="One on each line. They join the address book too.">
-                        <textarea id="extra" name="extra" rows="2" class="textarea" spellcheck="false" placeholder="Dr Rose Kitali, rose.kitali@nimr.or.tz">{{ old('extra') }}</textarea>
-                        <span x-cloak x-show="unread.length" class="error-text" x-text="'No email address in: ' + unread.slice(0, 3).join('; ')"></span>
-                    </x-field>
-
-                    <label class="flex cursor-pointer items-start gap-3 rounded-xl bg-muted px-4 py-3"><input type="checkbox" name="audience[only_new]" value="1" class="switch mt-0.5" @checked($audience['only_new'])><span><span class="block text-[13.5px] font-medium">Only those who have not signed in yet</span><span class="block text-[13px] text-muted-foreground">For invitations: people already in the portal are left out.</span></span></label>
+                    <label class="{{ $pick }}"><input type="checkbox" name="audience[everyone]" value="1" class="checkbox" @checked($audience['everyone'])><span class="flex-1 font-medium">Everyone in the address book</span><span class="tabular-nums text-muted-foreground">{{ number_format($everyone) }}</span></label>
                 </div>
             </section>
 
@@ -72,7 +69,11 @@
                 <header class="{{ $head }}"><h2 id="words-title" class="{{ $h2 }}">The message</h2></header>
                 <div class="space-y-5 p-5">
                     <x-field label="Subject" name="subject"><input id="subject" name="subject" class="input" maxlength="255" value="{{ old('subject', $email->subject) }}"></x-field>
-                    <x-field label="Message" name="body" help="It starts with &quot;Dear&quot; and their name by itself. Leave an empty line between paragraphs, and start a line with - for a list.">
+                    <div class="grid items-end gap-4 sm:grid-cols-2">
+                        <x-field label="Greeting" name="greeting"><input id="greeting" name="greeting" class="input" maxlength="60" value="{{ old('greeting', $email->greeting ?? 'Dear') }}" placeholder="Dear"></x-field>
+                        <label class="flex h-9 cursor-pointer items-center gap-3 text-[13.5px]"><input type="hidden" name="greet_by_name" value="0"><input type="checkbox" name="greet_by_name" value="1" class="switch" @checked(old('greet_by_name', $email->greet_by_name))>Followed by each person's name</label>
+                    </div>
+                    <x-field label="Message" name="body" help="The greeting goes above it by itself. Leave an empty line between paragraphs, and start a line with - for a list.">
                         <textarea id="body" name="body" rows="12" class="textarea min-h-[260px]" maxlength="20000">{{ old('body', $email->body) }}</textarea>
                     </x-field>
                     <div class="grid gap-4 sm:grid-cols-2">

@@ -11,8 +11,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Who GMU can write to: the addresses it adds, and everyone with a portal account.
- * An address is the only thing we know about a person until they sign in with NREIMS.
+ * Who GMU can write to: any list it brings in, for whatever purpose, and everyone with a portal account.
  */
 class AddressBook
 {
@@ -148,30 +147,38 @@ class AddressBook
      * keeps what it knows, except for a name or centre given now; a portal account's own details win.
      *
      * @param  array<string, array{email:string,name:?string,centre:?string}>  $people
-     * @return array{added:int, known:int, ids:list<int>}
+     * @return array{added:int, known:int, stopped:int, ids:list<int>}
      */
     public function add(array $people, ?int $listId, ?User $by): array
     {
         $this->sync();
 
         return DB::transaction(function () use ($people, $listId, $by) {
-            $added = 0;
+            $added = $stopped = 0;
             $ids = [];
-            foreach ($people as $person) {
-                $contact = EmailContact::firstOrNew(['email' => $person['email']]);
-                $contact->fill(array_filter(['name' => $person['name'], 'centre' => $person['centre']]));
-                if (! $contact->exists) {
-                    $contact->added_by = $by?->id;
-                    $added++;
+            // In batches: a list can hold thousands.
+            foreach (array_chunk($people, 500) as $chunk) {
+                $emails = array_column($chunk, 'email');
+                $known = EmailContact::whereIn('email', $emails)->get()->keyBy('email');
+                $new = [];
+                foreach ($chunk as $person) {
+                    if ($contact = $known[$person['email']] ?? null) {
+                        $contact->fill(array_filter(['name' => $person['name'], 'centre' => $person['centre']]))->save();
+                        $stopped += (int) ($contact->opted_out_at !== null);
+                    } else {
+                        $new[] = $person + ['added_by' => $by?->id, 'created_at' => now(), 'updated_at' => now()];
+                    }
                 }
-                $contact->save();
-                $ids[] = $contact->id;
-            }
-            if ($listId && $ids) {
-                \App\Models\EmailList::findOrFail($listId)->contacts()->syncWithoutDetaching($ids);
+                EmailContact::insert($new);
+                $added += count($new);
+                $these = EmailContact::whereIn('email', $emails)->pluck('id')->all();
+                if ($listId) {
+                    DB::table('email_contact_email_list')->insertOrIgnore(array_map(fn ($id) => ['email_contact_id' => $id, 'email_list_id' => $listId], $these));
+                }
+                array_push($ids, ...$these);
             }
 
-            return ['added' => $added, 'known' => count($ids) - $added, 'ids' => $ids];
+            return ['added' => $added, 'known' => count($ids) - $added, 'stopped' => $stopped, 'ids' => $ids];
         });
     }
 
@@ -185,7 +192,6 @@ class AddressBook
             'lists'    => $ints($a['lists'] ?? []),
             'roles'    => array_values(array_filter((array) ($a['roles'] ?? []), 'is_string')),
             'people'   => $ints($a['people'] ?? []),
-            'only_new' => (bool) ($a['only_new'] ?? false),
         ];
     }
 
@@ -212,8 +218,7 @@ class AddressBook
                 if (in_array('reviewer', $a['roles'], true)) {
                     $q->orWhereHas('user', fn ($u) => $u->where('is_reviewer', true));
                 }
-            })
-            ->when($a['only_new'], fn ($q) => $q->notSignedIn());
+            });
     }
 
     /** Those of them who will get it. */

@@ -9,6 +9,7 @@ use App\Models\EmailMessage;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Email\AddressBook;
+use App\Services\Email\ListReader;
 use App\Services\Email\Outbox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -77,25 +78,143 @@ class EmailManagerTest extends TestCase
         $this->assertSame(['No address here', 'broken@nimr'], $read['unread']);
     }
 
-    public function test_adding_people_puts_them_on_a_list_and_hands_back_what_it_could_not_read(): void
+    public function test_a_list_is_read_checked_and_saved(): void
     {
         $by = $this->person('admin');
-        $this->contact('known@nimr.or.tz', ['name' => 'Known Person']);
+        $this->contact('known@example.org', ['name' => 'Known Person']);
+        $this->contact('stopped@example.org', ['opted_out_at' => now()]);
 
-        $this->actingAs($by)->post(route('admin.emails.people.store'), [
-            'people' => "known@nimr.or.tz\nNew One, new@nimr.or.tz\nrubbish", 'new_list' => 'Mwanza Centre',
-        ])->assertRedirect()->assertSessionHas('success', '1 person added, 1 already here. All of them are on "Mwanza Centre".')
-            ->assertSessionHasInput('people', 'rubbish');
+        // Reading saves nothing. Excel's own CSV encoding, columns in any order, a title above the headings.
+        $file = UploadedFile::fake()->createWithContent('Guests.csv', mb_convert_encoding("Guests 2026;;;\r\nPhone;Surname;First name;E-mail address\r\n0754;Mushi;José;Jose@Example.org\r\n0755;Ally;Juma;\r\n", 'Windows-1252', 'UTF-8'));
+        $read = $this->actingAs($by)->postJson(route('admin.emails.people.read'), ['file' => $file])->assertOk()->json();
+        $this->assertSame(['', 'last', 'first', 'email'], $read['columns']);
+        $this->assertSame([['0754', 'Mushi', 'José', 'Jose@Example.org'], ['0755', 'Ally', 'Juma', '']], $read['rows']);
+        $this->assertSame(2, EmailContact::whereNull('user_id')->count());
 
-        $this->assertSame(2, EmailList::firstWhere('name', 'Mwanza Centre')->contacts()->count());
-        $this->assertSame('Known Person', EmailContact::firstWhere('email', 'known@nimr.or.tz')->name);
+        $rows = [...$read['rows'], ['', '', '', 'known@example.org'], ['', '', '', 'stopped@example.org'], ['', '', '', 'KNOWN@example.org'], ['', '', '', '']];
+        $save = fn (array $with) => $this->actingAs($by)->postJson(route('admin.emails.people.store'), $with + ['rows' => json_encode($rows), 'columns' => $read['columns'], 'new_list' => 'Guests']);
+        $list = fn () => EmailList::firstWhere('name', 'Guests');
+        $save([])->assertOk()->assertJson(['to' => route('admin.emails.people', ['list' => $list()->id])]);
 
-        // A CSV saved by Excel, in its own encoding.
-        $file = UploadedFile::fake()->createWithContent('staff.csv', mb_convert_encoding("Name;Email\r\nJosé Mushi;jose@nimr.or.tz\r\n", 'Windows-1252', 'UTF-8'));
-        $this->actingAs($by)->post(route('admin.emails.people.store'), ['file' => $file])->assertSessionHasNoErrors();
-        $this->assertSame('José Mushi', EmailContact::firstWhere('email', 'jose@nimr.or.tz')->name);
+        $this->assertSame('José Mushi', EmailContact::firstWhere('email', 'jose@example.org')->name);
+        $this->assertSame('Known Person', EmailContact::firstWhere('email', 'known@example.org')->name);
+        $this->assertSame(3, $list()->contacts()->count());
+        $this->assertSame('3 people saved on "Guests". 2 of them were in the address book already. 1 row left out: no email address. 1 asked us to stop and will not be emailed.', session('success'));
 
-        $this->actingAs($by)->post(route('admin.emails.people.store'), ['people' => 'nothing'])->assertSessionHasErrors('people');
+        // Saved again, nobody is doubled.
+        $save([])->assertOk();
+        $this->assertSame(3, $list()->contacts()->count());
+
+        $save(['columns' => ['', '', 'name', '']])->assertUnprocessable();
+        $save(['rows' => '[["a","b","c","no address"]]'])->assertUnprocessable();
+        $save(['rows' => 'nonsense'])->assertUnprocessable();
+        $this->actingAs($this->person('pi'))->postJson(route('admin.emails.people.read'), ['text' => 'a@example.org'])->assertForbidden();
+    }
+
+    public function test_lists_pasted_from_anywhere_are_read(): void
+    {
+        $read = fn (string $text) => app(ListReader::class)->text($text);
+
+        // Cells from a spreadsheet, with and without headings.
+        $this->assertSame(['name', 'email', 'organisation'], $read("Jina kamili\tBarua pepe\tTaasisi\nAsha Said\tasha@example.org\tMUHAS")['columns']);
+        $this->assertSame(['email', 'name', 'organisation'], $read("asha@example.org\tAsha Said\tMUHAS\njuma@example.org\tJuma Ally\tNIMR")['columns']);
+        // Addresses as an email program copies them.
+        $all = $read('Asha Said <asha@example.org>; juma@example.org, "Ally, Neema" <neema@example.org>');
+        $this->assertCount(3, $all['rows']);
+        $this->assertSame(['Asha Said', 'asha@example.org', ''], $all['rows'][0]);
+        // What has no address is shown, to be put right.
+        $this->assertSame(['', 'Peter Moshi', ''], $read("asha@example.org\nPeter Moshi")['rows'][1]);
+
+        // Two addresses in one cell are both theirs.
+        $two = app(ListReader::class)->people([['Asha Said', 'a@example.org; b@example.org']], ['name', 'email']);
+        $this->assertSame(['Asha Said', 'Asha Said'], array_column($two['people'], 'name'));
+    }
+
+    public function test_an_excel_file_is_read(): void
+    {
+        $sheet = fn (string $rows) => '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' . $rows . '</sheetData></worksheet>';
+        $bytes = $this->zip([
+            'xl/workbook.xml' => '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Notes" sheetId="1" r:id="rId1"/><sheet name="People" sheetId="2" r:id="rId2"/></sheets></workbook>',
+            'xl/_rels/workbook.xml.rels' => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
+            'xl/sharedStrings.xml' => '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Name</t></si><si><t>Email</t></si><si><r><t>Asha </t></r><r><t>Said</t></r></si><si><t>asha@example.org</t></si></sst>',
+            'xl/worksheets/sheet1.xml' => $sheet('<row r="1"><c r="A1"><v>1</v></c></row>'),
+            // Column B is empty, so the file leaves it out.
+            'xl/worksheets/sheet2.xml' => $sheet('<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="C2" t="s"><v>3</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>Juma &amp; Co</t></is></c><c r="C3" t="str"><f>x</f><v>juma@example.org</v></c></row>'),
+        ]);
+        $read = app(ListReader::class)->file('people.xlsx', $bytes);
+        $this->assertSame(['name', '', 'email'], $read['columns']);
+        $this->assertSame([['Asha Said', '', 'asha@example.org'], ['Juma & Co', '', 'juma@example.org']], $read['rows']);
+
+        $by = $this->person('admin');
+        foreach (['old.xls' => "\xD0\xCF\x11\xE0rest", 'cut.xlsx' => substr($bytes, 0, 300), 'photo.csv' => "\x89PNG\0\0\1", 'bomb.xlsx' => $this->zip(['xl/workbook.xml' => '<!DOCTYPE x [<!ENTITY a "b">]><x/>', 'xl/_rels/workbook.xml.rels' => '<x/>'])] as $name => $bad) {
+            $this->actingAs($by)->postJson(route('admin.emails.people.read'), ['file' => UploadedFile::fake()->createWithContent($name, $bad)])->assertUnprocessable();
+        }
+    }
+
+    private function zip(array $files): string
+    {
+        $body = $index = '';
+        foreach ($files as $name => $text) {
+            $packed = gzdeflate($text);
+            $sizes = pack('VVV', crc32($text), strlen($packed), strlen($text));
+            $index .= "PK\x01\x02" . pack('vvvvvv', 20, 20, 0, 8, 0, 0) . $sizes . pack('vvvvvVV', strlen($name), 0, 0, 0, 0, 0, strlen($body)) . $name;
+            $body .= "PK\x03\x04" . pack('vvvvv', 20, 0, 8, 0, 0) . $sizes . pack('vv', strlen($name), 0) . $name . $packed;
+        }
+
+        return $body . $index . "PK\x05\x06" . pack('vvvvVVv', 0, 0, count($files), count($files), strlen($index), strlen($body), 0);
+    }
+
+    public function test_a_list_brought_in_while_writing_goes_back_to_that_email(): void
+    {
+        $by = $this->person('admin');
+        $this->actingAs($by)->post(route('admin.emails.store'), ['subject' => 'Half written', 'do' => 'bring'])
+            ->assertRedirect(route('admin.emails.people.create', ['email' => EmailMessage::sole()->id]));
+        $draft = EmailMessage::sole();
+        $this->actingAs($by)->get(route('admin.emails.people.create', ['email' => $draft->id]))->assertOk()->assertSee('Save and go back to the email');
+
+        // Without a name, the list gets one, so the email has something to be addressed to.
+        $this->actingAs($by)->postJson(route('admin.emails.people.store'), ['rows' => '[["a@example.org"],["b@example.org"]]', 'columns' => ['email'], 'email' => $draft->id, 'do' => 'write'])
+            ->assertJson(['to' => route('admin.emails.show', $draft)]);
+        $this->assertSame(1, EmailMessage::count());
+        $this->assertSame(2, app(AddressBook::class)->recipients($draft->fresh()->audience)->count());
+
+        // From a list's own page, a new email is already addressed to it.
+        $this->actingAs($by)->get(route('admin.emails.create', ['list' => EmailList::sole()->id]))->assertOk()->assertSee('checked', false);
+    }
+
+    public function test_many_typed_addresses_become_a_list(): void
+    {
+        $by = $this->person('admin');
+        $typed = implode("\n", array_map(fn ($n) => "p{$n}@example.org", range(1, 150)));
+        $this->actingAs($by)->post(route('admin.emails.store'), ['subject' => 'Hi', 'extra' => $typed, 'do' => 'draft']);
+
+        $audience = EmailMessage::sole()->audience;
+        $this->assertSame([[], [EmailList::sole()->id]], [$audience['people'], $audience['lists']]);
+        $this->assertSame(150, app(AddressBook::class)->recipients($audience)->count());
+    }
+
+    public function test_someone_can_be_corrected_and_a_list_deleted_with_its_people(): void
+    {
+        $by = $this->person('admin');
+        $a = $this->contact('a@example.org');
+        $b = $this->contact('b@example.org');
+        $stopped = $this->contact('s@example.org', ['opted_out_at' => now()]);
+        app(AddressBook::class)->sync();
+        $own = EmailContact::firstWhere('user_id', $by->id);
+        $list = EmailList::create(['name' => 'Bought']);
+        $list->contacts()->attach([$a->id, $b->id, $stopped->id, $own->id]);
+        EmailList::create(['name' => 'Kept'])->contacts()->attach($b->id);
+
+        $fix = fn (EmailContact $c, array $to) => $this->actingAs($by)->patch(route('admin.emails.people.update', $c), $to);
+        $fix($a, ['name' => 'Asha Said', 'email' => 'Asha@Example.org'])->assertSessionHasNoErrors();
+        $this->assertSame(['Asha Said', 'asha@example.org'], [$a->fresh()->name, $a->fresh()->email]);
+        $fix($a, ['email' => 'b@example.org'])->assertSessionHasErrors('email');
+        $fix($own, ['email' => 'x@example.org'])->assertStatus(409);
+
+        $this->actingAs($by)->delete(route('admin.emails.lists.destroy', $list), ['people' => 1])
+            ->assertSessionHas('success', 'The list "Bought" is deleted, with 1 person who was on no other list.');
+        $this->assertNull($a->fresh());
+        $this->assertCount(3, EmailContact::findMany([$b->id, $stopped->id, $own->id]));
     }
 
     public function test_an_address_becomes_the_person_who_signs_in_with_it(): void
@@ -105,7 +224,6 @@ class EmailManagerTest extends TestCase
         app(AddressBook::class)->sync();
 
         $this->assertSame($user->id, $contact->fresh()->user_id);
-        $this->assertTrue($contact->fresh()->signedIn());
         $this->assertSame('Dr Rose Kitali', $contact->fresh()->displayName());
         $this->assertSame(1, EmailContact::count());
 
@@ -131,9 +249,7 @@ class EmailManagerTest extends TestCase
         $to = fn (array $a) => $book->recipients($a)->orderBy('email')->pluck('email')->all();
 
         $this->assertSame([], $to([]));
-        $this->assertSame([], $to(['only_new' => true]));
         $this->assertSame(['added@nimr.or.tz', 'outside@nimr.or.tz', 'reviewer@nimr.or.tz', 'staff@nimr.or.tz'], $to(['everyone' => true]));
-        $this->assertSame(['added@nimr.or.tz', 'outside@nimr.or.tz'], $to(['everyone' => true, 'only_new' => true]));
         $this->assertSame(['reviewer@nimr.or.tz'], $to(['roles' => ['reviewer']]));
         $this->assertSame(['added@nimr.or.tz', 'outside@nimr.or.tz', 'reviewer@nimr.or.tz', 'staff@nimr.or.tz'], $to(['roles' => ['pi', 'reviewer'], 'lists' => [$list->id]]));
         $this->assertSame(['staff@nimr.or.tz'], $to(['people' => [EmailContact::firstWhere('user_id', $staff->id)->id]]));
@@ -169,7 +285,6 @@ class EmailManagerTest extends TestCase
             Mail::assertSent(OfficeMessage::class, fn ($m) => $m->hasTo($address) && count($m->to) === 1);
         }
         $this->assertSame('sent', $email->fresh()->status);
-        $this->assertSame(2, $email->recipients()->where('was_new', true)->count());
 
         $twin = $staff->notifications()->sole();
         $this->assertSame('Come in', $twin->title);
@@ -179,7 +294,7 @@ class EmailManagerTest extends TestCase
         // A sent email can no longer be changed, sent again or deleted.
         $this->actingAs($by)->put(route('admin.emails.update', $email), $again + ['do' => 'send', 'expect' => 3])->assertStatus(409);
         $this->actingAs($by)->delete(route('admin.emails.destroy', $email))->assertStatus(409);
-        $this->actingAs($by)->get(route('admin.emails.show', $email))->assertOk()->assertSee('3 of 3')->assertSee('0 of 2');
+        $this->actingAs($by)->get(route('admin.emails.show', $email))->assertOk()->assertSee('3 of 3');
         $this->actingAs($by)->get(route('admin.emails.index'))->assertOk()->assertSee('Come in');
         $this->actingAs($by)->get(route('admin.activity-log.index'))->assertOk();
     }
@@ -246,24 +361,18 @@ class EmailManagerTest extends TestCase
         $this->assertSame(3, $email->recipients()->where('status', 'stopped')->count());
     }
 
-    public function test_a_reminder_goes_only_to_those_who_have_not_signed_in_since(): void
+    public function test_a_sent_email_can_be_used_again(): void
     {
         Mail::fake();
         $by = $this->person('admin');
-        $came = $this->contact('came@nimr.or.tz');
-        $not = $this->contact('not@nimr.or.tz');
-        $email = $this->draft(['people' => [$came->id, $not->id]], ['subject' => 'Come in']);
+        $email = $this->draft(['people' => [$this->contact('a@example.org')->id]], ['subject' => 'Come in']);
         app(Outbox::class)->send($email, $by);
         app(Outbox::class)->deliver(10);
 
-        $this->person('pi', ['email' => 'came@nimr.or.tz']);
-        $this->actingAs($by)->get(route('admin.emails.show', $email))->assertSee('1 of 2')->assertSee('Remind the 1 not signed in');
-        $this->actingAs($by)->post(route('admin.emails.again', $email), ['to' => 'not-in']);
-
-        $reminder = EmailMessage::latest('id')->first();
-        $this->assertSame('Reminder: Come in', $reminder->subject);
-        $this->assertSame(['not@nimr.or.tz'], app(AddressBook::class)->recipients($reminder->audience)->pluck('email')->all());
-        $this->actingAs($by)->get(route('admin.emails.show', $reminder))->assertOk()->assertSee('not@nimr.or.tz');
+        $this->actingAs($by)->post(route('admin.emails.again', $email));
+        $copy = EmailMessage::latest('id')->first();
+        $this->assertTrue($copy->isDraft());
+        $this->assertSame(['Come in', $email->fresh()->audience], [$copy->subject, $copy->audience]);
     }
 
     public function test_the_stop_link_needs_no_sign_in_but_a_press_of_the_button(): void
@@ -293,6 +402,31 @@ class EmailManagerTest extends TestCase
         $this->assertSame(2, substr_count($html, '<li'));
         $this->assertStringNotContainsString('<script>', $html);
         $this->assertStringContainsString('href="https://nimr.or.tz/a?b=1&amp;c=2"', $html);
+    }
+
+    public function test_the_greeting_is_gmus_to_choose_and_no_name_is_made_up(): void
+    {
+        $opens = fn (array $with, ?string $name) => (new EmailMessage($with))->greetingFor($name);
+        $this->assertSame('Dear Dr Neema Mosha,', $opens([], 'Dr Neema Mosha'));
+        $this->assertSame('Dear colleague,', $opens([], null));
+        $this->assertSame('Habari Neema,', $opens(['greeting' => 'Habari'], 'Neema'));
+        $this->assertSame('Habari,', $opens(['greeting' => 'Habari, '], null));
+        $this->assertSame('Dear colleagues,', $opens(['greeting' => 'Dear colleagues', 'greet_by_name' => false], 'Neema'));
+
+        $by = $this->person('admin');
+        $named = $this->contact('n@nimr.or.tz', ['name' => 'Neema Mosha']);
+        $see = fn (array $with) => $this->actingAs($by)->postJson(route('admin.emails.preview'), $with)->assertOk()->json('html');
+        $this->assertStringContainsString('Dear (their name),', $see([]));
+        $this->assertStringContainsString('Habari Neema Mosha,', $see(['greeting' => 'Habari', 'audience' => ['people' => [$named->id]]]));
+        $this->assertStringContainsString('Dear Typed Person,', $see(['extra' => 'Typed Person <t@nimr.or.tz>']));
+
+        // The choice is kept with the draft, and with a copy of it.
+        $this->actingAs($by)->post(route('admin.emails.store'), ['subject' => 'Hi', 'greeting' => 'Dear colleagues', 'greet_by_name' => '0', 'do' => 'draft']);
+        $draft = EmailMessage::sole();
+        $this->assertSame(['Dear colleagues', false], [$draft->greeting, $draft->greet_by_name]);
+        $this->actingAs($by)->get(route('admin.emails.show', $draft))->assertOk()->assertSee('Dear colleagues');
+        $this->actingAs($by)->post(route('admin.emails.again', $draft));
+        $this->assertFalse(EmailMessage::latest('id')->first()->greet_by_name);
     }
 
     public function test_ticked_people_can_be_listed_written_to_and_removed(): void

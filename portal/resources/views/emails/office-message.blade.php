@@ -28,7 +28,7 @@
             <div style="margin-top:8px;font-size:24px;line-height:1.25;font-weight:bold;">{{ $office->subject ?: 'No subject yet' }}</div>
           </td></tr>
           <tr><td style="padding:28px 28px 12px;">
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#18181B;">Dear {{ $recipientName ?: 'colleague' }},</p>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#18181B;">{{ $office->greetingFor($recipientName) }}</p>
             @foreach($office->blocks() as [$kind, $lines])
               @if($kind === 'ul')
                 <ul style="margin:0 0 16px;padding:0 0 0 22px;font-size:15px;line-height:1.65;color:#3F3F46;">@foreach($lines as $line)<li style="margin:0 0 6px;">{!! \App\Models\EmailMessage::html($line) !!}</li>@endforeach</ul>

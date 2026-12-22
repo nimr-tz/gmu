@@ -1,12 +1,11 @@
 @extends('layouts.app')
 
-{{-- One email that was sent: how far it has got, who has signed in since, and each person's copy. --}}
+{{-- One email that was sent: how far it has got, and each person's copy. --}}
 
 @php
     $gone = $counts['sent'] ?? 0;
     $failed = $counts['failed'] ?? 0;
-    $still = $newcomers - $cameIn;
-    $tabs = [[null, 'Everyone', $total], ['not-in', 'Still not signed in', $still], ['failed', 'Failed', $failed], ['waiting', 'Waiting', $waiting]];
+    $tabs = [[null, 'Everyone', $total], ['failed', 'Failed', $failed], ['waiting', 'Waiting', $waiting]];
     $tile = 'rounded-[14px] border border-border bg-card px-5 py-4 shadow-lift';
 @endphp
 
@@ -27,17 +26,14 @@
             <form method="POST" action="{{ route('admin.emails.again', $email) }}">@csrf<button class="inline-flex h-11 items-center rounded-xl border border-office-line px-4 text-[13.5px] font-medium text-white hover:bg-office-deep focus-visible:ring-white">Use it again</button></form>
             @if($waiting)
                 <form method="POST" action="{{ route('admin.emails.stop', $email) }}" onsubmit="return confirm('Stop sending? Those still waiting will not get it.')">@csrf<button class="inline-flex h-11 items-center rounded-xl bg-white px-5 text-[14px] font-semibold text-danger-ink hover:bg-danger-soft focus-visible:ring-white">Stop sending</button></form>
-            @elseif($still)
-                <form method="POST" action="{{ route('admin.emails.again', $email) }}">@csrf<input type="hidden" name="to" value="not-in"><button class="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-5 text-[14px] font-semibold text-office hover:bg-office-soft focus-visible:ring-white"><x-icon name="send" class="size-4" />Remind the {{ $still }} not signed in</button></form>
             @endif
         </div>
     </div>
 </div>
 
 <div class="-mt-[68px] space-y-5">
-    <dl class="grid gap-4 sm:grid-cols-3">
+    <dl class="grid gap-4 sm:grid-cols-2">
         <div class="{{ $tile }}"><dt class="text-[13px] text-muted-foreground">Sent</dt><dd class="mt-1 text-2xl font-semibold tabular-nums">{{ $gone }} of {{ $total }}</dd></div>
-        <div class="{{ $tile }}"><dt class="text-[13px] text-muted-foreground">New people who have signed in since</dt><dd class="mt-1 text-2xl font-semibold tabular-nums">{{ $newcomers ? $cameIn . ' of ' . $newcomers : 'None were new' }}</dd></div>
         <div class="{{ $tile }}"><dt class="text-[13px] text-muted-foreground">Could not be sent</dt><dd class="mt-1 flex items-center justify-between gap-3 text-2xl font-semibold tabular-nums {{ $failed ? 'text-danger-ink' : '' }}">{{ $failed }}
             @if($failed)<form method="POST" action="{{ route('admin.emails.retry', $email) }}">@csrf<x-button type="submit" icon="rotate-ccw">Try again</x-button></form>@endif</dd></div>
     </dl>
@@ -55,8 +51,7 @@
                     <li class="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-gray-100 px-5 py-3 last:border-0">
                         <span class="min-w-0 flex-[1_1_220px] leading-snug"><span class="block truncate text-[14px] font-medium">{{ $r->name ?: $r->email }}</span>@if($r->name)<span class="block truncate text-[13px] text-muted-foreground">{{ $r->email }}</span>@endif</span>
                         <span class="text-[13px] text-muted-foreground">
-                            @if($r->contact?->opted_out_at)Asked us to stop
-                            @elseif($r->was_new && $r->status === 'sent'){{ $r->contact?->signedIn() ? 'Has signed in since' : 'Not signed in yet' }}@endif
+                            @if($r->contact?->opted_out_at)Asked us to stop @endif
                         </span>
                         @switch($r->status)
                             @case('sent')<x-badge tone="ok">Sent {{ $r->sent_at?->format('j M H:i') }}</x-badge>@break

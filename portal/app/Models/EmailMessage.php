@@ -14,9 +14,11 @@ class EmailMessage extends Model
     public const SENDING = 'sending';
     public const SENT = 'sent';
 
-    protected $fillable = ['subject', 'body', 'button_label', 'button_url', 'reply_to', 'audience', 'status', 'created_by', 'sent_by', 'sent_at'];
+    protected $fillable = ['subject', 'greeting', 'greet_by_name', 'body', 'button_label', 'button_url', 'reply_to', 'audience', 'status', 'created_by', 'sent_by', 'sent_at'];
 
-    protected $casts = ['audience' => 'array', 'sent_at' => 'datetime'];
+    protected $casts = ['audience' => 'array', 'sent_at' => 'datetime', 'greet_by_name' => 'boolean'];
+
+    protected $attributes = ['greet_by_name' => true];
 
     /** The audit register keeps what was sent and by whom, not every edit of a draft. */
     protected function auditableFields(): array
@@ -47,6 +49,18 @@ class EmailMessage extends Model
     public function isDraft(): bool
     {
         return $this->status === self::DRAFT;
+    }
+
+    /** The opening line for one person: "Dear Dr Neema Mosha,", "Habari," or, with nobody to name, "Dear colleague,". */
+    public function greetingFor(?string $name): string
+    {
+        $word = rtrim(trim((string) $this->greeting), " ,") ?: 'Dear';
+        $name = $this->greet_by_name ? trim((string) $name) : '';
+        if ($name === '' && mb_strtolower($word) === 'dear') {
+            $name = 'colleague';
+        }
+
+        return trim($word . ' ' . $name) . ',';
     }
 
     /** The body as [kind, lines]: 'p' a paragraph, 'ul' a list written with "- " at the start of each line. */

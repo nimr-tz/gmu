@@ -45,7 +45,6 @@ class Outbox
                     'name'             => $c->displayName(),
                     'email'            => $c->email,
                     'status'           => 'waiting',
-                    'was_new'          => ! $c->signedIn(),
                     'created_at'       => now(),
                     'updated_at'       => now(),
                 ])->all());

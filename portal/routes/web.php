@@ -140,7 +140,9 @@ Route::middleware(['auth'])->group(function () {
             Route::controller(EmailContactsController::class)->group(function () {
                 Route::get('people',            'index')->name('people');
                 Route::get('people/add',        'create')->name('people.create');
+                Route::post('people/read',      'read')->name('people.read');
                 Route::post('people',           'store')->name('people.store');
+                Route::patch('people/{contact}', 'update')->whereNumber('contact')->name('people.update');
                 Route::post('people/act',       'act')->name('people.act');
                 Route::patch('lists/{list}',    'renameList')->name('lists.update');
                 Route::delete('lists/{list}',   'destroyList')->name('lists.destroy');
