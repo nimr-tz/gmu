@@ -112,6 +112,9 @@ Route::middleware(['auth'])->group(function () {
         });
         Route::get('ranking',        [SeedGrant\RankingController::class, 'index'])->name('ranking');
         Route::get('ranking/{application}', [SeedGrant\RankingController::class, 'panel'])->whereNumber('application')->middleware('not-own')->name('ranking.panel');
+        // The concept note results: GMU releases them; the DRCP and the DG read the list.
+        Route::get('calls/{call}/shortlist',  [SeedGrant\ShortlistController::class, 'show'])->name('shortlist');
+        Route::post('calls/{call}/shortlist', [SeedGrant\ShortlistController::class, 'store'])->name('shortlist.release');
         Route::post('ranking/send',  [SeedGrant\RankingController::class, 'send'])->name('ranking.send');
 
         // GMU sign-off, DRCP and the Director General

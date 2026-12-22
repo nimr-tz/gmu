@@ -9,6 +9,7 @@ use App\Models\FundingCall;
 use App\Models\Proposal;
 use App\Models\Report;
 use App\Models\Seed\SeedApplication;
+use App\Models\Seed\SeedCall;
 use App\Services\SeedGrant\Workflow;
 use App\Support\SeedGrant as S;
 use Illuminate\Support\Collection;
@@ -35,7 +36,9 @@ final class GmuWaiting
     {
         $words = ['Screen' => 'Screen the concept note', 'Send to reviewers' => 'Send to the reviewers'];
 
-        return ($applications ?? SeedApplication::with(['pi:id,name', 'call', 'rounds.reviews', 'assignments'])->get())
+        $applications ??= SeedApplication::with(['pi:id,name', 'call', 'rounds.reviews', 'assignments'])->get();
+
+        return $applications
             ->where('status', '!=', S::DRAFT)
             ->reject(fn (SeedApplication $a) => $a->pi_id === auth()->id())   // someone else handles their own
             ->map(function (SeedApplication $a) use ($workflow, $words) {
@@ -61,7 +64,19 @@ final class GmuWaiting
                     'late'   => $step[1] === 'danger',
                     'when'   => null,
                 ];
-            })->filter()->values();
+            })->filter()->values()->toBase()->concat(self::release($applications));
+    }
+
+    /** Calls whose concept notes are all reviewed and whose shortlist is picked, for GMU to release the results; one row for each call. */
+    private static function release(Collection $applications): Collection
+    {
+        return $applications->filter(fn (SeedApplication $a) => $a->heldResult() !== null)->pluck('call')->unique('id')
+            ->map(fn (SeedCall $call) => Shortlist::of($call, $applications))
+            ->filter(fn (Shortlist $list) => $list->ready() && ! (auth()->user() && $list->hasOwnOf(auth()->user())))
+            ->map(fn (Shortlist $list) => ['part' => 'seed', 'pile' => 'release', 'model' => $list->call, 'call' => $list->call, 'reference' => $list->call->code,
+                'person' => null, 'title' => $list->call->title, 'meta' => $list->call->code, 'url' => route('seed.shortlist', $list->call), 'action' => 'Release the results',
+                'date' => null, 'since' => $list->held()->max('shortlist_at'), 'late' => false, 'when' => null, 'list' => $list])
+            ->values()->toBase();
     }
 
     /** Donor funding work waiting on GMU: reports, proposals, interest in calls and closeouts. */

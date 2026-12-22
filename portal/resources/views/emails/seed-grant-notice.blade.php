@@ -27,11 +27,13 @@
               <td style="background:{{ $style['chip'] }};color:{{ $style['chipInk'] }};border-radius:6px;padding:3px 8px;font-size:12px;font-weight:bold;white-space:nowrap;">{{ $style['kicker'] }}</td>
               <td style="padding-left:10px;font-family:'Courier New',monospace;font-size:12.5px;color:{{ $style['muted'] }};white-space:nowrap;">{{ $reference }}</td>
             </tr></table>
-            <div style="margin-top:14px;font-size:24px;line-height:1.25;font-weight:bold;">{{ $headline }}</div>
+            <div style="margin-top:14px;font-size:24px;line-height:1.25;font-weight:bold;">{!! preg_replace('/SG-[\w-]+/', '<span style="white-space:nowrap;">$0</span>', e($headline)) !!}</div>
           </td></tr>
           <tr><td style="padding:28px 28px 8px;">
             <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#18181B;">Dear {{ $recipientName }},</p>
-            <p style="margin:0 0 20px;font-size:15px;line-height:1.65;color:#3F3F46;">{{ $body }}</p>
+            @foreach(explode("\n\n", $body) as $paragraph)
+              <p style="margin:0 0 {{ $loop->last ? 20 : 14 }}px;font-size:15px;line-height:1.65;color:#3F3F46;">{!! nl2br(e($paragraph)) !!}</p>
+            @endforeach
           </td></tr>
           @if($facts)
             <tr><td style="padding:0 28px 8px;">
@@ -40,6 +42,19 @@
                   <tr>
                     <td style="padding:11px 16px;{{ $loop->last ? '' : 'border-bottom:1px solid #E6E6E9;' }}font-size:13px;color:#67676F;">{{ $k }}</td>
                     <td align="right" style="padding:11px 16px;{{ $loop->last ? '' : 'border-bottom:1px solid #E6E6E9;' }}font-size:13.5px;font-weight:bold;color:#18181B;">{{ $v }}</td>
+                  </tr>
+                @endforeach
+              </table>
+            </td></tr>
+          @endif
+          @if($list)
+            <tr><td style="padding:12px 28px 0;">
+              <p style="margin:0 0 4px;font-size:14px;font-weight:bold;color:#18181B;">Shortlisted</p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                @foreach($list as [$what, $who])
+                  <tr>
+                    <td width="26" style="padding:10px 0;border-bottom:1px solid #E6E6E9;vertical-align:top;font-size:13.5px;color:#67676F;">{{ $loop->iteration }}</td>
+                    <td style="padding:10px 0;border-bottom:1px solid #E6E6E9;font-size:14px;line-height:1.45;color:#18181B;">{{ $what }}<div style="margin-top:2px;font-size:12.5px;color:#67676F;">{{ $who }}</div></td>
                   </tr>
                 @endforeach
               </table>

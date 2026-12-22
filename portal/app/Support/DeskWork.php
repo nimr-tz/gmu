@@ -30,7 +30,7 @@ final class DeskWork
             if (! in_array($pile['view'], ['ladder', 'calendar'], true)) {
                 $pile['rows'] = $pile['rows']->take(self::MOST);
             }
-            if ($pile['part'] === 'seed') {
+            if ($pile['part'] === 'seed' && $pile['view'] !== 'release') {   // released a call at a time, not a note
                 (new Models($pile['rows']->pluck('model')->all()))->load(['pi', 'budgetItems', 'screenings']);
             }
 

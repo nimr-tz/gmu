@@ -33,14 +33,17 @@
     $headline = match (true) {
         $rows->isEmpty() => 'Nothing to rank yet',
         $n('sign') > 0   => ($n('sign') === 1 ? 'One proposal is' : $n('sign') . ' proposals are') . ' ready to sign off',
-        $n('decide') > 0 => ($n('decide') === 1 ? 'One ' . $noun . ' is' : $n('decide') . ' ' . str($noun)->plural() . ' are') . ' ready to decide',
+        $concept && $list->ready() => 'Ready to release the results',
+        $concept && $n('decide') > 0 && $list->in->isEmpty() => 'Pick the notes to shortlist',
+        ! $concept && $n('decide') > 0 => ($n('decide') === 1 ? 'One ' . $noun . ' is' : $n('decide') . ' ' . str($noun)->plural() . ' are') . ' ready to decide',
         $n('assign') > 0 => $many($n('assign'), $noun) . ' ' . ($n('assign') === 1 ? 'needs' : 'need') . ($concept ? ' a reviewer' : ' reviewers'),
         $n('mark') > 0   => $many($n('mark'), $noun) . ' ' . ($n('mark') === 1 ? 'needs' : 'need') . ' your mentorship mark',
         $n('wait') > 0   => $rows->where('needs', 'wait')->every(fn ($row) => in_array($row['application']->status, [S::CONCEPT_REVISION, S::PROPOSAL_REVISION], true)) ? 'Waiting for ' . $many($n('wait'), 'revision') : 'Waiting for the reviewers',
+        $n('decide') > 0 => $many($n('decide'), $noun) . ' reviewed and not picked',
         default          => $concept ? 'Every concept note is decided' : 'Every full proposal is decided',
     };
     $under = $concept
-        ? 'Concept notes, best first: the reviewers’ mean' . ($gmu ? ' plus GMU’s mark for mentorship' : '') . '. Pick one to see its marks and decide.' . $ties
+        ? 'Concept notes, best first: the reviewers’ mean' . ($gmu ? ' plus GMU’s mark for mentorship' : '') . '. Shortlist the ones that go forward; the rest need nothing.' . $ties
         : 'Full proposals by the reviewers’ mean score.' . $ties . ' ' . ($n('sign') ? 'Tick what goes up' . ($to ? ' to ' . $to : '') . '; the line shows how far the money reaches.' : 'Pick one to see its marks and where it stands.');
 
     // The ladder in parts: ranked, below the pass mark, and those not ranked yet.
@@ -93,6 +96,53 @@
             </section>
         @endif
 
+        {{-- Concept notes: what the shortlisted ones take of the call's money, following every choice; under it,
+             how the shortlist stands and the way to release it. Decisions are held until then. --}}
+        @if($concept && ($rows->isNotEmpty() || $list->held()->isNotEmpty() || $call->shortlist_released_at))
+        <section class="rounded-2xl bg-card shadow-lift ring-1 ring-border" aria-label="The shortlist and the call’s money">
+        @if($rows->isNotEmpty())
+            @php $asked = (int) $chosen->sum('amount'); $has = (int) $call->envelope; $full = max(1, $has, $asked); $rest = $has - $asked; @endphp
+            <div class="px-6 pb-4 pt-5">
+                <div class="mb-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
+                    <p class="text-[13.5px] text-muted-foreground"><span class="text-[26px] font-semibold leading-none tabular-nums tracking-[-0.03em] text-foreground">{{ $m($asked) }}</span>
+                        {{ $chosen->isEmpty() ? 'used: nobody is shortlisted yet' : 'asked for by the ' . $chosen->count() . ' shortlisted' }}</p>
+                    @if($has)
+                        <p class="text-[13.5px]"><span class="text-[26px] font-semibold leading-none tabular-nums tracking-[-0.03em]">{{ $m(abs($rest)) }}</span>
+                            <span class="{{ $rest < 0 ? 'font-medium text-danger-ink' : 'text-muted-foreground' }}">{{ $rest < 0 ? 'more than the call’s ' . $m($has) : 'left of ' . $m($has) }}</span></p>
+                    @else
+                        <a href="{{ route('seed.calls.edit', $call) }}" class="text-[13px] font-medium text-primary hover:underline">Set this call’s funds</a>
+                    @endif
+                </div>
+                @if($has)
+                    <div class="relative flex h-7 overflow-hidden rounded-lg bg-gray-100" aria-hidden="true">
+                        @foreach($chosen as $row)<span class="border-r border-white bg-office" style="width: {{ $row['amount'] / $full * 100 }}%" title="{{ $row['application']->title }}: {{ S::tzs($row['amount']) }}"></span>@endforeach
+                        @if($rest < 0)<span class="absolute inset-y-0 w-[3px] bg-danger" style="left: {{ $has / $full * 100 }}%"></span>@endif
+                    </div>
+                    @if($rest < 0)<p class="mt-2.5 flex items-center gap-1.5 text-[12.5px] text-gray-700"><span class="h-3 w-[3px] bg-danger"></span>All the call has, {{ $m($has) }}</p>@endif
+                @endif
+            </div>
+        @endif
+        @if($list->held()->isNotEmpty() || $call->shortlist_released_at)
+            <div class="flex flex-wrap items-center gap-x-8 gap-y-3 px-6 py-4 {{ $rows->isNotEmpty() ? 'border-t border-gray-100' : '' }}">
+                @if($list->hasOwnOf(auth()->user()))
+                    <p class="text-[13.5px] text-gray-700">Decisions are held until they are released to everyone at once. Your own concept note is in this call, so someone else in GMU does that.</p>
+                @elseif($list->held()->isNotEmpty())
+                    <dl class="flex flex-wrap gap-x-8 gap-y-2">
+                        @foreach([['Shortlisted', $list->in->count()], ['Not shortlisted', $list->declining()->count()], ['Not fully reviewed', $list->open->count()]] as [$what, $count])
+                            <div><dt class="text-[13px] text-muted-foreground">{{ $what }}</dt><dd class="text-[26px] font-semibold leading-tight tabular-nums tracking-[-0.03em]">{{ $count }}</dd></div>
+                        @endforeach
+                    </dl>
+                    <p class="min-w-0 flex-1 basis-[260px] text-pretty text-[13.5px] text-gray-700">{{ $list->blocked() ?? 'Every review is in and nobody has been told yet. The notes you did not pick go out as not shortlisted.' }}</p>
+                    <x-button :href="route('seed.shortlist', $call)" :variant="$list->ready() ? 'primary' : 'secondary'" size="lg" icon="mail">{{ $list->ready() ? 'Release the results' : 'See the shortlist so far' }}</x-button>
+                @else
+                    <p class="min-w-0 flex-1 text-[13.5px] text-gray-700">The results went out on {{ $call->shortlist_released_at->format('j M Y') }}{{ $call->shortlistReleaser ? ', released by ' . $call->shortlistReleaser->name : '' }}. {{ $list->through->count() }} shortlisted, {{ $list->declined->count() }} not shortlisted.</p>
+                    <x-button :href="route('seed.shortlist', $call)" size="lg" iconRight="arrow-right">See the shortlist</x-button>
+                @endif
+            </div>
+        @endif
+        </section>
+        @endif
+
         @if($own)
             <p class="flex items-center gap-2.5 rounded-2xl bg-card px-5 py-3 text-[13.5px] text-gray-700 shadow-lift ring-1 ring-border"><x-icon name="info" class="size-4 shrink-0 text-office" />Your own application in this call is left out here. Someone else in GMU has to handle it.</p>
         @endif
@@ -138,9 +188,13 @@
                         @if($row['needs'] === 'sign' && $money['envelope'])
                             <li x-show="show === 'all' && line === {{ $row['application']->id }}" x-cloak class="flex items-center gap-3 px-5 py-2 text-[12.5px]"><b class="shrink-0 font-semibold text-danger-ink">The money ends here</b><span class="flex-1 border-t-2 border-dashed border-danger"></span></li>
                         @endif
+                        @if($endsAt === $row['application']->id)
+                            <li x-show="show === 'all' || show === '{{ $row['needs'] }}'" class="flex items-center gap-3 px-5 py-2 text-[12.5px]"><b class="shrink-0 font-semibold text-danger-ink">The call’s {{ $m($call->envelope) }} ends here</b><span class="flex-1 border-t-2 border-dashed border-danger"></span><span class="shrink-0 text-muted-foreground">at what they ask</span></li>
+                        @endif
                         @include('seed.ranking.row')
-                        @if($reach && $row['rank'] === $reach)
-                            <li x-show="show === 'all'" class="flex items-center gap-3 px-5 py-2 text-[12.5px]"><b class="shrink-0 font-semibold text-danger-ink">The call’s {{ $m($call->envelope) }} reaches this far</b><span class="flex-1 border-t-2 border-dashed border-danger"></span><span class="shrink-0 text-muted-foreground">at what they ask</span></li>
+                        {{-- The money reaches everyone shortlisted: the line stays, and says what is left. --}}
+                        @if($concept && ! $endsAt && $call->envelope && $chosen->last() && $chosen->last()['application']->is($row['application']))
+                            <li x-show="show === 'all' || show === 'through'" class="flex items-center gap-3 border-b border-gray-100 px-5 py-2 text-[12.5px]"><b class="shrink-0 font-semibold text-office">The call’s {{ $m($call->envelope) }} covers {{ $chosen->count() === 1 ? 'the one shortlisted' : 'all ' . $chosen->count() . ' shortlisted' }}</b><span class="flex-1 border-t-2 border-dashed border-office"></span><span class="shrink-0 font-medium tabular-nums text-gray-700">{{ $m($call->envelope - $chosen->sum('amount')) }} left</span></li>
                         @endif
                     @endforeach
                 </ol>

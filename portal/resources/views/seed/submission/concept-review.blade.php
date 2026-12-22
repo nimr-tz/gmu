@@ -47,7 +47,7 @@
                 </div>
             @elseif($live && $reviewsIn)
                 <div class="{{ $band }} border-blue-200 bg-blue-50">
-                    <div><p class="{{ $bandKey }} text-ok-ink">Both reviews are in</p><p class="mt-0.5 text-[13.5px] text-gray-700">{{ $said }} Your decision is open on the right.</p></div>
+                    <div><p class="{{ $bandKey }} text-ok-ink">Both reviews are in</p><p class="mt-0.5 text-[13.5px] text-gray-700">{{ $said }} {{ $application->heldResult() ? 'You have decided. The applicant hears when you release the results.' : 'Your decision is open on the right.' }}</p></div>
                     <span class="font-mono text-[34px] font-semibold leading-none text-ok-ink tabular-nums">2 of 2</span>
                 </div>
             @elseif($live && $ranOut->isNotEmpty())
@@ -264,7 +264,7 @@
 
             {{-- The decision: locked until both reviews are in. --}}
             @if($live && $reviewsIn)
-                <x-card title="Your decision" description="Both reviews are in. Each outcome says what happens before you press it" icon="check" icon-tone="ink" flush>
+                <x-card title="Your decision" description="Both reviews are in. Nobody is told until you release the results" icon="check" icon-tone="ink" flush>
                     @if($score['reviewers'] !== null)
                         <div class="flex flex-col gap-1 border-b border-gray-100 px-4 py-3.5 text-[13px]">
                             <div class="flex justify-between gap-3"><span>Reviewers’ mean</span><b class="font-mono font-semibold">{{ S::trimNumber($score['reviewers']) }} / {{ $outOf }}</b></div>
@@ -277,7 +277,7 @@
                             <a href="{{ route('seed.ranking', ['call' => $call->id, 'stage' => 'concept', 'open' => $application->id]) }}" class="self-start font-medium text-primary hover:underline">See the ranking</a>
                         </div>
                     @endif
-                    @include('seed.partials.decision', ['stage' => 'concept', 'meets' => true])
+                    @include('seed.partials.shortlist-choice')
                 </x-card>
             @elseif(in_array($s, [S::SCREENED, S::CONCEPT_REVIEW], true))
                 <x-card title="Your decision" description="Locked" icon="lock" icon-tone="ink">

@@ -32,6 +32,7 @@ class SeedApplication extends Model
             'approved_amount'               => 'integer',
             'development_mark'              => 'float',
             'development_marked_at'         => 'datetime',
+            'shortlist_at'                  => 'datetime',
         ];
     }
 
@@ -39,7 +40,7 @@ class SeedApplication extends Model
     protected function auditableFields(): array
     {
         return ['title', 'status', 'mentor_name', 'screened_at', 'approved_amount', 'agreement_issued_at',
-            'agreement_accepted_at', 'signed_agreement_uploaded_at', 'development_mark'];
+            'agreement_accepted_at', 'signed_agreement_uploaded_at', 'development_mark', 'shortlist_choice'];
     }
 
     public function auditLabel(): string
@@ -95,6 +96,12 @@ class SeedApplication extends Model
         return $this->belongsTo(User::class, 'development_marked_by');
     }
 
+    /** Who in GMU decided whether the concept note is shortlisted. */
+    public function shortlister()
+    {
+        return $this->belongsTo(User::class, 'shortlist_by');
+    }
+
     /** Every screening GMU recorded, oldest first. The columns above hold only the latest. */
     public function screenings()
     {
@@ -129,6 +136,15 @@ class SeedApplication extends Model
     public function statusTone(): string
     {
         return $this->isReturned() ? 'warn' : (SeedGrant::STATUS_TONES[$this->status] ?? 'neutral');
+    }
+
+    /**
+     * GMU's decision on a concept note while only GMU knows it: 'advance' or 'decline', else null.
+     * The applicant's pages must never read this; they go by the status, which changes on release.
+     */
+    public function heldResult(): ?string
+    {
+        return $this->status === SeedGrant::CONCEPT_REVIEW ? $this->shortlist_choice : null;
     }
 
     /** GMU returned the concept note at screening with a note, and it waits on the applicant to correct it. */

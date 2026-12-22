@@ -52,6 +52,7 @@ class SeedCall extends Model
             'concept_reopened_until' => 'datetime',
             'opened_at'         => 'datetime',
             'proposal_deadline' => 'date',
+            'shortlist_released_at' => 'datetime',
             'min_amount'        => 'integer',
             'max_amount'        => 'integer',
             'envelope'          => 'integer',
@@ -67,6 +68,12 @@ class SeedCall extends Model
     public function applications()
     {
         return $this->hasMany(SeedApplication::class);
+    }
+
+    /** Who in GMU released the concept note results. */
+    public function shortlistReleaser()
+    {
+        return $this->belongsTo(\App\Models\User::class, 'shortlist_released_by');
     }
 
     /**

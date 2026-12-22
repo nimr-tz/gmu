@@ -245,6 +245,9 @@ class ConceptReviewTest extends TestCase
         $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'revise'])->assertSessionHasErrors('decision');
         $this->assertSame(S::CONCEPT_REVIEW, $this->application->fresh()->status);
         $this->post(route('seed.submissions.decide', $this->application), ['decision' => 'advance'])->assertSessionHasNoErrors();
+        // Held until the results go out (ShortlistTest).
+        $this->assertSame([S::CONCEPT_REVIEW, 'advance'], [$this->application->fresh()->status, $this->application->fresh()->heldResult()]);
+        app(Workflow::class)->releaseResult($this->application->fresh());
         $this->assertSame(S::SHORTLISTED, $this->application->fresh()->status);
     }
 
@@ -484,8 +487,9 @@ class ConceptReviewTest extends TestCase
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $now))->assertOk()->assertSee('74 / 100')->assertSee('66 / 90')->assertSee('Ranked 1 of 1 concept notes');
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', [$now, 'step' => 'history']))->assertOk()->assertSee('Mentorship marked 8 out of 10');
 
-        // Decided: the mark stands, and nobody but GMU ever saw it.
+        // Released: the mark stands, and nobody but GMU ever saw it.
         $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $now), ['decision' => 'advance'])->assertSessionHasNoErrors();
+        app(Workflow::class)->releaseResult($now->fresh());
         $this->markMentorship($now, 2)->assertSessionHasErrors('development_mark');
         $this->assertSame(8.0, $now->fresh()->development_mark);
         $this->actingAs($this->pi)->get(route('seed.applications.show', $now))->assertOk()->assertDontSee('Mentorship marked')->assertDontSee('74 / 100');
@@ -507,6 +511,8 @@ class ConceptReviewTest extends TestCase
         $this->actingAs($this->gmu)->get(route('seed.ranking', ['stage' => 'concept']))->assertOk()->assertSee('Needs your mark')->assertSee('1 needs your mentorship mark');
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()->assertSee('You can still decide without it');
         $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'advance'])->assertSessionHasNoErrors();
+
+        app(Workflow::class)->releaseResult($this->application->fresh());
 
         // It can still be added afterwards, once.
         $this->markMentorship($this->application, 6)->assertSessionHasNoErrors();
@@ -782,6 +788,11 @@ class ConceptReviewTest extends TestCase
         $this->review('A');
         $this->review('B');
         $this->actingAs($this->gmu)->post(route('seed.submissions.decide', $this->application), ['decision' => 'advance'])->assertSessionHasNoErrors();
+
+        // Held: the reviewer sees no result yet. (GMU's own confirmation is shown to GMU first.)
+        $this->get(route('seed.submissions.show', $this->application))->assertOk();
+        $this->actingAs($this->a)->get(route('seed.reviews.done'))->assertOk()->assertDontSee(S::STATUS_LABELS[S::SHORTLISTED]);
+        app(Workflow::class)->releaseResult($this->application->fresh());
 
         $this->actingAs($this->a)->get(route('seed.reviews.index'))->assertOk()->assertSee('See what you reviewed');
         $this->actingAs($this->a)->get(route('seed.reviews.done'))->assertOk()

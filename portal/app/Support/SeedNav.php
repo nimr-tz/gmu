@@ -35,7 +35,7 @@ final class SeedNav
             if (SeedCall::exists()) {
                 $items[] = ['Submissions', route('seed.submissions.index'), 'file-text', 'seed.submissions.*', $needs ?: null, false];
                 // Sign-off is done on the ranking, so it carries that count; the approvals list is the DRCP's and the DG's.
-                $items[] = ['Ranking', route('seed.ranking'), 'list-ordered', 'seed.ranking|seed.approvals.*', $recommended ?: null, false];
+                $items[] = ['Ranking', route('seed.ranking'), 'list-ordered', 'seed.ranking|seed.shortlist|seed.approvals.*', $recommended ?: null, false];
             }
 
             return ['Grants' => $items];
@@ -45,10 +45,14 @@ final class SeedNav
             $waiting = SeedApplication::where('pi_id', '!=', $user->id)->where('status', ApprovalsController::QUEUE_STATUS[$level])->count();
 
             // The owner's Approvals design: Approvals (with what waits, in amber) and Ranking.
-            return ['Grants' => [
+            // Their copy of the latest shortlist, once GMU has released one.
+            $listed = SeedCall::whereNotNull('shortlist_released_at')->latest('shortlist_released_at')->first();
+
+            return ['Grants' => array_values(array_filter([
                 ['Approvals', route('seed.approvals.index'), 'shield-check', 'seed.approvals.*', $waiting ?: null, 'warn'],
                 ['Ranking', route('seed.ranking'), 'list-ordered', 'seed.ranking', null, false],
-            ]];
+                $listed ? ['Shortlist', route('seed.shortlist', $listed), 'file-text', 'seed.shortlist', null, false] : null,
+            ]))];
         }
 
         // Staff (the owner's "Staff Pages" design): their calls, then their account. Their

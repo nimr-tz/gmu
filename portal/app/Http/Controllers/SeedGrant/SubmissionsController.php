@@ -92,7 +92,7 @@ class SubmissionsController extends Controller implements HasMiddleware
                 $score = $a->conceptScore();
                 fputcsv($out, [
                     $a->call->code, $a->call->title, $a->reference, $a->title, $a->pi->name, $a->pi->research_center,
-                    $a->statusLabel(), $a->stage() === 'proposal' ? 'Full proposal' : 'Concept note',
+                    ($held = $a->heldResult()) ? SeedGrant::HELD_LABELS[$held] : $a->statusLabel(), $a->stage() === 'proposal' ? 'Full proposal' : 'Concept note',
                     $a->concept_submitted_at?->format('Y-m-d H:i'), $a->proposal_submitted_at?->format('Y-m-d H:i'),
                     $a->requestedAmount(), $score['reviewers'] ?? '', $score['development'] ?? '', $score['total'] ?? '', $means['total'] ?? '', $a->approved_amount ?? '', $a->updated_at->format('Y-m-d H:i'),
                 ]);
@@ -321,9 +321,14 @@ class SubmissionsController extends Controller implements HasMiddleware
         $stage = $application->stage();
         $this->workflow->decide($application, $request->user(), $data['decision'], $data['decision_note'] ?? null, $data['response_due_at'] ?? null);
 
-        // Decided on the ranking: back to it, where the next one waiting opens.
-        return ($request->input('from') === 'ranking' ? redirect()->route('seed.ranking', ['call' => $application->seed_call_id, 'stage' => $stage, 'show' => 'decide']) : back())
-            ->with('success', $application->reference . ' · Decision recorded: ' . $application->fresh()->statusLabel() . '. The applicant has been told.');
+        // Decided on the ranking: back to it, where the next one waiting opens. Concept notes keep the list as it
+        // was, so GMU sees the money and its line move with each one shortlisted.
+        $show = $stage === 'concept' ? (in_array($request->input('show'), [null, 'all'], true) ? null : (string) $request->input('show')) : 'decide';
+
+        return ($request->input('from') === 'ranking' ? redirect()->route('seed.ranking', array_filter(['call' => $application->seed_call_id, 'stage' => $stage, 'show' => $show])) : back())
+            ->with('success', $application->reference . ' · ' . ($stage === 'concept'
+                ? SeedGrant::HELD_LABELS[$application->heldResult()] . '. You can change it until you release the results.'
+                : 'Decision recorded: ' . $application->fresh()->statusLabel() . '. The applicant has been told.'));
     }
 
     public function issueAgreement(Request $request, SeedApplication $application)
