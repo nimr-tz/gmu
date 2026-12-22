@@ -65,6 +65,14 @@ final class Shortlist
         return $this->in->concat($this->declining());
     }
 
+    /** @return array{0: int, 1: int}  how many are shortlisted, of all those reviewed, whenever they are told */
+    public function counts(): array
+    {
+        $in = $this->in->count() + $this->through->count();
+
+        return [$in, $in + $this->declining()->count() + $this->declined->count()];
+    }
+
     /** Why the results cannot go out yet, in a sentence; null when they can. */
     public function blocked(): ?string
     {

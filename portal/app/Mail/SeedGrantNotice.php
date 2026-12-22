@@ -6,6 +6,7 @@ use App\Models\Seed\SeedApplication;
 use App\Models\Seed\SeedCall;
 use App\Models\User;
 use App\Support\NotificationLook;
+use App\Support\ResultLetter;
 use App\Support\SeedGrant as S;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -51,6 +52,8 @@ class SeedGrantNotice extends Mailable
         public bool $inPortal = true,
         // The shortlisted notes, in leadership's copy: [title, who and where].
         public array $list = [],
+        // How a letter ends, under the button; empty for an ordinary notice.
+        public string $closing = '',
     ) {}
 
     /** The email for one person about one application or call. */
@@ -81,6 +84,10 @@ class SeedGrantNotice extends Mailable
         if ($type === 'seed_decision' && $application->status === S::SHORTLISTED) {
             $style['kicker'] = 'Shortlisted';
         }
+        $letter = $type === 'seed_decision' && in_array($application->status, [S::SHORTLISTED, S::CONCEPT_DECLINED], true);
+        if ($letter && $application->status === S::CONCEPT_DECLINED) {
+            $style['kicker'] = 'Your result';
+        }
         if ($type === 'seed_review_withdrawn') {
             $style['kicker'] = 'Review ended';
         }
@@ -94,6 +101,7 @@ class SeedGrantNotice extends Mailable
             self::facts($kind, $type, $application, $subject, $user),
             NotificationLook::why($type, $user, $subject),
             list: $kind === 'copy' ? self::shortlisted($subject) : [],
+            closing: $letter ? ResultLetter::CLOSING : '',
         );
     }
 

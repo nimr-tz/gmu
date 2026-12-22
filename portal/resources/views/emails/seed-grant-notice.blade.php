@@ -63,6 +63,7 @@
           <tr><td style="padding:20px 28px 30px;">
             <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:{{ $style['band'] }};border-radius:9px;"><a href="{{ $actionUrl }}" style="display:inline-block;padding:13px 22px;font-size:15px;font-weight:bold;color:#FFFFFF;text-decoration:none;">{{ $button }} &rarr;</a></td></tr></table>
             <p style="margin:16px 0 0;font-size:12.5px;line-height:1.6;color:#67676F;">Or open <a href="{{ config('app.url') }}" style="color:#1D4FC4;">{{ $host }}</a> and sign in {{ $signIn }}.</p>
+            @if($closing)<p style="margin:24px 0 0;font-size:15px;line-height:1.65;color:#3F3F46;">{!! nl2br(e($closing)) !!}</p>@endif
           </td></tr>
         </table>
       </td></tr>

@@ -929,10 +929,11 @@ class Workflow
             }
             $call->forceFill(['shortlist_released_at' => now(), 'shortlist_released_by' => $by->id])->save();
 
+            $counts = $list->counts();   // before any of them is settled
             // Reviewed and not picked: not shortlisted, by whoever releases the results.
             $list->rest->each(fn (SeedApplication $a) => $a->forceFill(['shortlist_choice' => 'decline', 'shortlist_note' => null,
                 'shortlist_by' => $by->id, 'shortlist_at' => now()])->save());
-            $list->held()->each(fn (SeedApplication $a) => $this->releaseResult($a));
+            $list->held()->each(fn (SeedApplication $a) => $this->releaseResult($a, $counts));
 
             // Anyone shortlisted on an earlier release and still writing hears if their date moved.
             if ($before && $call->proposal_deadline && ! $before->isSameDay($call->proposal_deadline)) {
@@ -956,7 +957,7 @@ class Workflow
     }
 
     /** Give one concept note the result GMU holds for it, and tell its applicant. Results go out call by call: releaseShortlist(). */
-    public function releaseResult(SeedApplication $application): void
+    public function releaseResult(SeedApplication $application, ?array $counts = null): void
     {
         $round = $application->openRound('concept');
         if (! ($choice = $application->heldResult()) || ! $round || ! $this->conceptReviewsIn($application, $round)) {
@@ -967,7 +968,7 @@ class Workflow
         $round->update(['decision' => $choice, 'decision_note' => $note, 'decided_by' => $application->shortlist_by, 'decided_at' => now()]);
         $application->forceFill(['status' => $choice === 'advance' ? SeedGrant::SHORTLISTED : SeedGrant::CONCEPT_DECLINED])->save();
 
-        [$title, $paragraphs] = ResultLetter::for($application, $choice, $note, $application->call->proposal_deadline?->format('j M Y') ?? 'the day GMU sets');
+        [$title, $paragraphs] = ResultLetter::for($application, $choice, $note, $application->call->proposal_deadline?->format('j M Y') ?? 'the day GMU sets', $counts);
         $this->tell($application->pi, 'seed_decision', $title, implode("\n\n", $paragraphs), $application);
     }
 

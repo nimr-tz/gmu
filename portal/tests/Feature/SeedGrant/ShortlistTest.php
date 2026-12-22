@@ -157,7 +157,7 @@ class ShortlistTest extends TestCase
 
         $mail = $this->mailTo($this->yes->pi);
         $this->assertSame('Congratulations, you are shortlisted: SG-2627-001', $mail->headline);
-        foreach (['by the end of 15 Mar 2027', 'your mentor commitment letter and your CV', 'A note from GMU: Say who pays for the boats.', 'The reviewers left comments', 'does not guarantee an award'] as $words) {
+        foreach (['by the end of 15 Mar 2027', 'your mentor commitment letter and your CV', 'A note from GMU: Say who pays for the boats.', 'The reviewers left comments', 'yours is the one going forward', 'is not yet an award'] as $words) {
             $this->assertStringContainsString($words, $mail->body);
         }
         $this->assertSame([['Full proposal due', '15 Mar 2027, end of day EAT']], $mail->facts);
@@ -168,7 +168,10 @@ class ShortlistTest extends TestCase
         $mail = $this->mailTo($this->no->pi);
         $this->assertSame('The result of your concept note: SG-2627-002', $mail->headline);
         $this->assertStringContainsString('Unfortunately, your concept note was not shortlisted', $mail->body);
-        $this->assertStringContainsString('We hope they help you', $mail->body);
+        foreach (['The selection was very tight.', 'develop the idea further', 'apply again when a new call opens'] as $words) {
+            $this->assertStringContainsString($words, $mail->body);
+        }
+        $this->assertStringContainsString('With warm regards,', $mail->render());
         $this->assertStringNotContainsString('A note from GMU', $mail->body);
         $this->assertStringNotContainsString('15 Mar 2027', $mail->body);
 
@@ -224,7 +227,9 @@ class ShortlistTest extends TestCase
 
         $mail = $this->mailTo($quiet->pi);
         $this->assertStringNotContainsString('comments', $mail->body);
-        $this->assertStringContainsString('write to GMU at', $mail->body);
+        // Everyone not shortlisted reads it, whatever the numbers.
+        $this->assertStringContainsString('The selection was very tight.', $mail->body);
+        $this->assertStringContainsString('write to us at', $mail->body);
         $this->assertSame('Open your application', $mail->button);
         $this->assertSame('No concept note shortlisted: Seed Grant', $this->mailTo($this->dg)->headline);
         $this->actingAs($this->dg)->get(route('seed.shortlist', $this->call))->assertOk()->assertSee('No concept note was shortlisted');
