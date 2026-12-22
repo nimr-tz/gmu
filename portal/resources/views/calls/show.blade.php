@@ -186,6 +186,7 @@
                     @if($call->donor && $user->can('view', $call->donor))<a href="{{ route('donors.show', $call->donor) }}" class="text-primary hover:underline">{{ $call->donor->name }}</a>@else{{ $call->donor?->name ?? '—' }}@endif
                 </dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Solicitation number</dt><dd class="font-mono text-[13px]">{{ $call->solicitation_number ?: '—' }}</dd></div>
+                @if($call->link)<div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Donor’s page</dt><dd class="truncate text-sm font-medium"><a href="{{ $call->link }}" target="_blank" rel="noopener" class="text-primary hover:underline">{{ parse_url($call->link, PHP_URL_HOST) }}</a></dd></div>@endif
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Opens</dt><dd class="text-sm font-medium">{{ DonorLook::date($call->open_date) }}</dd></div>
                 <div class="min-w-0"><dt class="text-[12.5px] text-muted-foreground">Origin</dt><dd class="text-sm font-medium">{{ DonorLook::origin($call->initiation_type) }}</dd></div>
             </dl>

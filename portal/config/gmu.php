@@ -17,6 +17,12 @@ return [
 
     'external_grants' => (bool) env('GMU_EXTERNAL_GRANTS', false),
 
+    // The call finder: a search run outside the portal hands over the calls it found, and GMU checks them on its dashboard.
+    // It has its own switch, so it can run while the donor pages above stay hidden.
+    'call_finder' => (bool) env('GMU_CALL_FINDER', false),
+    // The key the daily search hands its calls over with (32 characters or more); empty keeps that link shut.
+    'finder_key'  => env('GMU_FINDER_KEY'),
+
     /*
     |--------------------------------------------------------------------------
     | Staff profile lists (first sign-in form)

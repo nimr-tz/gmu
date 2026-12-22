@@ -18,7 +18,7 @@ class FundingCall extends Model
 
     protected $fillable = [
         'title', 'donor_id', 'posted_by', 'description', 'theme', 'eligibility',
-        'solicitation_number', 'estimated_budget', 'currency', 'open_date', 'deadline',
+        'solicitation_number', 'link', 'estimated_budget', 'currency', 'open_date', 'deadline',
         'initiation_type', 'status', 'call_document',
         'exchange_rate', 'base_estimated_budget',
     ];

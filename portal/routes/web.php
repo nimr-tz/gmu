@@ -165,6 +165,15 @@ Route::middleware(['auth'])->group(function () {
         });
     });
 
+    // The call finder (GMU_CALL_FINDER), on its own switch: GMU checks what it found on the
+    // dashboard. Who may use it is FundingCallPolicy::create.
+    Route::middleware('feature:call_finder')->prefix('found-calls')->name('found-calls.')->controller(\App\Http\Controllers\FoundCallsController::class)->group(function () {
+        Route::post('upload',              'upload')->name('upload');
+        Route::get('{foundCall}',          'show')->whereNumber('foundCall')->name('show');
+        Route::post('{foundCall}',         'post')->whereNumber('foundCall')->name('post');
+        Route::post('{foundCall}/dismiss', 'dismiss')->whereNumber('foundCall')->name('dismiss');
+    });
+
     // External grants modules. Hidden unless GMU_EXTERNAL_GRANTS=true (config/gmu.php);
     // switched off they answer 404 rather than being deleted.
     Route::middleware('feature:external_grants')->group(function () {

@@ -16,6 +16,9 @@ use App\Support\SeedGrant as S;
  */
 class NotificationLook
 {
+    /** The call finder's notices: about a search, not an application or a call. */
+    private const FINDER = ['calls_found', 'finder_failed'];
+
     /** Icon, and the icon tile's tone classes. */
     public static function icon(string $type): array
     {
@@ -28,6 +31,8 @@ class NotificationLook
             'seed_decision', 'seed_screened', 'seed_review', 'seed_reviews_in', 'seed_review_withdrawn' => ['clipboard-check', 'bg-review-soft text-review-ink'],
             'seed_submitted', 'seed_resubmitted'   => ['send', 'bg-gray-100 text-gray-700'],
             'gmu_message'                          => ['mail', 'bg-blue-50 text-ok-ink'],
+            'calls_found'                          => ['search', 'bg-warn-soft text-warn-ink'],
+            'finder_failed'                        => ['alert-triangle', 'bg-danger-soft text-danger-ink'],
             default                                => ['bell', 'bg-gray-100 text-gray-700'],
         };
     }
@@ -63,6 +68,10 @@ class NotificationLook
     /** The page the notice opens: the same for the page's button and the email's. */
     public static function url(string $type, User $user, SeedApplication|SeedCall|null $subject): ?string
     {
+        if (in_array($type, self::FINDER, true)) {
+            return route('dashboard', ['pile' => 'found']);
+        }
+
         return match (self::audience($type, $user, $subject)) {
             'copy'      => $subject ? route('seed.shortlist', $subject) : null,
             'call'      => route('seed.calls.show', $subject),
@@ -81,6 +90,10 @@ class NotificationLook
     /** What the button says: the page it opens, in the reader's words. */
     public static function button(string $type, User $user, SeedApplication|SeedCall|null $subject): string
     {
+        if (in_array($type, self::FINDER, true)) {
+            return 'Open the dashboard';
+        }
+
         return match (self::audience($type, $user, $subject)) {
             'copy'      => 'See the shortlist',
             'call'      => $subject->acceptingConceptNotes() ? 'Read and apply' : 'Read the call',
@@ -110,6 +123,10 @@ class NotificationLook
     /** Why this person got it, for the email's footer. */
     public static function why(string $type, User $user, SeedApplication|SeedCall|null $subject): string
     {
+        if (in_array($type, self::FINDER, true)) {
+            return 'You are receiving this as GMU: found calls wait for GMU to check.';
+        }
+
         return match (self::audience($type, $user, $subject)) {
             'copy'      => 'You are receiving this copy as ' . ($user->hasRole('dg') ? 'the Director General' : 'the DRCP') . '.',
             'call'      => 'You are receiving this as NIMR staff.',

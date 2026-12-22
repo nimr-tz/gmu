@@ -39,6 +39,7 @@
             </p>
         </div>
         <div class="flex flex-wrap gap-2">
+            @if($canUpload) @include('calls.partials.upload-found', ['class' => $ghost . ' bg-white/15 text-white hover:bg-white/25']) @endif
             @if($donor)
                 @can('create', App\Models\FundingCall::class)
                     <a href="{{ route('calls.create') }}" class="{{ $ghost }} bg-white/15 text-white hover:bg-white/25"><x-icon name="plus" class="size-4" />Post a funding call</a>

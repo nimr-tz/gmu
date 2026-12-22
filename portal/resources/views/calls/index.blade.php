@@ -31,10 +31,21 @@
     :description="'Outside funding opportunities recorded by GMU' . ($counts['open'] ? ' · ' . $counts['open'] . ' open now' : '')">
     @can('create', App\Models\FundingCall::class)
         <x-slot:actions>
+            @if($canUpload) @include('calls.partials.upload-found') @endif
             <x-button variant="primary" :href="route('calls.create')" icon="plus">Post a funding call</x-button>
         </x-slot:actions>
     @endcan
 </x-page-header>
+
+@if($lastRun?->status === 'failed')
+    <x-alert tone="danger" title="The last found calls were not all checked" class="mb-4">Received {{ $lastRun->started_at->format('j M Y H:i') }}. {{ $lastRun->requested_by ? 'Upload it again for the rest: calls GMU already has are skipped.' : 'The next daily search brings the rest again.' }}</x-alert>
+@endif
+@if($lastRun && $lastRun->status === 'done')
+    <p class="mb-3 text-[13px] text-muted-foreground">Last search for calls: {{ $lastRun->started_at->format('j M Y H:i') }}, {{ $lastRun->kept ? $lastRun->kept . ' new' : 'nothing new' }}.</p>
+@endif
+@if($foundCount)
+    <x-alert tone="warn" :title="$foundCount . ' found ' . str('call')->plural($foundCount) . ' to check'" class="mb-4">Found by the call finder. Staff see nothing until GMU posts it. <a href="{{ route('dashboard', ['pile' => 'found']) }}" class="font-medium underline">Check them on the dashboard</a></x-alert>
+@endif
 
 <section class="overflow-hidden rounded-xl border border-border bg-card">
     <form method="GET" action="{{ route('calls.index') }}" class="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2.5">

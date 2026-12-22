@@ -64,3 +64,11 @@ Schedule::command('gmu:send-weekly-digest')
     ->timezone('Africa/Dar_es_Salaam')
     ->when($external)
     ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/weekly-digest.log'));
+
+// Files of found calls (GMU_CALL_FINDER) are checked as they arrive; this finishes one that was cut
+// short. Kept last: opening the funders' pages takes minutes, and the jobs above should not wait.
+Schedule::command('gmu:check-found-calls')
+    ->everyMinute()
+    ->when(fn () => config('gmu.call_finder') && \App\Models\FinderRun::free()->exists())
+    ->withoutOverlapping(60)
+    ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/call-finder.log'));

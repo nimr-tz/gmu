@@ -31,6 +31,9 @@
         <env name="DB_URL" value=""/>
         <!-- Keep the switched-off external grants modules under test. -->
         <env name="GMU_EXTERNAL_GRANTS" value="true"/>
+        <!-- Never the real key: a test must not reach the Claude API or spend money. -->
+        <env name="ANTHROPIC_API_KEY" value=""/>
+        <env name="GMU_CALL_FINDER" value="false"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

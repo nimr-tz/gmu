@@ -41,7 +41,7 @@ class SendWeeklyDigest extends Command
             return Command::SUCCESS;
         }
 
-        $waiting = GmuWaiting::seed($workflow)->concat(GmuWaiting::donor())->count();
+        $waiting = GmuWaiting::seed($workflow)->concat(GmuWaiting::donor())->concat(GmuWaiting::found())->count();
         $overdue = $this->overdue();
         $upcoming = $this->upcoming();
         $interest = $this->interest();
