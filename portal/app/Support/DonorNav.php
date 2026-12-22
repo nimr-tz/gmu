@@ -37,7 +37,7 @@ final class DonorNav
 
         $donor = [];
         if (! $approver) {
-            $donor[] = ['Funding calls', route('calls.index'), 'globe', 'calls.*', null];
+            $donor[] = ['Funding calls', route('calls.index'), 'globe', 'calls.*', $gmu ? GmuWaiting::found()->count() ?: null : null];
         }
         if ($approver) {
             $toClear = Proposal::where('status', 'approved')->with('approvals')

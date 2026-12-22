@@ -36,6 +36,7 @@
             <section class="flex flex-col gap-3">
                 <h2 class="text-[19px] font-semibold tracking-[-0.015em]">What the donor is looking for</h2>
                 <p class="max-w-[760px] whitespace-pre-line text-pretty text-[15px] leading-[1.65] text-gray-700">{{ $call->description ?: 'GMU has not added a description. The call document has the full text.' }}</p>
+                @if($call->link)<p><a href="{{ $call->link }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-[14px] font-medium text-tint-ink hover:underline">Read the call on the donor’s page<x-icon name="external-link" class="size-4" /></a></p>@endif
             </section>
             @if($call->eligibility)
                 <section class="flex flex-col gap-3">

@@ -3,56 +3,67 @@
     "Post / edit a funding call"): the opportunity, budget and dates, publication,
     and the call document. Expects $donors and, when editing, $call.
 --}}
-@php $call ??= null; @endphp
+@php
+    $call ??= null;
+    $found ??= null;      // a call the finder found, being checked and posted
+    $draftOnly ??= false; // the donor pages are switched off, so staff could not open it
+    $about = $found ? collect([$found->what_it_funds, $found->loi_deadline ? 'A letter of intent comes first, by ' . $found->loi_deadline->format('j M Y') . '.' : null])->filter()->implode("\n\n") : null;
+    $who = $found ? collect([$found->eligibility, $found->per_institution === 'limited' ? 'Limit per institution: ' . ($found->per_institution_count ?: 1) . '.' : null])->filter()->implode(' ') : null;
+    $foundCurrency = $found && in_array($found->currency, \App\Support\Money::supported(), true) ? $found->currency : null;
+@endphp
 
 <x-card title="The opportunity">
     <div class="grid gap-4 sm:grid-cols-2">
         <x-field label="Title" name="title" required class="sm:col-span-2">
-            <input id="title" name="title" class="input" value="{{ old('title', $call?->title) }}" required maxlength="255" @error('title') aria-invalid="true" @enderror>
+            <input id="title" name="title" class="input" value="{{ old('title', $call?->title ?? $found?->title) }}" required maxlength="255" @error('title') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Donor" name="donor_id" required>
             <select id="donor_id" name="donor_id" class="select" required @error('donor_id') aria-invalid="true" @enderror>
                 <option value="">Choose a donor</option>
                 @foreach($donors as $donor)
-                    <option value="{{ $donor->id }}" @selected((string) old('donor_id', $call?->donor_id ?? request('donor_id')) === (string) $donor->id)>{{ $donor->name }}</option>
+                    <option value="{{ $donor->id }}" @selected((string) old('donor_id', $call?->donor_id ?? $found?->donor_id ?? request('donor_id')) === (string) $donor->id)>{{ $donor->name }}</option>
                 @endforeach
+                @if($found && ! $found->donor_id && $found->funder !== 'Not stated')<option value="new" @selected(old('donor_id', 'new') === 'new')>Add “{{ $found->funder }}” as a new donor</option>@endif
             </select>
-            @can('create', App\Models\Donor::class)
+            @can('create', App\Models\Donor::class) @if(! $draftOnly)
                 <span class="help">Not listed? <a href="{{ route('donors.create') }}" class="text-primary hover:underline">Add a donor</a></span>
-            @endcan
+            @endif @endcan
         </x-field>
         <x-field label="Theme" name="theme" help="Malaria, HIV, One Health: used to match staff to the call">
-            <input id="theme" name="theme" class="input" value="{{ old('theme', $call?->theme) }}" maxlength="255">
+            <input id="theme" name="theme" class="input" value="{{ old('theme', $call?->theme ?? $found?->theme) }}" maxlength="255">
+        </x-field>
+        <x-field label="Donor’s page for this call" name="link" class="sm:col-span-2" help="A full web address, starting with https://">
+            <input id="link" type="url" name="link" class="input" value="{{ old('link', $call?->link ?? $found?->link) }}" maxlength="500" placeholder="https://" @error('link') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Description" name="description" class="sm:col-span-2">
-            <textarea id="description" name="description" rows="3" class="textarea">{{ old('description', $call?->description) }}</textarea>
+            <textarea id="description" name="description" rows="3" class="textarea">{{ old('description', $call?->description ?? $about) }}</textarea>
         </x-field>
         <x-field label="Eligibility" name="eligibility" class="sm:col-span-2" help="Who may apply, and any limits per institution">
-            <textarea id="eligibility" name="eligibility" rows="2" class="textarea">{{ old('eligibility', $call?->eligibility) }}</textarea>
+            <textarea id="eligibility" name="eligibility" rows="2" class="textarea">{{ old('eligibility', $call?->eligibility ?? $who) }}</textarea>
         </x-field>
     </div>
 </x-card>
 
 <x-card title="Budget and dates">
     <div class="grid gap-4 sm:grid-cols-3">
-        <x-field label="Estimated budget" name="estimated_budget" help="Leave blank if the donor gives no figure">
-            <input id="estimated_budget" type="number" step="0.01" min="0" name="estimated_budget" class="input font-mono text-[13px]" value="{{ old('estimated_budget', $call?->estimated_budget !== null ? (float) $call->estimated_budget : null) }}" @error('estimated_budget') aria-invalid="true" @enderror>
+        <x-field label="Estimated budget" name="estimated_budget" :help="$found?->amount && ! $foundCurrency ? 'The donor gives ' . trim($found->currency . ' ' . number_format((float) $found->amount)) . '. Convert it to one of these currencies' : 'Leave blank if the donor gives no figure'">
+            <input id="estimated_budget" type="number" step="0.01" min="0" name="estimated_budget" class="input font-mono text-[13px]" value="{{ old('estimated_budget', $call?->estimated_budget !== null ? (float) $call->estimated_budget : ($foundCurrency && $found->amount !== null ? (float) $found->amount : null)) }}" @error('estimated_budget') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Currency" name="currency" required>
             <select id="currency" name="currency" class="select" required>
                 @foreach(\App\Support\Money::supported() as $code)
-                    <option value="{{ $code }}" @selected(old('currency', $call?->currency ?? \App\Support\Money::base()) === $code)>{{ $code }}</option>
+                    <option value="{{ $code }}" @selected(old('currency', $call?->currency ?? $foundCurrency ?? \App\Support\Money::base()) === $code)>{{ $code }}</option>
                 @endforeach
             </select>
         </x-field>
         <x-field label="Solicitation number" name="solicitation_number">
-            <input id="solicitation_number" name="solicitation_number" class="input font-mono text-[13px]" value="{{ old('solicitation_number', $call?->solicitation_number) }}" maxlength="100">
+            <input id="solicitation_number" name="solicitation_number" class="input font-mono text-[13px]" value="{{ old('solicitation_number', $call?->solicitation_number ?? $found?->reference) }}" maxlength="100">
         </x-field>
         <x-field label="Opens" name="open_date">
-            <input id="open_date" type="date" name="open_date" class="input" value="{{ old('open_date', $call?->open_date?->toDateString()) }}" @error('open_date') aria-invalid="true" @enderror>
+            <input id="open_date" type="date" name="open_date" class="input" value="{{ old('open_date', $call?->open_date?->toDateString() ?? $found?->opens?->toDateString()) }}" @error('open_date') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Deadline" name="deadline" required help="Runs to the end of that day, East Africa Time">
-            <input id="deadline" type="date" name="deadline" class="input" value="{{ old('deadline', $call?->deadline?->toDateString()) }}" required @error('deadline') aria-invalid="true" @enderror>
+            <input id="deadline" type="date" name="deadline" class="input" value="{{ old('deadline', $call?->deadline?->toDateString() ?? $found?->deadline?->toDateString()) }}" required @error('deadline') aria-invalid="true" @enderror>
         </x-field>
     </div>
 </x-card>
@@ -62,6 +73,7 @@
         <x-field label="Status" name="status" required>
             <select id="status" name="status" class="select" required>
                 @foreach(['open' => 'Open, visible to all staff', 'draft' => 'Draft, visible to GMU only', 'closed' => 'Closed', 'archived' => 'Archived'] as $value => $label)
+                    @continue($draftOnly && $value !== 'draft')
                     @continue(! $call && in_array($value, ['closed', 'archived'], true))
                     <option value="{{ $value }}" @selected(old('status', $call?->status ?? 'open') === $value)>{{ $label }}</option>
                 @endforeach

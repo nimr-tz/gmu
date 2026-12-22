@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Award;
 use App\Models\CallInterest;
+use App\Models\FoundCall;
 use App\Models\FundingCall;
 use App\Models\Proposal;
 use App\Models\Report;
@@ -107,6 +108,18 @@ final class GmuWaiting
                 'when' => 'Ended ' . Days::overdueBy($award->end_date) . ' ' . Str::plural('day', Days::overdueBy($award->end_date)) . ' ago']));
 
         return $rows;
+    }
+
+    /** Calls the finder found, for GMU to post or dismiss, while the finder is switched on; closing soonest first. */
+    public static function found(): Collection
+    {
+        if (! config('gmu.call_finder')) {
+            return collect();
+        }
+
+        return FoundCall::waiting()->get()->sortBy(fn (FoundCall $call) => $call->firstDeadline())->values()->toBase()
+            ->map(fn (FoundCall $call) => ['part' => 'donor', 'pile' => 'found', 'model' => $call, 'title' => $call->title, 'meta' => $call->funder,
+                'url' => route('found-calls.show', $call), 'action' => 'Check and post', 'date' => $call->firstDeadline(), 'late' => false, 'when' => null]);
     }
 
     /** Late first, then oldest and nearest first. */

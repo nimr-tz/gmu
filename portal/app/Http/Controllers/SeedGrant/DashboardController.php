@@ -19,7 +19,7 @@ class DashboardController extends Controller
         $call = SeedCall::current();
 
         if ($user->can('manage-seed-grants')) {
-            return SeedCall::exists() ? app(\App\Http\Controllers\DashboardController::class)->office($user, $this->workflow) : view('seed.dashboard-no-call', ['user' => $user]);
+            return SeedCall::exists() || config('gmu.call_finder') ? app(\App\Http\Controllers\DashboardController::class)->office($user, $this->workflow) : view('seed.dashboard-no-call', ['user' => $user]);
         }
         if ($call && ApprovalsController::levelFor($user)) {
             return redirect()->route('seed.approvals.index');

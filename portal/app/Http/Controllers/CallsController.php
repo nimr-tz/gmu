@@ -64,7 +64,7 @@ class CallsController extends Controller
         $donors = Donor::orderBy('name')->get();
         $mine   = CallInterest::where('user_id', auth()->id())->whereIn('funding_call_id', $calls->pluck('id'))->pluck('status', 'funding_call_id');
 
-        return view('calls.index', compact('calls', 'donors', 'counts', 'mine'));
+        return view('calls.index', compact('calls', 'donors', 'counts', 'mine') + \App\Services\CallFinder::forGmu(auth()->user()));
     }
 
     public function create()
@@ -78,7 +78,15 @@ class CallsController extends Controller
     public function store(Request $request)
     {
         $this->authorize('create', FundingCall::class);
+        self::record($request);
 
+        return redirect()->route('calls.index')
+            ->with('success', 'Funding call posted successfully.');
+    }
+
+    /** Checks and saves a new call, and tells staff when it is open. A found call is posted through here too. */
+    public static function record(Request $request): FundingCall
+    {
         $data = $request->validate([
             'title'               => 'required|string|max:255',
             'donor_id'            => 'required|exists:donors,id',
@@ -86,6 +94,7 @@ class CallsController extends Controller
             'theme'               => 'nullable|string|max:255',
             'eligibility'         => 'nullable|string',
             'solicitation_number' => 'nullable|string|max:100',
+            'link'                => 'nullable|url:http,https|max:500',
             'estimated_budget'    => 'nullable|numeric|min:0',
             'currency'            => 'required|string|max:10',
             'open_date'           => 'nullable|date',
@@ -108,8 +117,7 @@ class CallsController extends Controller
             app(Notifier::class)->callPosted($call->load('donor'));
         }
 
-        return redirect()->route('calls.index')
-            ->with('success', 'Funding call posted successfully.');
+        return $call;
     }
 
     public function show(FundingCall $call)
@@ -149,6 +157,7 @@ class CallsController extends Controller
             'theme'               => 'nullable|string|max:255',
             'eligibility'         => 'nullable|string',
             'solicitation_number' => 'nullable|string|max:100',
+            'link'                => 'nullable|url:http,https|max:500',
             'estimated_budget'    => 'nullable|numeric|min:0',
             'currency'            => 'required|string|max:10',
             'open_date'           => 'nullable|date',

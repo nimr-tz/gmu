@@ -98,7 +98,7 @@ class DashboardController extends Controller
             $applications = GmuDesk::applications();
         }
 
-        $piles = GmuDesk::piles(GmuWaiting::seed($workflow, $applications)->concat($donor ? GmuWaiting::donor() : []));
+        $piles = GmuDesk::piles(GmuWaiting::seed($workflow, $applications)->concat($donor ? GmuWaiting::donor() : [])->concat($user->can('create', FundingCall::class) ? GmuWaiting::found() : []));
         $rows = $piles->pluck('rows')->flatten(1);
 
         $seedCalls = SeedCall::where('status', 'open')->get()->filter->acceptingConceptNotes();
@@ -139,7 +139,7 @@ class DashboardController extends Controller
             'openCalls' => ['seed' => $seedCalls->count(), 'donor' => $donorCalls->count()],
             'ahead'     => $closing->concat($deliverables)->sortBy(fn ($row) => $row['date']->timestamp)->values(),
             'glance'    => $awards === null ? null : $this->glance($awards),
-        ]);
+        ] + \App\Services\CallFinder::forGmu($user));
     }
 
     /**
