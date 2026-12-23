@@ -56,6 +56,7 @@ class DeskTest extends TestCase
     {
         $this->markMentorship();
         $this->pickReviewers();
+        $this->replaceAReviewerWhoCannotReview();
         $this->issueAnAgreement();
         $this->recordAReportAsSent();
     }
@@ -139,6 +140,41 @@ class DeskTest extends TestCase
             ->assertRedirect(route('dashboard', ['pile' => 'reviewers']));
         $this->assertSame(S::CONCEPT_REVIEW, $note->fresh()->status);
         $this->open('reviewers')->assertSee($note->reference . ' is sent.');
+    }
+
+    /** A reviewer says no: GMU finds it on the desk as its own job, with the reason, and picks someone else there. */
+    private function replaceAReviewerWhoCannotReview(): void
+    {
+        $workflow = app(Workflow::class);
+        $note = SeedApplication::where('status', S::CONCEPT_REVIEW)->get()
+            ->first(fn ($a) => $a->activeAssignments('concept')->filter(fn ($as) => ! $as->submittedIn($a->openRound('concept')))->count() === 2);
+        [$gone, $stays] = $note->activeAssignments('concept')->sortBy('label')->values()->all();
+
+        $this->actingAs($gone->reviewer);
+        $gone->reviewer->forceFill(['reviewer_agreed_at' => now()])->save();
+        $this->post(route('seed.reviews.decline', $gone), ['decline_note' => 'I supervised this applicant.'])->assertSessionHasNoErrors()->assertRedirect(route('seed.reviews.index'));
+
+        // The desk opens on it, says why, and warns before the same person is asked again.
+        $rows = GmuDesk::piles(GmuWaiting::seed($workflow))['replace']['rows'];
+        $row = $rows->first(fn ($r) => $r['model']->is($note));
+        $this->assertNotNull($row);
+        $this->assertFalse($row['late']);
+        $this->assertTrue($row['since']->eq($gone->fresh()->removed_at));
+        $this->open('replace')->assertSee('Replace a reviewer')->assertSee($gone->reviewer->name . ' cannot review this note')->assertSee('I supervised this applicant.')
+            ->assertSee('Was Reviewer ' . $gone->label)->assertSee('Has it until')->assertSee('Said they cannot review this note');
+        $this->get(route('seed.submissions.show', $note))->assertOk()->assertSee('Pick a new Reviewer ' . $gone->label)->assertSee('I supervised this applicant.');
+        $this->assertSame('Pick a new reviewer', \App\Support\NotificationLook::button('seed_conflict', $this->gmu, $note->fresh()));
+
+        $pool = (new \App\Support\ReviewerPool($workflow))->for($note, $workflow->conceptSlots($note));
+        $this->assertTrue($pool->firstWhere('id', $gone->reviewer_id)['declined']);
+        $new = $pool->firstWhere('declined', false);
+        $this->post(route('seed.submissions.send-to-reviewers', $note), ['from' => 'desk', 'reviewers' => [$gone->label => $new['id']]])
+            ->assertSessionHasNoErrors()->assertRedirect(route('dashboard', ['pile' => 'replace']))
+            ->assertSessionHas('success', fn ($said) => str_contains($said, 'is sent to ' . $new['name'] . ' as Reviewer ' . $gone->label));
+        $this->assertTrue($note->fresh()->leftPlaces()->isEmpty());
+        $this->assertTrue($stays->fresh()->isActive());
+        $this->assertNull((GmuDesk::piles(GmuWaiting::seed($workflow))['replace']['rows'] ?? collect())->first(fn ($r) => $r['model']->is($note)));
+        $this->assertSame('Open submission', \App\Support\NotificationLook::button('seed_conflict', $this->gmu, $note->fresh()));
     }
 
     private function issueAnAgreement(): void

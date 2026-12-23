@@ -25,11 +25,12 @@ final class GmuDesk
     public const PILES = [
         'screen'     => ['concept', 'Screen concept notes', 'Check each note against the call’s rules', 'search', 'read'],
         'reviewers'  => ['concept', 'Pick reviewers', 'Choose Reviewer A and Reviewer B for each note', 'user-plus', 'match'],
+        'replace'    => ['concept', 'Replace a reviewer', 'A reviewer has left the note. Pick someone to take their place', 'rotate-ccw', 'match'],
         'mentorship' => ['concept', 'Mark mentorship', 'GMU’s own marks. No need to wait for the reviewers', 'graduation-cap', 'mark'],
         'decide'     => ['concept', 'Pick the shortlist', 'Both reviews are in. Pick the ones to shortlist; the rest need nothing', 'scale', 'compare'],
         'release'    => ['concept', 'Release the results', 'Every review is in. Nobody has been told yet', 'mail', 'release'],
         'proposals'  => ['proposal', 'Send proposals to review', 'Choose the reviewers and send', 'send', 'panel'],
-        'reassign'   => ['proposal', 'Replace a reviewer', 'A reviewer stepped back', 'rotate-ccw', 'panel'],
+        'reassign'   => ['proposal', 'Replace a proposal reviewer', 'A reviewer stepped back', 'rotate-ccw', 'panel'],
         'overdue'    => ['proposal', 'Late proposal reviews', 'The due date has passed', 'clock', 'compare'],
         'round'      => ['proposal', 'Decide on full proposals', 'Every review in the round is in', 'scale', 'compare'],
         'ranking'    => ['approval', 'Sign off recommended', 'Ticked best first, as far as each call’s money goes', 'list-ordered', 'ladder'],
@@ -60,12 +61,12 @@ final class GmuDesk
         ]);
     }
 
-    /** The pile the page opens on: the seed grant's longest waiting, else donor funding's. */
+    /** The pile the page opens on: the seed grant's late work and empty reviewer places, then its longest waiting, else donor funding's. */
     public static function first(Collection $piles): ?string
     {
         return $piles->map(fn ($pile, $key) => [
             $pile['part'] === 'seed' ? 0 : 1,
-            $pile['part'] === 'seed' && $pile['late'] ? 0 : 1,
+            $pile['part'] === 'seed' && ($pile['late'] || $key === 'replace') ? 0 : 1,
             $pile['rows']->map(fn ($row) => ($row['since'] ?? $row['date'])?->timestamp ?? PHP_INT_MAX)->min(),
         ])->sort()->keys()->first();
     }

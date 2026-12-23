@@ -80,8 +80,9 @@ final class DeskWork
         return $rows->map(function ($row) use ($pool, $workflow) {
             $slots = $workflow->conceptSlots($row['model']);
 
-            return ['slots' => $slots, 'empty' => array_keys(array_filter($slots, fn ($s) => $s === null)),
-                'pool' => $pool->for($row['model'], $slots)->sortBy([['open', 'asc'], ['name', 'asc']])->values()];
+            // Someone who said no to this very note comes last.
+            return ['slots' => $slots, 'left' => $row['model']->leftPlaces(), 'round' => $row['model']->openRound('concept'), 'empty' => array_keys(array_filter($slots, fn ($s) => $s === null)),
+                'pool' => $pool->for($row['model'], $slots)->sortBy([['declined', 'asc'], ['open', 'asc'], ['name', 'asc']])->values()];
         });
     }
 

@@ -45,6 +45,9 @@ final class ReviewerPool
         // Anyone whose 48 hours on this very note already ran out: GMU may pick them again, knowing it.
         $ranOut = $application->assignments()->where('stage', 'concept')->whereNotNull('released_at')->pluck('reviewer_id');
 
+        // And anyone who said they cannot review it.
+        $declined = $application->assignments()->where('stage', 'concept')->whereNotNull('declined_at')->pluck('reviewer_id');
+
         return $this->people->whereNotIn('id', $out)->map(fn (User $u) => [
             'id'      => $u->id,
             'name'    => $u->name,
@@ -53,6 +56,7 @@ final class ReviewerPool
             'open'    => $this->open[$u->id] ?? 0,
             'flag'    => $this->workflow->nameFlag($u, $application),
             'ranOut'  => $ranOut->contains($u->id),
+            'declined' => $declined->contains($u->id),
         ])->values();
     }
 }

@@ -20,7 +20,7 @@
     $empty    = collect($slots)->filter(fn ($a) => $a === null)->keys()->values();
     $canPick  = $isCurrent && $empty->isNotEmpty() && ($s === S::SCREENED || $live);
     $firstEnd = $waitingOn->filter->due_at->sortBy('due_at')->first();
-    $ranOut   = $live ? $application->stageAssignments('concept')->filter(fn ($a) => $a->released_at && $a->released_at >= $round->created_at && $empty->contains($a->label))->sortBy('released_at')->keyBy('label')->sortKeys() : collect();
+    $left     = $live ? $application->leftPlaces() : collect();
     $said     = $reviewsIn ? collect($reviewsIn)->map(fn ($r, $l) => 'Reviewer ' . $l . ($form->scored('concept') && $r->total !== null ? ' gave it ' . S::trimNumber($r->total) : ' has commented'))->implode(' and ') . '.' : null;
     $criteria = $form->criteria('concept');
     $questions = $form->conceptQuestions();
@@ -50,10 +50,10 @@
                     <div><p class="{{ $bandKey }} text-ok-ink">Both reviews are in</p><p class="mt-0.5 text-[13.5px] text-gray-700">{{ $said }} {{ $application->heldResult() ? 'You have decided. The applicant hears when you release the results.' : 'Your decision is open on the right.' }}</p></div>
                     <span class="font-mono text-[34px] font-semibold leading-none text-ok-ink tabular-nums">2 of 2</span>
                 </div>
-            @elseif($live && $ranOut->isNotEmpty())
+            @elseif($live && $left->isNotEmpty())
                 <div class="{{ $band }} border-danger-line bg-danger-soft">
-                    <div><p class="{{ $bandKey }} text-danger-ink">Pick a new Reviewer {{ $ranOut->keys()->join(' and ') }}</p>
-                        <p class="mt-0.5 text-[13.5px] text-gray-700">@foreach($ranOut as $a){{ $a->reviewer->name }} did not submit in {{ W::REVIEW_HOURS }} hours, by {{ $a->due_at->format('j M Y H:i') }} EAT. @endforeach The note is back with you: pick someone else on the right.@if($firstEnd) Reviewer {{ $firstEnd->label }} still has it, until {{ $firstEnd->due_at->format('j M Y H:i') }} EAT.@endif</p></div>
+                    <div><p class="{{ $bandKey }} text-danger-ink">Pick a new Reviewer {{ $left->keys()->join(' and ') }}</p>
+                        <p class="mt-0.5 text-[13.5px] text-gray-700">@foreach($left as $a){{ $a->reviewer->name }} {{ $a->leftBecause() }}{{ $a->released_at ? ', by ' . $a->due_at->format('j M Y H:i') . ' EAT' : '' }}{{ $a->decline_note ? ': “' . $a->decline_note . '”' : '.' }} @endforeach The note is back with you: pick someone else on the right.@if($firstEnd) Reviewer {{ $firstEnd->label }} still has it, until {{ $firstEnd->due_at->format('j M Y H:i') }} EAT.@endif</p></div>
                 </div>
             @elseif($live)
                 <div class="{{ $band }} border-violet-200 bg-violet-50">
@@ -246,6 +246,7 @@
                                         <span class="min-w-0 flex-1 leading-tight">
                                             <span class="block text-[13.5px] font-medium" x-text="p.name"></span>
                                             <span class="block text-xs text-muted-foreground" x-text="(p.about ? p.about + ' · ' : '') + (p.open === 1 ? '1 open review' : p.open + ' open reviews')"></span>
+                                            <span class="mt-0.5 block text-xs text-warn-ink" x-show="p.declined">Said they cannot review this note</span>
                                             <span class="mt-0.5 block text-xs text-gray-700" x-show="p.ranOut">Ran out of time on this note before</span>
                                             <span class="mt-0.5 block text-xs" x-show="p.flag" :class="p.flag?.tone === 'danger' ? 'text-danger-ink' : 'text-warn-ink'" x-text="p.flag?.text"></span>
                                         </span>
