@@ -95,7 +95,7 @@ class NotificationLook
                 default => 'Open application',
             },
             'reviewer'  => self::assignment($user, $subject)?->coi_status === 'pending' ? 'Declare interests' : 'Open my reviews',
-            'gmu'       => 'Open submission',
+            'gmu'       => $type === 'seed_conflict' && $subject instanceof SeedApplication && $subject->leftPlaces()->isNotEmpty() ? 'Pick a new reviewer' : 'Open submission',
             'approver'  => 'Open awaiting decision',
             default     => 'Open',
         };

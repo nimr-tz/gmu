@@ -56,6 +56,16 @@ class SeedReviewerAssignment extends Model
         return $this->due_at !== null && $this->due_at->lte(now());
     }
 
+    /** Why this reviewer's place is empty, for GMU: "cannot review this note", "ran out of time"… */
+    public function leftBecause(): string
+    {
+        return match (true) {
+            $this->declined_at !== null => 'cannot review this note',
+            $this->released_at !== null => 'did not submit in ' . \App\Services\SeedGrant\Workflow::REVIEW_HOURS . ' hours',
+            default                     => 'was withdrawn by GMU',
+        };
+    }
+
     /** This reviewer's review in a round, if they have submitted one. */
     public function submittedIn(?SeedReviewRound $round): ?SeedReview
     {

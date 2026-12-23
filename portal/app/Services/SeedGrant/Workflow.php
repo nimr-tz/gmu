@@ -621,6 +621,7 @@ class Workflow
             }
 
             $assignment->update(['removed_at' => now(), 'released_at' => now()]);
+            $application->unsetRelation('assignments');
             $ended = $assignment->due_at->format('j M Y H:i') . ' EAT';
             $this->tell($assignment->reviewer, 'seed_review_withdrawn', 'Your review time ended: ' . $application->reference,
                 'Your ' . self::REVIEW_HOURS . ' hours to review this concept note ended at ' . $ended . ', so it has gone back to GMU for another reviewer. There is nothing more for you to do on it.', $application);
@@ -726,6 +727,7 @@ class Workflow
         }
 
         $assignment->update(['removed_at' => now(), 'declined_at' => now(), 'decline_note' => filled($note) ? trim($note) : null]);
+        $application->unsetRelation('assignments');
         $this->tell($this->gmu(), 'seed_conflict', 'Reviewer ' . $assignment->label . ' cannot review ' . $application->reference,
             $assignment->reviewer->name . ' cannot review this concept note' . (filled($note) ? ': “' . trim($note) . '”' : '.') . ' Pick someone else as Reviewer ' . $assignment->label . '.', $application);
     }

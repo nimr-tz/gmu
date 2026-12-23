@@ -25,7 +25,7 @@ final class GmuWaiting
 {
     /** Which pile each of GmuNext's steps belongs to. */
     private const SEED_PILES = [
-        'Screen' => 'screen', 'Pick reviewers' => 'reviewers', 'Pick a reviewer' => 'reviewers', 'Mark mentorship' => 'mentorship',
+        'Screen' => 'screen', 'Pick reviewers' => 'reviewers', 'Pick a reviewer' => 'replace', 'Mark mentorship' => 'mentorship',
         'Decide' => 'decide', 'Assign reviewers' => 'proposals', 'Send to reviewers' => 'proposals', 'Reassign: conflict' => 'reassign',
         'Review overdue' => 'overdue', 'Sign off in ranking' => 'ranking', 'Issue agreement' => 'agreement', 'Upload signed copy' => 'signed',
     ];
@@ -45,6 +45,8 @@ final class GmuWaiting
                     return null;
                 }
                 $round = $a->openRound();
+                // A place left empty has waited since its reviewer left, and is not late: nobody missed a date.
+                $left = $a->leftPlaces()->min('removed_at');
 
                 return [
                     'part'   => 'seed',
@@ -59,8 +61,8 @@ final class GmuWaiting
                     'action' => $words[$step[0]] ?? $step[0],
                     'date'   => $round?->due_at,
                     // Without a review deadline, the oldest waiting comes first.
-                    'since'  => $round?->due_at ?? $a->updated_at,
-                    'late'   => $step[1] === 'danger',
+                    'since'  => $left ?? $round?->due_at ?? $a->updated_at,
+                    'late'   => $step[1] === 'danger' && $step[0] !== 'Pick a reviewer',
                     'when'   => null,
                 ];
             })->filter()->values()->toBase()->concat(self::release($applications));

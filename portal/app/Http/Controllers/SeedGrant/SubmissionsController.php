@@ -280,10 +280,16 @@ class SubmissionsController extends Controller implements HasMiddleware
         $data = $request->validate(['reviewers' => ['required', 'array'], 'reviewers.*' => ['nullable', 'integer']],
             ['reviewers.required' => 'Pick Reviewer A and Reviewer B.']);
 
+        $pile = $application->status === SeedGrant::CONCEPT_REVIEW ? 'replace' : 'reviewers';
         $this->workflow->sendToReviewers($application, $data['reviewers'], $request->user());
 
-        return ($request->input('from') === 'desk' ? redirect()->route('dashboard', ['pile' => 'reviewers']) : redirect()->route('seed.submissions.show', $application))
-            ->with('success', $application->reference . ' is sent. Each reviewer has been told and has ' . Workflow::REVIEW_HOURS . ' hours from now.');
+        $picked = array_filter($data['reviewers']);
+        $told = count($picked) === 1
+            ? ' is sent to ' . User::find(reset($picked))?->name . ' as Reviewer ' . key($picked) . '. They have been told and have '
+            : ' is sent. Each reviewer has been told and has ';
+
+        return ($request->input('from') === 'desk' ? redirect()->route('dashboard', ['pile' => $pile]) : redirect()->route('seed.submissions.show', $application))
+            ->with('success', $application->reference . $told . Workflow::REVIEW_HOURS . ' hours from now.');
     }
 
     /** GMU's own mark on a concept note: applicant development and mentorship, at any time. */

@@ -216,6 +216,22 @@ class SeedApplication extends Model
         return $this->agreement_duration_months ?? $this->call?->duration_months;
     }
 
+    /**
+     * The places on this concept note's open round that a reviewer has left (said they cannot review it, ran
+     * out of time or was withdrawn) and nobody has taken yet: slot => the last reviewer who had it.
+     */
+    public function leftPlaces(): \Illuminate\Support\Collection
+    {
+        if ($this->status !== SeedGrant::CONCEPT_REVIEW || ! ($round = $this->openRound('concept'))) {
+            return collect();
+        }
+        $slots = $this->stageAssignments('concept');
+        $taken = $slots->filter->isActive()->pluck('label');
+
+        return $slots->filter(fn ($a) => $a->removed_at && $a->removed_at >= $round->created_at && ! $taken->contains($a->label))
+            ->sortBy('removed_at')->keyBy('label')->sortKeys()->toBase();
+    }
+
     public function isRevising(): bool
     {
         return in_array($this->status, [SeedGrant::CONCEPT_REVISION, SeedGrant::PROPOSAL_REVISION], true);

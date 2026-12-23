@@ -1,6 +1,7 @@
 {{--
     Picking reviewers: the note's two places, and the people who can fill them with how many
-    reviews each already has, least busy first. Press a person and they take the next free place.
+    reviews each already has, least busy first. When a reviewer has left the note, it first says who,
+    why and when. Two piles open here: Pick reviewers and Replace a reviewer. Press a person and they take the next free place.
     Expects $pile, $days. data: DeskWork::match().
 --}}
 @php
@@ -10,7 +11,7 @@
 <div x-data="{ at: 0 }" class="flex flex-1 flex-col">
     @include('dashboard.work.rail', ['rows' => $pile['rows']])
     @foreach($pile['rows'] as $i => $row)
-        @php $a = $row['model']; ['slots' => $slots, 'empty' => $empty, 'pool' => $pool] = $pile['data'][$i]; @endphp
+        @php $a = $row['model']; ['slots' => $slots, 'empty' => $empty, 'pool' => $pool, 'left' => $left, 'round' => $round] = $pile['data'][$i]; @endphp
         <form method="POST" action="{{ route('seed.submissions.send-to-reviewers', $a) }}" x-show="at === {{ $i }}" @if($i) x-cloak @endif class="flex flex-1 flex-col gap-5 px-6 py-5"
               x-data="{ empty: @js($empty), pick: @js(array_fill_keys($empty, null)), names: @js($pool->pluck('name', 'id')),
                         place(id) { return this.empty.find(l => this.pick[l] === id) ?? null },
@@ -19,12 +20,26 @@
             @csrf
             <input type="hidden" name="from" value="desk">
             @include('dashboard.work.heading')
+            @if($left->isNotEmpty())
+            <div class="grid gap-3 {{ $left->count() > 1 ? 'sm:grid-cols-2' : '' }}">
+            @foreach($left as $label => $gone)
+                <div class="flex items-start gap-3.5 rounded-2xl border border-warn-line bg-warn-soft px-4 py-3.5">
+                    <span class="grid size-9 shrink-0 place-items-center rounded-full bg-white text-[12.5px] font-semibold text-warn-ink" aria-hidden="true">{{ RoleLook::initials((string) $gone->reviewer?->name) }}</span>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-[14.5px] font-semibold">{{ $gone->reviewer?->name ?? 'Former user' }} {{ $gone->leftBecause() }}</p>
+                        @if($gone->declined_at)<p class="mt-0.5 text-pretty text-[14px] leading-relaxed text-gray-800">{{ $gone->decline_note ? '“' . $gone->decline_note . '”' : 'No reason given.' }}</p>@endif
+                        <p class="mt-1 text-[12.5px] text-muted-foreground">Was Reviewer {{ $label }}, until {{ $gone->removed_at->format('j M Y H:i') }}</p>
+                    </div>
+                </div>
+            @endforeach
+            </div>
+            @endif
             <div class="grid gap-3 sm:grid-cols-2">
                 @foreach($slots as $label => $slot)
                     @if($slot)
                         <div class="flex min-h-[64px] items-center gap-3 rounded-2xl bg-gray-100 px-4 py-3">
                             <span class="grid size-9 shrink-0 place-items-center rounded-full bg-gray-300 text-[14px] font-semibold text-gray-800">{{ $label }}</span>
-                            <div class="min-w-0"><p class="truncate text-[14.5px] font-semibold">{{ $slot->reviewer?->name }}</p><p class="text-[12.5px] text-muted-foreground">Already has it</p></div>
+                            <div class="min-w-0"><p class="truncate text-[14.5px] font-semibold">{{ $slot->reviewer?->name }}</p><p class="text-[12.5px] text-muted-foreground">{{ $slot->submittedIn($round) ? 'Review is in' : ($slot->due_at ? 'Has it until ' . $slot->due_at->format('j M Y H:i') : 'Already has it') }}</p></div>
                         </div>
                     @else
                         <button type="button" x-on:click="pick['{{ $label }}'] = null" class="flex min-h-[64px] items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left transition-colors"
@@ -51,6 +66,7 @@
                                 <span class="block truncate text-[14px] font-medium">{{ $p['name'] }}</span>
                                 <span class="block truncate text-[12.5px] text-muted-foreground">{{ $p['centre'] ?: $p['about'] }}</span>
                                 @if($p['flag'])<span class="mt-0.5 block text-[12px] {{ $p['flag']['tone'] === 'danger' ? 'text-danger-ink' : 'text-warn-ink' }}">{{ $p['flag']['text'] }}</span>@endif
+                                @if($p['declined'])<span class="mt-0.5 block text-[12px] text-warn-ink">Said they cannot review this note</span>@endif
                                 @if($p['ranOut'])<span class="mt-0.5 block text-[12px] text-warn-ink">Ran out of time on this note before</span>@endif
                             </span>
                             <span class="shrink-0 text-right"><span class="block text-[12.5px] font-medium tabular-nums">{{ $p['open'] ? $p['open'] . ' open' : 'Free' }}</span>
