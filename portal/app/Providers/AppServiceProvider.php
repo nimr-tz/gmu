@@ -2,12 +2,6 @@
 
 namespace App\Providers;
 
-use App\Services\AI\ClaudeProvider;
-use App\Services\AI\ComplianceRiskEngine;
-use App\Services\AI\GmuAiService;
-use App\Services\AI\GrantMatchingEngine;
-use App\Services\AI\LlmInterface;
-use App\Services\AI\NullProvider;
 use App\Services\Sms\AfricasTalkingGateway;
 use App\Services\Sms\NullGateway;
 use App\Services\Sms\SmsGateway;
@@ -21,26 +15,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // Bind the LLM interface to Claude if key is set, otherwise NullProvider
-        $this->app->bind(LlmInterface::class, function () {
-            $provider = config('services.anthropic.api_key') ? ClaudeProvider::class : NullProvider::class;
-            return new $provider();
-        });
-
-        // SMS gateway, bound the same way as the LLM provider: a real driver
-        // when it is configured, a logging null driver until then.
+        // SMS gateway: a real driver when it is configured, a logging null driver until then.
         $this->app->bind(SmsGateway::class, function () {
             return config('services.sms.gateway') === 'africastalking'
                 ? new AfricasTalkingGateway()
                 : new NullGateway();
-        });
-
-        $this->app->bind(GmuAiService::class, function ($app) {
-            return new GmuAiService(
-                $app->make(LlmInterface::class),
-                new GrantMatchingEngine(),
-                new ComplianceRiskEngine(),
-            );
         });
     }
 

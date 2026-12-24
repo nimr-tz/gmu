@@ -39,7 +39,7 @@
                                         @if(in_array($match['user_id'], $interested))<x-badge tone="ok" dot>Said interested</x-badge>@endif
                                     </div>
                                     <span class="text-[13.5px] leading-5 text-gray-700">
-                                        {{ $match['ai_summary'] ?? (collect($match['reasons'])->pluck('detail')->implode('; ') ?: 'Nothing on their profile matched this call yet.') }}
+                                        {{ collect($match['reasons'])->pluck('detail')->implode('; ') ?: 'Nothing on their profile matched this call yet.' }}
                                     </span>
                                 </div>
                                 <div class="flex w-[110px] shrink-0 flex-col gap-1">

@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-{{-- AI tools, from the owner's external grant pages design ("AI hub"): the four tools, each a tile. --}}
+{{-- AI tools, from the owner's external grant pages design ("AI hub"): each tool a tile. --}}
 
 @php
     use App\Support\DonorLook;
@@ -8,7 +8,6 @@
         ['Grant matching', 'For an open funding call, ranks researchers by how well their profile fits it.', route('ai.matching'), $openCalls . ' open ' . Str::plural('call', $openCalls)],
         ['Compliance risk analysis', 'Reads an award’s budget, reports and deadlines and flags what could break donor rules.', route('ai.risk'), $awards . ' active ' . Str::plural('award', $awards)],
         ['Report quality check', 'Checks a draft report against what donors expect: results, numbers, challenges and next steps.', null, 'From a report page'],
-        ['Proposal drafting', 'Drafts standard sections for a team to edit.', null, $llmActive ? 'While writing a proposal' : 'Needs an outside AI service connected'],
     ];
 @endphp
 
@@ -17,7 +16,7 @@
 @section('band', DonorLook::band(auth()->user()))
 
 @section('content')
-<x-page-header title="AI tools" description="Help for GMU, planning and finance with matching, risk and drafting" />
+<x-page-header title="AI tools" description="Help for GMU, planning and finance with matching, risk and reports" />
 
 @include('ai._notice')
 

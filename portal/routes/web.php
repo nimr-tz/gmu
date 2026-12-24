@@ -323,8 +323,7 @@ Route::middleware(['auth'])->group(function () {
             Route::resource('donors', DonorsController::class);
         });
 
-        // AI Intelligence. Finding M14: these endpoints call a paid API, so they
-        // are rate limited per user as well as role-gated.
+        // Matching, risk and report checks, by the portal's own rules. Rate limited per user.
         Route::middleware(['role:coordinator,planning_officer,finance_officer', 'throttle:20,1'])->group(function () {
             Route::get('ai',                        [AiController::class, 'hub'])->name('ai.hub');
             Route::get('ai/matching',               [AiController::class, 'matchingIndex'])->name('ai.matching');
@@ -334,7 +333,6 @@ Route::middleware(['auth'])->group(function () {
         });
         Route::middleware('throttle:20,1')->group(function () {
             Route::post('ai/report-quality/{report}', [AiController::class, 'reportQuality'])->name('ai.report-quality');
-            Route::post('ai/draft-section',           [AiController::class, 'draftSection'])->name('ai.draft-section');
         });
 
         // Proposal Library
