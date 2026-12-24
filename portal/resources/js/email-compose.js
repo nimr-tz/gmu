@@ -4,6 +4,7 @@ export default ({ url }) => ({
     count: null,
     optout: 0,
     unread: [],
+    to: [],     // who it is for, in words
     html: '',
     subject: '',
     asking: false,

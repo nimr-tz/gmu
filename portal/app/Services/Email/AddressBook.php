@@ -3,18 +3,22 @@
 namespace App\Services\Email;
 
 use App\Models\EmailContact;
+use App\Models\EmailList;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\RoleLook;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Who GMU can write to: any list it brings in, for whatever purpose, and everyone with a portal account.
  */
 class AddressBook
 {
+    public function __construct(private CallGroups $groups) {}
+
     /**
      * Bring the portal's people in, and tie an address GMU added to the account of whoever has
      * since signed in with it. Run before the book is shown or used.
@@ -192,6 +196,7 @@ class AddressBook
             'lists'    => $ints($a['lists'] ?? []),
             'roles'    => array_values(array_filter((array) ($a['roles'] ?? []), 'is_string')),
             'people'   => $ints($a['people'] ?? []),
+            'calls'    => CallGroups::clean($a['calls'] ?? []),
         ];
     }
 
@@ -218,6 +223,7 @@ class AddressBook
                 if (in_array('reviewer', $a['roles'], true)) {
                     $q->orWhereHas('user', fn ($u) => $u->where('is_reviewer', true));
                 }
+                $this->groups->orWhereIn($q, $a['calls']);
             });
     }
 
@@ -225,6 +231,24 @@ class AddressBook
     public function recipients(array $audience): Builder
     {
         return $this->named($audience)->whereNull('opted_out_at');
+    }
+
+    /** An audience in words, a line for each choice, so whoever sends it reads who it is for. */
+    public function describe(array $audience): array
+    {
+        $a = self::audience($audience);
+        if ($a['everyone']) {
+            return ['Everyone in the address book'];
+        }
+        $n = count($a['people']);
+        $roles = Role::pluck('display_name', 'name');
+
+        return [
+            ...$this->groups->describe($a['calls']),
+            ...EmailList::whereIn('id', $a['lists'])->orderBy('name')->pluck('name')->map(fn ($name) => 'The list "' . $name . '"'),
+            ...array_map(fn ($r) => 'Everyone with the role ' . ($r === 'reviewer' ? 'Reviewer' : RoleLook::label($r, $roles[$r] ?? $r)), $a['roles']),
+            ...($n ? [$n . ' ' . Str::plural('person', $n) . ' chosen by name'] : []),
+        ];
     }
 
     /** Roles to write to, each with how many people: [key, label, count]. */
