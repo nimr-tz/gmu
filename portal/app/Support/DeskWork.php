@@ -26,8 +26,8 @@ final class DeskWork
     {
         return $piles->map(function (array $pile) use ($applications, $workflow) {
             $pile['total'] = $pile['rows']->count();
-            // The money and the reports are weighed as a whole; the others are worked through in turn.
-            if (! in_array($pile['view'], ['ladder', 'calendar'], true)) {
+            // The money, the reports and the found calls are weighed as a whole; the others are worked through in turn.
+            if (! in_array($pile['view'], ['ladder', 'calendar', 'found'], true)) {
                 $pile['rows'] = $pile['rows']->take(self::MOST);
             }
             if ($pile['part'] === 'seed' && $pile['view'] !== 'release') {   // released a call at a time, not a note

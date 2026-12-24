@@ -279,15 +279,17 @@ class CallFinderTest extends TestCase
         $this->actingAs($staff)->post(route('found-calls.post', $found), [])->assertForbidden();
         $this->actingAs($staff)->post(route('found-calls.dismiss', $off), ['reason' => 'x'])->assertForbidden();
 
-        // The form starts from the brief, the facts and the funder's words beside it.
+        // First the facts, with the funder's words; the posting form only once every one is checked.
         $this->actingAs($this->planning)->get(route('found-calls.show', $found))->assertOk()
-            ->assertSee('Each eligible institution may submit only one application.')
-            ->assertSee('value="' . $found->title . '"', false)->assertSee('EF-MNH-27')->assertSee('Limit per institution: 1.');
+            ->assertSee('Each eligible institution may submit only one application.')->assertSee('It matches the page')->assertDontSee('Post funding call');
+        $this->checkAll($found);
+        $this->get(route('found-calls.show', $found))->assertOk()->assertSee('Post funding call')->assertSee('Checked by ' . $this->planning->name)
+            ->assertSee('value="' . $found->title . '"', false)->assertSee('EF-MNH-27');
 
         $form = $this->form($found, ['donor_id' => $donor->id]);
         $this->post(route('found-calls.post', $found), ['title' => ''] + $form)->assertSessionHasErrors('title');
         $this->assertSame('new', $found->fresh()->status);
-        $this->post(route('found-calls.post', $found), $form)->assertSessionHasNoErrors()->assertRedirect(route('dashboard', ['pile' => 'found']));
+        $this->post(route('found-calls.post', $found), $form)->assertSessionHasNoErrors()->assertRedirect(route('dashboard', ['pile' => 'found', 'call' => $off->id]));
         $call = FundingCall::sole();
         $this->assertSame(['posted', $call->id], [$found->fresh()->status, $found->fresh()->funding_call_id]);
         $this->assertSame($found->link, $call->link);
@@ -336,6 +338,85 @@ class CallFinderTest extends TestCase
             ->assertSee('The portal could not open this page')->assertSee('could not read the funder’s page');
     }
 
+    public function test_a_found_call_is_posted_only_once_every_fact_is_checked(): void
+    {
+        $this->upload([
+            $this->brief(['funder' => 'New Funder']),
+            $this->brief(['title' => 'The same call, named by another page', 'funder' => 'New Funder', 'link' => 'https://funder.example.org/calls/off', 'amount' => '', 'amount_quote' => '']),
+        ]);
+        [$found, $twin] = [FoundCall::where('title', 'like', 'Implementation%')->sole(), FoundCall::where('title', 'like', 'The same call%')->sole()];
+        $check = fn (FoundCall $f, array $data) => $this->post(route('found-calls.check', $f), $data);
+
+        // The desk is for reading: the way on is to check, never to post.
+        $this->actingAs($this->coordinator)->get(route('dashboard', ['pile' => 'found']))->assertOk()
+            ->assertSee('Check the facts')->assertSee('Not checked yet')->assertSee('This may be the same call as')->assertDontSee('action="' . route('found-calls.post', $found) . '"', false)->assertDontSee('Post funding call');
+
+        // Neither posted nor kept as a draft before the checks, whatever is sent.
+        foreach (['open', 'draft'] as $status) {
+            $this->post(route('found-calls.post', $found), $this->form($found, ['status' => $status]))->assertRedirect(route('found-calls.show', $found))->assertSessionHas('error');
+        }
+        $this->assertSame(0, FundingCall::count());
+
+        // One fact at a time, with who checked it; on to the next one.
+        $check($found, ['fact' => 'link', 'link' => $found->link])->assertRedirect(route('found-calls.show', [$found, 'step' => 'check']) . '#fact-deadline');
+        $this->assertSame($this->coordinator->name, $found->refresh()->checked('link')['name']);
+        $this->assertTrue($found->fact('link')['confirmed']);
+
+        // Mistakes are refused, and the fact stays unchecked.
+        $check($found, ['fact' => 'nothing'])->assertSessionHasErrors('fact');
+        $check($found, ['fact' => 'deadline', 'deadline' => now()->subDay()->toDateString()])->assertSessionHasErrors('deadline');
+        $check($found, ['fact' => 'stages', 'stages' => 'letter_of_intent_first'])->assertSessionHasErrors('loi_deadline');
+        $check($found, ['fact' => 'eligibility', 'eligibility' => ''])->assertSessionHasErrors('eligibility');
+        $check($found, ['fact' => 'amount', 'amount' => '5000'])->assertSessionHasErrors('currency');
+        $this->assertCount(5, $found->refresh()->leftToCheck());
+
+        // A correction replaces what the search had, and keeps it on record. An unchanged one keeps the funder's words.
+        $later = now()->addDays(60);
+        $check($found, ['fact' => 'deadline', 'deadline' => $later->toDateString()]);
+        $check($found, ['fact' => 'amount', 'amount' => '250000', 'currency' => 'usd']);
+        $check($found, ['fact' => 'per_institution', 'per_institution' => 'limited', 'per_institution_count' => '2']);
+        $check($found, ['fact' => 'stages', 'stages' => 'one']);
+        $this->assertSame([$later->format('j M Y'), now()->addDays(45)->format('j M Y')], [$found->refresh()->fact('deadline')['value'], $found->fact('deadline')['was']]);
+        $this->assertNotEmpty($found->fact('amount')['quote']);
+        $this->assertSame(['eligibility'], $found->leftToCheck());
+        $this->get(route('found-calls.show', $found))->assertSee('Yes, NIMR can apply')->assertSee('The search had:')->assertDontSee('Post funding call');
+        $check($found, ['fact' => 'eligibility', 'eligibility' => 'Public research institutes in Africa.'])->assertRedirect(route('found-calls.show', $found));
+
+        // Undone, it cannot be posted; a different page undoes the rest.
+        $check($found, ['fact' => 'amount', 'undo' => '1']);
+        $this->assertSame(['amount'], $found->refresh()->leftToCheck());
+        $check($found, ['fact' => 'amount', 'amount' => '250000', 'currency' => 'USD']);
+
+        // What was checked is what staff get, even if something else is sent.
+        $this->post(route('found-calls.post', $found), $this->form($found, ['deadline' => now()->addDays(9)->toDateString(), 'link' => 'https://elsewhere.example.org', 'eligibility' => 'Anyone', 'estimated_budget' => 1]))
+            ->assertSessionHasNoErrors()->assertRedirect(route('dashboard', ['pile' => 'found']));
+        $call = FundingCall::sole();
+        $this->assertSame([$found->title, 'New Funder', $found->link, 250000.0, 'USD', 'Public research institutes in Africa. Limit per institution: 2.'],
+            [$call->title, $call->donor->name, $call->link, (float) $call->estimated_budget, $call->currency, $call->eligibility]);
+        $this->assertTrue($call->deadline->isSameDay($later));
+        $check($found, ['fact' => 'stages', 'stages' => 'one'])->assertSessionHas('error');
+
+        // A record from before every fact was kept still opens, and "the funder does not say" is an answer.
+        $twin->update(['facts' => ['deadline' => $twin->facts['deadline']]]);
+        $this->get(route('dashboard', ['pile' => 'found', 'call' => $twin->id]))->assertOk()->assertSee($twin->title);
+        $check($twin, ['fact' => 'amount', 'amount' => '', 'currency' => 'USD']);
+        $this->get(route('found-calls.show', $twin))->assertOk()->assertSee('The funder does not say');
+        $check($twin, ['fact' => 'link', 'link' => 'https://funder.example.org/calls/tb']);
+        $this->assertSame(['link'], array_keys($twin->refresh()->checks));
+
+        $this->actingAs($this->user('pi'))->post(route('found-calls.check', $twin), ['fact' => 'link', 'link' => $twin->link])->assertForbidden();
+    }
+
+    /** GMU confirms every fact as the search gave it. */
+    private function checkAll(FoundCall $found): void
+    {
+        foreach (array_keys(FoundCall::FACTS) as $fact) {
+            $this->post(route('found-calls.check', $found), ['fact' => $fact] + collect($found->only(['link', 'per_institution', 'per_institution_count', 'stages', 'eligibility', 'amount', 'currency']))->all()
+                + ['deadline' => $found->deadline->toDateString(), 'loi_deadline' => $found->loi_deadline?->toDateString()])->assertSessionHasNoErrors();
+        }
+        $this->assertTrue($found->refresh()->ready());
+    }
+
     /** What GMU posts from the form for a found call. */
     private function form(FoundCall $found, array $over = []): array
     {
@@ -355,6 +436,7 @@ class CallFinderTest extends TestCase
         $this->assertNull($found->donor_id);
 
         $this->actingAs($this->coordinator)->get(route('dashboard'))->assertOk()->assertSee('Check found calls')->assertSee('Upload found calls')->assertDontSee(route('calls.create'));
+        $this->checkAll($found);
         $this->get(route('found-calls.show', $found))->assertOk()->assertSee('saved as a draft')->assertSee('as a new donor')->assertDontSee(route('donors.create'));
 
         // Asking for "open" makes no difference: staff could not open it, so nobody is told.

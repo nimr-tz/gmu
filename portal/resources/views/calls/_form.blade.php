@@ -5,11 +5,10 @@
 --}}
 @php
     $call ??= null;
-    $found ??= null;      // a call the finder found, being checked and posted
+    $found ??= null;      // a call the finder found: its checked facts are shown above the form, not asked again
     $draftOnly ??= false; // the donor pages are switched off, so staff could not open it
-    $about = $found ? collect([$found->what_it_funds, $found->loi_deadline ? 'A letter of intent comes first, by ' . $found->loi_deadline->format('j M Y') . '.' : null])->filter()->implode("\n\n") : null;
-    $who = $found ? collect([$found->eligibility, $found->per_institution === 'limited' ? 'Limit per institution: ' . ($found->per_institution_count ?: 1) . '.' : null])->filter()->implode(' ') : null;
-    $foundCurrency = $found && in_array($found->currency, \App\Support\Money::supported(), true) ? $found->currency : null;
+    $about = $found?->description();
+    $foundCurrency = $found?->heldCurrency();
 @endphp
 
 <x-card title="The opportunity">
@@ -32,22 +31,27 @@
         <x-field label="Theme" name="theme" help="Malaria, HIV, One Health: used to match staff to the call">
             <input id="theme" name="theme" class="input" value="{{ old('theme', $call?->theme ?? $found?->theme) }}" maxlength="255">
         </x-field>
+        @if(! $found)
         <x-field label="Donor’s page for this call" name="link" class="sm:col-span-2" help="A full web address, starting with https://">
-            <input id="link" type="url" name="link" class="input" value="{{ old('link', $call?->link ?? $found?->link) }}" maxlength="500" placeholder="https://" @error('link') aria-invalid="true" @enderror>
+            <input id="link" type="url" name="link" class="input" value="{{ old('link', $call?->link) }}" maxlength="500" placeholder="https://" @error('link') aria-invalid="true" @enderror>
         </x-field>
+        @endif
         <x-field label="Description" name="description" class="sm:col-span-2">
             <textarea id="description" name="description" rows="3" class="textarea">{{ old('description', $call?->description ?? $about) }}</textarea>
         </x-field>
+        @if(! $found)
         <x-field label="Eligibility" name="eligibility" class="sm:col-span-2" help="Who may apply, and any limits per institution">
-            <textarea id="eligibility" name="eligibility" rows="2" class="textarea">{{ old('eligibility', $call?->eligibility ?? $who) }}</textarea>
+            <textarea id="eligibility" name="eligibility" rows="2" class="textarea">{{ old('eligibility', $call?->eligibility) }}</textarea>
         </x-field>
+        @endif
     </div>
 </x-card>
 
 <x-card title="Budget and dates">
     <div class="grid gap-4 sm:grid-cols-3">
+        @if(! $found || ($found->amount && ! $foundCurrency))
         <x-field label="Estimated budget" name="estimated_budget" :help="$found?->amount && ! $foundCurrency ? 'The donor gives ' . trim($found->currency . ' ' . number_format((float) $found->amount)) . '. Convert it to one of these currencies' : 'Leave blank if the donor gives no figure'">
-            <input id="estimated_budget" type="number" step="0.01" min="0" name="estimated_budget" class="input font-mono text-[13px]" value="{{ old('estimated_budget', $call?->estimated_budget !== null ? (float) $call->estimated_budget : ($foundCurrency && $found->amount !== null ? (float) $found->amount : null)) }}" @error('estimated_budget') aria-invalid="true" @enderror>
+            <input id="estimated_budget" type="number" step="0.01" min="0" name="estimated_budget" class="input font-mono text-[13px]" value="{{ old('estimated_budget', $call?->estimated_budget !== null ? (float) $call->estimated_budget : null) }}" @error('estimated_budget') aria-invalid="true" @enderror>
         </x-field>
         <x-field label="Currency" name="currency" required>
             <select id="currency" name="currency" class="select" required>
@@ -56,15 +60,18 @@
                 @endforeach
             </select>
         </x-field>
+        @endif
         <x-field label="Solicitation number" name="solicitation_number">
             <input id="solicitation_number" name="solicitation_number" class="input font-mono text-[13px]" value="{{ old('solicitation_number', $call?->solicitation_number ?? $found?->reference) }}" maxlength="100">
         </x-field>
         <x-field label="Opens" name="open_date">
             <input id="open_date" type="date" name="open_date" class="input" value="{{ old('open_date', $call?->open_date?->toDateString() ?? $found?->opens?->toDateString()) }}" @error('open_date') aria-invalid="true" @enderror>
         </x-field>
+        @if(! $found)
         <x-field label="Deadline" name="deadline" required help="Runs to the end of that day, East Africa Time">
-            <input id="deadline" type="date" name="deadline" class="input" value="{{ old('deadline', $call?->deadline?->toDateString() ?? $found?->deadline?->toDateString()) }}" required @error('deadline') aria-invalid="true" @enderror>
+            <input id="deadline" type="date" name="deadline" class="input" value="{{ old('deadline', $call?->deadline?->toDateString()) }}" required @error('deadline') aria-invalid="true" @enderror>
         </x-field>
+        @endif
     </div>
 </x-card>
 

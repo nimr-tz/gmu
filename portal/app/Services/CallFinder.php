@@ -305,7 +305,7 @@ class CallFinder
         $list = $calls->take(5)->map(fn ($c) => '"' . $c->title . '" (' . $c->funder . ', ' . ($c->loi_deadline ? 'first stage closes ' : 'closes ') . $c->firstDeadline()->format('j M Y') . ')')->implode('; ');
         $this->tell($run, 'calls_found',
             $run->kept === 1 ? 'The call finder found 1 new call' : "The call finder found {$run->kept} new calls",
-            sprintf('The search found %s%s. Check the facts marked "Check" against the funder’s own words, then post each call or dismiss it with a reason. Staff see nothing until GMU posts it.%s',
+            sprintf('The search found %s%s. Read each call and check its facts on the funder’s page; it can be posted once all are checked, or dismissed with a reason. Staff see nothing until GMU posts it.%s',
                 $list, $calls->count() > 5 ? ', and ' . ($calls->count() - 5) . ' more' : '', $left));
     }
 
