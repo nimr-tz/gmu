@@ -111,7 +111,6 @@ class DashboardController extends Controller
         $donor = (bool) config('gmu.external_grants');
         $applications = collect();
         if ($runsSeed = $user->can('manage-seed-grants')) {
-            $workflow->releaseOverdue();
             $applications = GmuDesk::applications();
         }
 

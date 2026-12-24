@@ -217,8 +217,8 @@ class SeedApplication extends Model
     }
 
     /**
-     * The places on this concept note's open round that a reviewer has left (said they cannot review it, ran
-     * out of time or was withdrawn) and nobody has taken yet: slot => the last reviewer who had it.
+     * The places on this concept note's open round that a reviewer has left (said they cannot review it
+     * or was withdrawn; before 24 Dec 2026, ran out of time) and nobody has taken yet: slot => the last reviewer who had it.
      */
     public function leftPlaces(): \Illuminate\Support\Collection
     {

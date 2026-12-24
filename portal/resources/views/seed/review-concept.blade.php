@@ -71,7 +71,7 @@
 @section('topbar-colour', 'bg-emerald-700')
 
 @section('content')
-<div x-data="conceptReview(@js($config))" x-on:keydown.escape.window="confirm = false; declining = false" x-on:countdown-done.window="timeUp()">
+<div x-data="conceptReview(@js($config))" x-on:keydown.escape.window="confirm = false; declining = false">
 
     {{-- What it is, in one band --}}
     <div class="-mx-4 -mt-5 bg-emerald-700 px-7 pb-6 pt-[18px] text-white lg:-mx-6 lg:-mt-6">

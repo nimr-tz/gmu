@@ -16,7 +16,7 @@ class CheckSeedReviewClocks extends Command
     protected $description = 'Take back concept notes whose reviewer ran out of time, and remind reviewers and GMU before that.';
 
     private const LABELS = [
-        'review-released' => 'time ran out, back with GMU',
+        'review-over' => 'time is up',
         'review-left'     => 'a day left (to the reviewer)',
         'review-unopened' => 'not opened after a day (to GMU)',
     ];

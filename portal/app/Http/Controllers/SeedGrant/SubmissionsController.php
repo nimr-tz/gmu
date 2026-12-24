@@ -40,7 +40,6 @@ class SubmissionsController extends Controller implements HasMiddleware
 
     public function index(Request $request)
     {
-        $this->workflow->releaseOverdue();
         // ?call=all shows every call at once, grouped by call; otherwise one call.
         $all = $request->query('call') === 'all';
         $call = $all ? null : \App\Support\CallPicker::pick($request, self::FILTERS['action'][1]);
@@ -129,9 +128,6 @@ class SubmissionsController extends Controller implements HasMiddleware
      */
     public function show(Request $request, SeedApplication $application)
     {
-        if ($this->workflow->releaseOverdue(['seed_application_id' => $application->id])) {
-            $application->refresh();
-        }
         $application->load(['call', 'pi', 'budgetItems', 'documents', 'screener', 'screenings.screener', 'approvals.decider',
             'assignments.reviewer', 'rounds.reviews.assignment.reviewer', 'rounds.decider']);
 

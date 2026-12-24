@@ -22,7 +22,7 @@
             @endif
         @endif
         @if($editable && $assignment->due_at)
-            <div class="flex items-center justify-between gap-3 text-[12.5px] text-emerald-100 {{ $questions ? 'mt-4 border-t border-white/15 pt-3' : '' }}"><span>Time left<span class="block text-[12px] text-emerald-200">Until {{ $assignment->due_at->format('j M H:i') }} EAT, then it goes back to GMU</span></span><x-countdown :to="$assignment->due_at" hours :tones="['text-white', 'text-amber-300', 'rounded-lg bg-danger px-2 py-1 text-white']" class="shrink-0 text-[17px] font-semibold" /></div>
+            <div class="flex items-center justify-between gap-3 text-[12.5px] text-emerald-100 {{ $questions ? 'mt-4 border-t border-white/15 pt-3' : '' }}" x-data="{ up: @js($assignment->timeIsUp()) }" x-on:countdown-done.window="up = true"><span><span x-text="up ? 'Time is up' : 'Time left'">{{ $assignment->timeIsUp() ? 'Time is up' : 'Time left' }}</span><span class="block text-[12px] text-emerald-200" x-text="up ? 'You can still submit' : @js('Until ' . $assignment->due_at->format('j M H:i') . ' EAT')">{{ $assignment->timeIsUp() ? 'You can still submit' : 'Until ' . $assignment->due_at->format('j M H:i') . ' EAT' }}</span></span><x-countdown :to="$assignment->due_at" hours :tones="['text-white', 'text-amber-300', 'rounded-lg bg-danger px-2 py-1 text-white']" class="shrink-0 text-[17px] font-semibold" /></div>
         @elseif(! $submitted && ! $round?->isOpen())
             <p class="mt-3 text-[13px] text-emerald-100">This round is closed, so a review can no longer be sent.</p>
         @endif

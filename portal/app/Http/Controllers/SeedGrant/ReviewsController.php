@@ -73,7 +73,6 @@ class ReviewsController extends Controller implements HasMiddleware
 
     public function index(Request $request)
     {
-        $this->workflow->releaseOverdue(['reviewer_id' => $request->user()->id]);
         $assignments = SeedReviewerAssignment::with(['application.rounds.reviews', 'application.call'])
             ->where('reviewer_id', $request->user()->id)
             ->whereNull('removed_at')
@@ -228,10 +227,7 @@ class ReviewsController extends Controller implements HasMiddleware
     {
         abort_unless($assignment->reviewer_id === $request->user()->id, 403);
 
-        // Out of time, whether the note was taken back earlier or runs out now: say so on My reviews.
-        if ($this->workflow->releaseOverdue(['id' => $assignment->id])) {
-            $assignment->refresh();
-        }
+        // Taken back when time ran out, before 24 Dec 2026, and since given to someone else: say so on My reviews.
         if ($assignment->removed_at && $assignment->released_at) {
             $ended = 'Your ' . Workflow::REVIEW_HOURS . ' hours to review ' . $assignment->application->reference . ' ended at ' . $assignment->due_at->format('j M Y H:i') . ' EAT, so it has gone back to GMU for another reviewer.';
             throw new HttpResponseException($request->expectsJson()

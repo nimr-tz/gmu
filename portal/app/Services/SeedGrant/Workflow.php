@@ -40,10 +40,11 @@ class Workflow
 
     /**
      * Concept notes (owner, 15 Dec 2026): two reviewers, A and B, sent together,
-     * each with 48 hours from that moment (the team, 21 Dec 2026). When a reviewer's
-     * time runs out before they submit, the portal takes the note back from them
-     * (releaseOverdue) and GMU picks someone else. GMU is told if a reviewer has not
-     * opened it after 24 hours; the reviewer is reminded with 24 hours left.
+     * each with 48 hours from that moment (the team, 21 Dec 2026). When the
+     * time runs out the clock stays at 00:00:00 and the reviewer keeps the note and can
+     * still submit (the owner, 24 Dec 2026); both sides are told, and GMU may withdraw
+     * them. GMU is told if a reviewer has not opened it after 24 hours; the reviewer is
+     * reminded with 24 hours left.
      */
     public const SLOTS = ['A', 'B'];
     public const REVIEW_HOURS = 48;
@@ -594,42 +595,7 @@ class Workflow
     /** The reviewer's time, as every message to them says it. */
     private function timeGiven(Carbon $ends): string
     {
-        return 'You have ' . self::REVIEW_HOURS . ' hours, until ' . $ends->format('j M Y H:i') . ' EAT. After that it goes back to GMU for another reviewer.';
-    }
-
-    /**
-     * Take back concept notes whose reviewer's 48 hours ran out before they
-     * submitted: the slot is free for GMU to pick someone else, and both are told.
-     * Runs every minute, and before a review or a submission is opened, so what
-     * anyone sees is right even if the scheduler is late. A submitted review stays.
-     * What the reviewer had marked is kept, and is there if GMU sends it to them again.
-     *
-     * @param  array<string, mixed>  $where  to check one assignment, reviewer or application only
-     */
-    public function releaseOverdue(array $where = []): int
-    {
-        $over = SeedReviewerAssignment::where($where)->where('stage', 'concept')->active()->where('due_at', '<=', now())
-            ->whereHas('application', fn ($q) => $q->where('status', SeedGrant::CONCEPT_REVIEW))->pluck('id');
-
-        return $over->filter(fn ($id) => DB::transaction(function () use ($id) {
-            // Locked and read again, so a review submitted in the same moment is never lost.
-            $assignment = SeedReviewerAssignment::whereKey($id)->lockForUpdate()->first();
-            $application = $assignment?->application;
-            $round = $application?->openRound('concept')?->load('reviews');
-            if (! $round || $assignment->removed_at || ! $assignment->timeIsUp() || $assignment->submittedIn($round)) {
-                return false;
-            }
-
-            $assignment->update(['removed_at' => now(), 'released_at' => now()]);
-            $application->unsetRelation('assignments');
-            $ended = $assignment->due_at->format('j M Y H:i') . ' EAT';
-            $this->tell($assignment->reviewer, 'seed_review_withdrawn', 'Your review time ended: ' . $application->reference,
-                'Your ' . self::REVIEW_HOURS . ' hours to review this concept note ended at ' . $ended . ', so it has gone back to GMU for another reviewer. There is nothing more for you to do on it.', $application);
-            $this->tell($this->gmu(), 'seed_conflict', 'Pick a new Reviewer ' . $assignment->label . ' for ' . $application->reference,
-                $assignment->reviewer->name . ' did not submit within ' . self::REVIEW_HOURS . ' hours. Their time ended at ' . $ended . ' and the note was taken back. Pick someone else as Reviewer ' . $assignment->label . '.', $application);
-
-            return true;
-        }))->count();
+        return 'You have ' . self::REVIEW_HOURS . ' hours, until ' . $ends->format('j M Y H:i') . ' EAT.';
     }
 
     /** Why this person may not review this concept note, or null if they may. */

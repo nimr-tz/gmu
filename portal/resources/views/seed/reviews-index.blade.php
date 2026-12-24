@@ -28,7 +28,7 @@
         : max(1, (int) round(collect(array_keys($a->application->call->form()->sections('concept')))->sum(fn ($k) => S::wordCount($a->application->sectionText('concept', $k))) / 200));
     // The ways to order the list; equal ones fall back on the least time left.
     $orders = array_filter([
-        'time'     => ['Least time left', 'Goes back to GMU soonest'],
+        'time'     => ['Least time left', 'The first to run out of time'],
         'finished' => ['Nearly finished', 'The most answers marked'],
         'short'    => ['Quickest to read', 'The shortest note'],
         'newest'   => ['Newest', 'The last one GMU sent you'],
@@ -96,7 +96,7 @@
                     @if($firstMarks)
                         <span class="flex min-w-[200px] max-w-[360px] flex-1 flex-col gap-1.5"><span class="text-[12.5px] text-muted-foreground"><b class="font-semibold text-foreground">{{ $firstMarks[0] }}</b> of {{ $firstMarks[1] }} answers marked</span><span class="h-1.5 overflow-hidden rounded-full bg-gray-100"><span class="block h-full rounded-full bg-emerald-600" style="width: {{ $firstMarks[0] / $firstMarks[1] * 100 }}%"></span></span></span>
                     @elseif($clockOf($first))
-                        <span class="text-[13px] text-muted-foreground">Until {{ $first->due_at->format('j M Y H:i') }} EAT</span>
+                        <span class="text-[13px] text-muted-foreground">{{ $first->timeIsUp() ? 'Time ended ' . $first->due_at->format('j M Y H:i') . ' EAT. You can still submit' : 'Until ' . $first->due_at->format('j M Y H:i') . ' EAT' }}</span>
                     @elseif($dueOf($first))
                         <span class="text-[13px] text-muted-foreground">Due {{ $dueOf($first)->format('j M Y') }}</span>
                     @else<span></span>@endif
@@ -144,7 +144,7 @@
                 {{-- What it is and its order, then how far each has come, as tabs on the list's edge --}}
                 <header class="rounded-t-[13px] border-b border-border bg-muted px-[18px] pt-4 {{ count($views) > 2 ? '' : 'pb-4' }}">
                     <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-                        <div class="min-w-0"><h2 class="text-[17px] font-semibold tracking-[-0.015em]">To do</h2>@if($todo->contains('stage', 'concept'))<p class="mt-0.5 text-[13px] text-muted-foreground">You have {{ W::REVIEW_HOURS }} hours for a concept note, then it goes back to GMU</p>@endif</div>
+                        <div class="min-w-0"><h2 class="text-[17px] font-semibold tracking-[-0.015em]">To do</h2>@if($todo->contains('stage', 'concept'))<p class="mt-0.5 text-[13px] text-muted-foreground">You have {{ W::REVIEW_HOURS }} hours for a concept note. After that you can still submit</p>@endif</div>
                         @if($todo->count() > 1)
                             <div class="relative" x-on:click.outside="open = false" x-on:keydown.escape="if (open) { open = false; $refs.sorter.focus() }">
                                 <button type="button" x-ref="sorter" x-on:click="open = ! open" :aria-expanded="open" aria-haspopup="true" aria-controls="sort-menu"
@@ -209,7 +209,7 @@
                                         @foreach($flags as [$flag, $flagTone])<span class="inline-flex h-[22px] items-center whitespace-nowrap rounded-md px-2 text-xs font-medium {{ $flagTone }}">{{ $flag }}</span>@endforeach
                                     </div>
                                     <p class="text-[14.5px] font-semibold leading-snug {{ $pending ? 'text-muted-foreground' : 'text-foreground' }}">{{ $pending ? 'Title hidden until you declare' : $app->title }}</p>
-                                    @if($clock)<p class="flex flex-wrap gap-x-3 text-[13px] text-muted-foreground"><span>Until {{ $clock->format('j M Y H:i') }} EAT</span><span>About {{ $minutesOf($a) }} min to read</span></p>
+                                    @if($clock)<p class="flex flex-wrap gap-x-3 text-[13px] text-muted-foreground"><span>{{ $a->timeIsUp() ? 'Time ended ' . $clock->format('j M Y H:i') . ' EAT. You can still submit' : 'Until ' . $clock->format('j M Y H:i') . ' EAT' }}</span><span>About {{ $minutesOf($a) }} min to read</span></p>
                                     @elseif($due)<p class="text-[13px] {{ $late ? 'text-danger-ink' : ($soon ? 'text-warn-ink' : 'text-muted-foreground') }}">Due {{ $due->format('j M Y') }} ({{ $due->copy()->endOfDay()->diffForHumans() }})</p>@endif
                                 </div>
                                 <a href="{{ route('seed.reviews.show', $a) }}" class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[7px] px-3.5 text-[13px] font-medium {{ $pending ? 'border border-input bg-card text-foreground hover:bg-muted' : 'bg-foreground text-white hover:bg-gray-800' }}">{{ $pending ? 'Declare' : ($draft ? 'Continue review' : 'Start review') }}</a>
