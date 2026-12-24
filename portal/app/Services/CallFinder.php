@@ -119,6 +119,8 @@ class CallFinder
 
         $reason = match (true) {
             $title === '' => 'it has no title',
+            (bool) preg_match('/\bfellowships?\b/iu', $title) => 'it is a fellowship',   // GMU takes funding calls only (24 Dec 2026)
+            (bool) preg_match('/\bprizes?\b/iu', $title) => 'it is a prize',
             ! filter_var($link, FILTER_VALIDATE_URL) || ! preg_match('#^https?://#i', $link) => 'its link is not a web address',
             ! $deadline => 'its deadline is not stated',
             $deadline->copy()->endOfDay()->isPast() => 'its deadline has passed',

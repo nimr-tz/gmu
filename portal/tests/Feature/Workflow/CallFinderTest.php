@@ -160,19 +160,32 @@ class CallFinderTest extends TestCase
     public function test_calls_that_share_a_page_and_new_rounds_are_not_taken_for_the_same_call(): void
     {
         $page = 'https://funder.example.org/calls/mnh-2027';
-        $two = [$this->brief(['title' => 'Fellowship A', 'link' => $page]), $this->brief(['title' => 'Fellowship B', 'link' => $page])];
+        $two = [$this->brief(['title' => 'Grant A', 'link' => $page]), $this->brief(['title' => 'Grant B', 'link' => $page])];
         $this->assertSame(2, $this->upload($two)->kept);
         $this->assertSame(0, $this->upload($two)->kept);
 
         // Reworded, with the same page and deadline: the same call. Another deadline on that page: another call.
-        $this->assertSame(0, $this->upload([$this->brief(['title' => 'The A Fellowship', 'link' => $page])])->kept);
-        $this->assertSame(1, $this->upload([$this->brief(['title' => 'Fellowship C', 'link' => $page, 'deadline' => now()->addDays(90)->toDateString()])])->kept);
+        $this->assertSame(0, $this->upload([$this->brief(['title' => 'The A Grant', 'link' => $page])])->kept);
+        $this->assertSame(1, $this->upload([$this->brief(['title' => 'Grant C', 'link' => $page, 'deadline' => now()->addDays(90)->toDateString()])])->kept);
 
         // Next year's round of a call GMU dismissed comes back; this year's does not.
-        FoundCall::where('title', 'Fellowship A')->update(['status' => 'dismissed']);
+        FoundCall::where('title', 'Grant A')->update(['status' => 'dismissed']);
         $this->assertSame('GMU dismissed it before', $this->upload([$two[0]])->filtered[0]['reason']);
-        FoundCall::where('title', 'Fellowship A')->update(['deadline' => now()->subDay()]);
-        $this->assertSame(1, $this->upload([$this->brief(['title' => 'Fellowship A', 'link' => $page, 'deadline' => now()->addYear()->toDateString()])])->kept);
+        FoundCall::where('title', 'Grant A')->update(['deadline' => now()->subDay()]);
+        $this->assertSame(1, $this->upload([$this->brief(['title' => 'Grant A', 'link' => $page, 'deadline' => now()->addYear()->toDateString()])])->kept);
+    }
+
+    public function test_fellowships_and_prizes_are_left_out(): void
+    {
+        $run = $this->upload([
+            $this->brief(['title' => 'Early Career Research Fellowships 2027']),
+            $this->brief(['title' => 'NEWTON FELLOWSHIP', 'link' => 'https://funder.example.org/calls/b']),
+            $this->brief(['title' => 'Africa Prize 2027', 'link' => 'https://funder.example.org/calls/tb']),
+            $this->brief(['title' => 'Early Career Award for child health studies', 'link' => 'https://funder.example.org/calls/off']),
+        ]);
+
+        $this->assertSame(['it is a fellowship', 'it is a fellowship', 'it is a prize'], array_column($run->filtered, 'reason'));
+        $this->assertSame('Early Career Award for child health studies', FoundCall::sole()->title);
     }
 
     public function test_nothing_in_the_file_is_taken_on_trust(): void
