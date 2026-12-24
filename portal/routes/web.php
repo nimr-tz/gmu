@@ -154,6 +154,7 @@ Route::middleware(['auth'])->group(function () {
                 Route::get('/',                 'index')->name('index');
                 Route::get('new',               'create')->name('create');
                 Route::post('preview',          'preview')->name('preview');
+                Route::get('calls/{call}/{group}', 'callNames')->whereNumber('call')->name('call-names');
                 Route::post('/',                'store')->name('store');
                 Route::get('{email}',           'show')->whereNumber('email')->name('show');
                 Route::put('{email}',           'update')->whereNumber('email')->name('update');

@@ -8,7 +8,11 @@ use App\Models\EmailList;
 use App\Models\EmailMessage;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\Seed\SeedApplication;
+use App\Models\Seed\SeedCall;
 use App\Services\Email\AddressBook;
+use App\Services\Email\CallGroups;
+use App\Support\SeedGrant as S;
 use App\Services\Email\ListReader;
 use App\Services\Email\Outbox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -253,6 +257,79 @@ class EmailManagerTest extends TestCase
         $this->assertSame(['reviewer@nimr.or.tz'], $to(['roles' => ['reviewer']]));
         $this->assertSame(['added@nimr.or.tz', 'outside@nimr.or.tz', 'reviewer@nimr.or.tz', 'staff@nimr.or.tz'], $to(['roles' => ['pi', 'reviewer'], 'lists' => [$list->id]]));
         $this->assertSame(['staff@nimr.or.tz'], $to(['people' => [EmailContact::firstWhere('user_id', $staff->id)->id]]));
+    }
+
+    /** A call with one person in each place: [call, [key => user]]. */
+    private function callWithPeople(string $code = '2627', array $with = []): array
+    {
+        $call = SeedCall::forceCreate($with + ['title' => 'Call ' . $code, 'code' => $code, 'fiscal_year' => '2026/27', 'min_amount' => 1, 'max_amount' => 9, 'status' => 'open', 'concept_deadline' => now()->addDays(20)]);
+        $people = [];
+        foreach (['started' => S::DRAFT, 'returned' => S::DRAFT, 'waiting' => S::CONCEPT_REVIEW, 'shortlisted' => S::SHORTLISTED, 'declined' => S::CONCEPT_DECLINED] as $key => $status) {
+            $people[$key] = $this->person('pi', ['email' => "{$key}.{$code}@nimr.or.tz", 'name' => ucfirst($key) . ' ' . $code]);
+            $notes[$key] = SeedApplication::forceCreate(['seed_call_id' => $call->id, 'pi_id' => $people[$key]->id, 'reference' => "SG-{$code}-{$key}", 'title' => 'Study', 'status' => $status,
+                'concept_submitted_at' => $key === 'started' ? null : now(), 'shortlist_choice' => $key === 'waiting' ? 'advance' : null]);
+        }
+        foreach (['reviewer' => null, 'left' => now()] as $key => $removed) {
+            $people[$key] = $this->person('pi', ['email' => "{$key}.{$code}@nimr.or.tz", 'is_reviewer' => true]);
+            $notes['waiting']->assignments()->create(['stage' => 'concept', 'reviewer_id' => $people[$key]->id, 'label' => $removed ? 'B' : 'A', 'coi_status' => 'none', 'removed_at' => $removed]);
+        }
+
+        return [$call, $people];
+    }
+
+    public function test_a_message_goes_to_the_people_in_one_call(): void
+    {
+        [$call, $people] = $this->callWithPeople();
+        [$other] = $this->callWithPeople('2526', ['status' => 'closed', 'concept_deadline' => '2025-12-01']);
+        $this->person('pi', ['email' => 'nobody@nimr.or.tz']);
+        $book = app(AddressBook::class);
+        $book->sync();
+        $to = fn (string ...$groups) => $book->recipients(['calls' => array_map(fn ($g) => $call->id . ':' . $g, $groups)])->orderBy('email')->pluck('email')->map(fn ($e) => strtok($e, '.'))->all();
+
+        $this->assertSame(['declined', 'returned', 'shortlisted', 'waiting'], $to('applied'));   // returned for correction still applied
+        $this->assertSame(['started'], $to('started'));
+        $this->assertSame(['shortlisted'], $to('shortlisted'));                                  // "waiting" is picked, but not told yet
+        $this->assertSame(['declined'], $to('declined'));
+        $this->assertSame(['reviewer'], $to('reviewers'));                                       // not the one who left
+        $this->assertSame(['declined', 'returned', 'shortlisted', 'started', 'waiting'], $to('applied', 'started', 'shortlisted'));   // each once
+        $this->assertSame([], $to('everybody'));
+        $this->assertSame([], AddressBook::audience(['calls' => ['x', '1', '1:', "1:applied\n", ['1:applied'], '0:applied']])['calls']);
+
+        // Someone who asked to stop is left out, of the number too.
+        EmailContact::firstWhere('user_id', $people['declined']->id)->update(['opted_out_at' => now()]);
+        $this->assertSame(['returned', 'shortlisted', 'waiting'], $to('applied'));
+        $calls = app(CallGroups::class)->calls();
+        $this->assertSame([$call->id, $other->id], $calls->pluck('id')->all());                  // running first
+        $this->assertSame(['Running now', 'Closed 2025'], $calls->pluck('part')->all());
+        foreach ($calls[0]['groups'] as $group) {
+            $this->assertSame($book->recipients(['calls' => [$group['key']]])->count(), $group['n'], $group['key']);
+        }
+    }
+
+    public function test_writing_to_a_call_names_it_until_it_is_sent(): void
+    {
+        Mail::fake();
+        [$call] = $this->callWithPeople();
+        $hidden = SeedCall::forceCreate(['title' => 'Not out yet', 'code' => 'NEW', 'fiscal_year' => '2027/28', 'min_amount' => 1, 'max_amount' => 9, 'status' => 'draft']);
+        $by = $this->person('coordinator', ['email' => 'gmu@nimr.or.tz']);
+        $this->actingAs($by);
+
+        // From the call's page, with those who applied chosen already.
+        $this->get(route('seed.calls.show', $call))->assertOk()->assertSee('Write to applicants')->assertSee(route('admin.emails.create', ['call' => $call->id]));
+        $this->get(route('admin.emails.create', ['call' => $call->id]))->assertOk()->assertSee('People in a call')->assertSee("picked: JSON.parse('[\\u0022{$call->id}:applied\\u0022]')", false)->assertDontSee('Not out yet');
+
+        $words = ['subject' => 'The deadline', 'body' => 'Please read.', 'audience' => ['calls' => ["{$call->id}:applied"]]];
+        $this->postJson(route('admin.emails.preview'), $words)->assertOk()->assertJson(['count' => 4, 'to' => ['Everyone who applied to Call 2627 (2627)']]);
+        $this->getJson(route('admin.emails.call-names', [$call, 'applied']))->assertOk()->assertJsonCount(4)->assertJsonFragment(['name' => 'Returned 2627']);
+        $this->getJson(route('admin.emails.call-names', [$call, 'nobody']))->assertNotFound();
+        $this->getJson(route('admin.emails.call-names', [$hidden, 'applied']))->assertNotFound();
+
+        $this->post(route('admin.emails.store'), $words + ['do' => 'send', 'expect' => 4])->assertSessionHas('success', 'On its way to 4 people.');
+        $this->get(route('admin.emails.show', EmailMessage::sole()))->assertOk()->assertSee('To: Everyone who applied to Call 2627 (2627)');
+
+        // Staff neither see the button nor the names.
+        $this->actingAs($this->person('pi'))->get(route('seed.calls.show', $call))->assertOk()->assertDontSee('Write to applicants');
+        $this->getJson(route('admin.emails.call-names', [$call, 'applied']))->assertForbidden();
     }
 
     public function test_sending_gives_each_person_one_copy_and_the_portal_a_twin(): void

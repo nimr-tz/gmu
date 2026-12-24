@@ -21,6 +21,7 @@
         <div class="min-w-0">
             <h1 class="text-[34px] font-semibold leading-[1.12] tracking-[-0.03em] text-white">{{ $email->subject }}</h1>
             <p class="mt-2 text-[15px] text-office-bright">Sent {{ $email->sent_at?->format('j M Y H:i') }}{{ $email->sender ? ' by ' . $email->sender->name : '' }}{{ $waiting ? '. ' . $waiting . ' still to go' : '' }}</p>
+            @foreach($to as $line)<p class="mt-1 text-[13.5px] text-office-bright">To: {{ $line }}</p>@endforeach
         </div>
         <div class="flex flex-wrap gap-2">
             <form method="POST" action="{{ route('admin.emails.again', $email) }}">@csrf<button class="inline-flex h-11 items-center rounded-xl border border-office-line px-4 text-[13.5px] font-medium text-white hover:bg-office-deep focus-visible:ring-white">Use it again</button></form>

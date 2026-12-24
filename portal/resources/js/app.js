@@ -5,6 +5,7 @@ import conceptReview from './concept-review';
 import ranking from './ranking';
 import shortlistRelease from './shortlist-release';
 import emailCompose from './email-compose';
+import emailCalls from './email-calls';
 import emailList from './email-list';
 
 window.Alpine = Alpine;
@@ -72,6 +73,7 @@ Alpine.data('conceptReview', conceptReview);
 Alpine.data('ranking', ranking);
 Alpine.data('release', shortlistRelease);
 Alpine.data('emailCompose', emailCompose);
+Alpine.data('emailCalls', emailCalls);
 Alpine.data('emailList', emailList);
 Alpine.start();
 

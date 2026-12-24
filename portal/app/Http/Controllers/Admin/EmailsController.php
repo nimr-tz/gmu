@@ -7,7 +7,9 @@ use App\Mail\OfficeMessage;
 use App\Models\EmailContact;
 use App\Models\EmailList;
 use App\Models\EmailMessage;
+use App\Models\Seed\SeedCall;
 use App\Services\Email\AddressBook;
+use App\Services\Email\CallGroups;
 use App\Services\Email\Outbox;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -20,7 +22,7 @@ class EmailsController extends Controller
     /** More typed addresses than this go on a list. */
     private const TYPED_AT_MOST = 100;
 
-    public function __construct(private AddressBook $book, private Outbox $outbox) {}
+    public function __construct(private AddressBook $book, private Outbox $outbox, private CallGroups $groups) {}
 
     public function index()
     {
@@ -40,12 +42,12 @@ class EmailsController extends Controller
         ]);
     }
 
-    /** A new message, to a list if one was chosen (?list=). */
+    /** A new message, to a list (?list=) or to those who applied to a call (?call=), if one was chosen. */
     public function create(Request $request)
     {
         return $this->form(new EmailMessage([
             'reply_to' => $request->user()->email,
-            'audience' => ['lists' => array_filter([(int) $request->query('list')])],
+            'audience' => ['lists' => array_filter([(int) $request->query('list')]), 'calls' => [(int) $request->query('call') . ':applied']],
         ]));
     }
 
@@ -67,6 +69,7 @@ class EmailsController extends Controller
         return view('admin.emails.show', [
             'email'      => $email,
             'counts'     => $counts,
+            'to'         => $this->book->describe($email->audience ?? []),
             'total'      => $counts->sum(),
             'waiting'    => ($counts['waiting'] ?? 0) + ($counts['sending'] ?? 0),
             'show'       => $show,
@@ -117,8 +120,19 @@ class EmailsController extends Controller
             'count'  => $count + $extra->count(),
             'optout' => $named->whereNotNull('opted_out_at')->count(),
             'unread' => $parsed['unread'],
+            'to'     => [...$this->book->describe($message->audience), ...($typed ? [count($typed) . ' typed in'] : [])],
             'html'   => (new OfficeMessage($message, $name))->render(),
         ]);
+    }
+
+    /** Who is in one group of a call, to read before writing to them. */
+    public function callNames(SeedCall $call, string $group)
+    {
+        abort_unless(isset(CallGroups::GROUPS[$group]) && $call->status !== 'draft', 404);
+        $this->book->sync();
+
+        return response()->json($this->groups->names($call, $group)
+            ->map(fn (EmailContact $c) => ['name' => $c->displayName() ?? $c->email, 'about' => $c->centreName(), 'stopped' => $c->opted_out_at !== null]));
     }
 
     public function retry(EmailMessage $email)
@@ -154,6 +168,7 @@ class EmailsController extends Controller
             'audience' => $audience,
             'lists'    => EmailList::withCount(['contacts' => fn ($q) => $q->reachable()])->orderBy('name')->get(),
             'roles'    => $this->book->roles(),
+            'calls'    => $this->groups->calls(),
             'everyone' => EmailContact::reachable()->count(),
             'picked'   => EmailContact::with('user')->whereIn('id', $audience['people'])->get()->sortBy(fn ($c) => mb_strtolower($c->displayName() ?? $c->email))->values(),
         ]);

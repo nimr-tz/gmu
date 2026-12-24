@@ -41,6 +41,8 @@
             <section class="{{ $card }}" aria-labelledby="who-title">
                 <header class="{{ $head }}"><h2 id="who-title" class="{{ $h2 }}">Who it is for</h2><p class="text-[13px] text-muted-foreground">Tick as many as you need. Someone on two lists still gets one email.</p></header>
                 <div class="space-y-5 p-5">
+                    @include('admin.emails.partials.calls')
+
                     <fieldset><legend class="label mb-2">Your lists</legend>
                         <div class="grid gap-2 sm:grid-cols-2">@foreach($lists as $l)<label class="{{ $pick }}"><input type="checkbox" name="audience[lists][]" value="{{ $l->id }}" class="checkbox" @checked(in_array($l->id, $audience['lists'], true))><span class="min-w-0 flex-1 truncate">{{ $l->name }}</span><span class="tabular-nums text-muted-foreground">{{ number_format($l->contacts_count) }}</span></label>@endforeach
                             <button type="submit" name="do" value="bring" class="flex items-center gap-3 rounded-xl border border-dashed border-input px-3.5 py-2.5 text-left text-[13.5px] font-medium hover:border-office hover:bg-office-soft"><x-icon name="upload" class="size-4" />Bring in a list</button></div>
@@ -94,7 +96,8 @@
     <div x-cloak x-show="asking" x-transition.opacity class="fixed inset-0 z-[60] grid place-items-center bg-foreground/50 p-6" @click.self="asking = false" role="dialog" aria-modal="true" aria-labelledby="ask-title">
         <div class="w-full max-w-[480px] rounded-[18px] bg-card p-6 shadow-pop">
             <h2 id="ask-title" class="text-xl font-semibold tracking-[-0.015em]" x-text="'Send this to ' + people(count) + '?'"></h2>
-            <p class="mt-2 text-[14px] text-gray-700">"<span x-text="subject"></span>" starts going out straight away. An email that has gone cannot be called back.</p>
+            <ul x-show="to.length" class="mt-3 max-h-40 space-y-1.5 overflow-y-auto rounded-xl bg-office-soft px-3.5 py-3 text-[13.5px] font-medium"><template x-for="line in to" :key="line"><li x-text="line"></li></template></ul>
+            <p class="mt-3 text-[14px] text-gray-700">"<span x-text="subject"></span>" starts going out straight away. An email that has gone cannot be called back.</p>
             <div class="mt-6 flex justify-end gap-2">
                 <x-button size="lg" x-ref="no" @click="asking = false">Not yet</x-button>
                 <x-button type="submit" name="do" value="send" variant="primary" size="lg" icon="send"><span x-text="'Send to ' + people(count)"></span></x-button>

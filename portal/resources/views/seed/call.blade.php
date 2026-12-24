@@ -229,6 +229,9 @@
                         <div class="grid grid-cols-2 gap-2">
                             <x-button size="sm" :href="route('seed.submissions.index', ['call' => $call->id])">Submissions</x-button>
                             <x-button size="sm" :href="route('seed.calls.edit', $call)" icon="sliders">Settings</x-button>
+                            @if($summary['submitted'] && auth()->user()->hasAnyRole(['admin', 'coordinator']))
+                                <x-button size="sm" class="col-span-2" :href="route('admin.emails.create', ['call' => $call->id])" icon="pen-line">Write to applicants</x-button>
+                            @endif
                         </div>
                         <p class="text-[13px] leading-normal text-muted-foreground">Staff see this page without this panel, with an Apply box in its place.</p>
                     </div>
