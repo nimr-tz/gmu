@@ -16,7 +16,7 @@ class AiController extends Controller
 
     public function matchingIndex()
     {
-        return view('ai.matching', ['calls' => $this->openCalls(), 'call' => null, 'matches' => [], 'llmActive' => $this->ai->llmAvailable()]);
+        return view('ai.matching', ['calls' => $this->openCalls(), 'call' => null, 'matches' => []]);
     }
 
     public function matchCall(FundingCall $call)
@@ -28,7 +28,6 @@ class AiController extends Controller
             'call'       => $call,
             'matches'    => $this->ai->matchResearchersToCall($call),
             'interested' => $call->interests()->pluck('user_id')->all(),
-            'llmActive'  => $this->ai->llmAvailable(),
         ]);
     }
 
@@ -41,7 +40,7 @@ class AiController extends Controller
 
     public function riskIndex()
     {
-        return view('ai.risk', ['awards' => $this->activeAwards(), 'award' => null, 'result' => null, 'llmActive' => $this->ai->llmAvailable()]);
+        return view('ai.risk', ['awards' => $this->activeAwards(), 'award' => null, 'result' => null]);
     }
 
     public function riskAnalysis(Award $award)
@@ -52,7 +51,6 @@ class AiController extends Controller
             'awards' => $this->activeAwards(),
             'award'  => $award,
             'result' => $this->ai->analyseAwardRisk($award),
-            'llmActive' => $this->ai->llmAvailable(),
         ]);
     }
 
@@ -72,27 +70,11 @@ class AiController extends Controller
         return response()->json($result);
     }
 
-    // ── Proposal Section Drafting ────────────────────────────────────────────
-
-    public function draftSection(Request $request)
-    {
-        abort_unless($this->ai->llmAvailable(), 503, 'AI provider not configured.');
-
-        $data = $request->validate([
-            'section'  => 'required|in:abstract,background,objectives,methodology,impact',
-            'context'  => 'required|string|min:30|max:2000',
-        ]);
-
-        $draft = $this->ai->draftProposalSection($data['section'], $data['context']);
-        return response()->json(['draft' => $draft]);
-    }
-
     // ── AI Assistant Hub ─────────────────────────────────────────────────────
 
     public function hub()
     {
         return view('ai.hub', [
-            'llmActive' => $this->ai->llmAvailable(),
             'openCalls' => FundingCall::where('status', 'open')->count(),
             'awards'    => Award::where('status', 'active')->count(),
         ]);

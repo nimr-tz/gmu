@@ -166,7 +166,7 @@
 
         @can('view-analytics')
             {{-- The AI tools' report quality check (kept from the earlier page; not on the design board). --}}
-            <div x-data="{ text: '', busy: false, issues: null, suggestions: '', failed: false,
+            <div x-data="{ text: '', busy: false, issues: null, failed: false,
                     async check() {
                         this.busy = true; this.failed = false;
                         try {
@@ -178,7 +178,6 @@
                             if (! response.ok) throw new Error();
                             const data = await response.json();
                             this.issues = data.rule_issues || [];
-                            this.suggestions = data.ai_suggestions || '';
                         } catch (e) { this.failed = true; }
                         this.busy = false;
                     } }">
@@ -203,7 +202,6 @@
                                     </li>
                                 </template>
                                 <li x-show="issues.length === 0" class="text-[13.5px] text-gray-700">The rule checks found nothing to fix.</li>
-                                <li x-show="suggestions" class="whitespace-pre-line rounded-lg bg-muted px-3 py-2.5 text-[13.5px] text-gray-700" x-text="suggestions"></li>
                             </ul>
                         </template>
                     </div>

@@ -41,9 +41,7 @@
                         @endif
                     </div>
                     <p class="text-sm leading-[22px] text-gray-700">
-                        @if(! empty($result['ai_narrative']))
-                            {{ $result['ai_narrative'] }}
-                        @elseif($flags->isEmpty())
+                        @if($flags->isEmpty())
                             Reports are current, ethics approval is in date, deliverables are on schedule and spending is within range.
                         @else
                             {{ $flags->count() }} {{ Str::plural('flag', $flags->count()) }} from the award’s records. Deal with the high ones first; each names the record it came from.

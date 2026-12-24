@@ -14,12 +14,6 @@ return [
     |
     */
 
-    'anthropic' => [
-        'api_key' => env('ANTHROPIC_API_KEY'),
-        // Finding M14: the previous default named a retired model id.
-        'model'   => env('ANTHROPIC_MODEL', 'claude-sonnet-5'),
-    ],
-
     // SMS alerts to PIs in the field (slide 10 of the GMU concept). Without a
     // gateway configured the null driver logs instead of sending.
     'sms' => [
