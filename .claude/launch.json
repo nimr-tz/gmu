@@ -4,14 +4,33 @@
     {
       "name": "gmu-portal",
       "runtimeExecutable": "C:/xampp/php/php.exe",
-      "runtimeArgs": ["portal/artisan", "serve", "--host=0.0.0.0", "--port=8010"],
+      "runtimeArgs": [
+        "portal/artisan",
+        "serve",
+        "--host=0.0.0.0",
+        "--port=8010"
+      ],
       "port": 8010
     },
     {
       "name": "gmu-portal-8011",
       "runtimeExecutable": "C:/xampp/php/php.exe",
-      "runtimeArgs": ["C:/xampp/htdocs/gmu/portal/artisan", "serve", "--host=127.0.0.1", "--port=8011"],
+      "runtimeArgs": [
+        "C:/xampp/htdocs/gmu/portal/artisan",
+        "serve",
+        "--host=127.0.0.1",
+        "--port=8011"
+      ],
       "port": 8011
+    },
+    {
+      "name": "gmu-demo",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DB_DATABASE=C:/xampp/htdocs/gmu/portal/database/demo.sqlite&& set MAIL_MAILER=log&& set SESSION_COOKIE=gmu_demo&& set APP_URL=http://localhost:8012&& cd /d C:\\xampp\\htdocs\\gmu\\portal\\public && C:\\xampp\\php\\php.exe -S localhost:8012 -t . ..\\vendor\\laravel\\framework\\src\\Illuminate\\Foundation\\resources\\server.php"
+      ],
+      "port": 8012
     }
   ]
 }

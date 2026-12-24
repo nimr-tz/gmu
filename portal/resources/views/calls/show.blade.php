@@ -2,8 +2,8 @@
 
 {{--
     A funding call, from the owner's external grant pages design ("Call"). GMU edits it and
-    selects the proposal team from those interested; staff read it, download the call
-    document and say they are interested. Once a call is past, a banner says what happens next.
+    sees who is applying; staff read it, download the call document and choose "I'm
+    applying" (calls/staff-show). Once a call is past, a banner says what happens next.
 --}}
 
 @php
@@ -12,7 +12,6 @@
     [$stLabel, $stTone] = DonorLook::callStatus($call);
     $past = in_array($call->status, ['closed', 'archived'], true);
     $canSelect = $user->can('selectTeam', $call);
-    $canInterest = $user->can('expressInterest', $call);
     $action = 'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[13px] font-medium text-white shadow-xs disabled:opacity-50 ' . DonorLook::action($user);
     $file = $call->call_document ? basename($call->call_document) : null;
     $selectedNow = $call->interests->where('status', 'selected')->pluck('user_id')->all();
@@ -44,7 +43,7 @@
         <x-icon name="info" class="mt-0.5 size-4" />
         <span>
             @if($call->status === 'closed')
-                This call closed on {{ DonorLook::date($call->deadline) }}. GMU builds the proposal team from those interested, and those selected hear by email.
+                This call closed on {{ DonorLook::date($call->deadline) }}. Applications already started carry on.
             @else
                 This call is archived. Nothing more can be done on it; it stays here for the record.
             @endif
@@ -95,30 +94,7 @@
             @endif
         </x-card>
 
-        @if($canInterest && (! $userInterest || $userInterest->status === 'pending'))
-            <x-card title="Express interest" description="GMU reads every expression of interest before it selects the proposal team">
-                @if($userInterest)
-                    <div class="mb-4 flex flex-wrap items-center gap-2 text-[13.5px] text-gray-700">
-                        <x-badge tone="warn" dot>Waiting on GMU</x-badge>
-                        You sent your interest on {{ DonorLook::date($userInterest->created_at) }}. GMU selects the team; you can still change what you wrote.
-                    </div>
-                @endif
-                <form method="POST" action="{{ route('calls.interest', $call) }}">
-                    @csrf
-                    <div class="grid gap-4">
-                        <x-field label="Why this call fits your work" name="motivation" required help="At least 50 characters">
-                            <textarea id="motivation" name="motivation" rows="3" class="textarea" required minlength="50">{{ old('motivation', $userInterest?->motivation) }}</textarea>
-                        </x-field>
-                        <x-field label="Relevant experience" name="relevant_experience" required help="Studies, grants or roles that show you can deliver">
-                            <textarea id="relevant_experience" name="relevant_experience" rows="2" class="textarea" required minlength="30">{{ old('relevant_experience', $userInterest?->relevant_experience) }}</textarea>
-                        </x-field>
-                    </div>
-                    <div class="flex justify-end pt-3.5">
-                        <button type="submit" class="{{ $action }}">{{ $userInterest ? 'Update my interest' : 'Send my interest' }}</button>
-                    </div>
-                </form>
-            </x-card>
-        @elseif(! $canSelect && $userInterest)
+        @if(! $canSelect && $userInterest)
             @php $mine = ['selected' => ['Selected for the team', 'ok'], 'not_selected' => ['Not selected this time', 'neutral']][$userInterest->status] ?? ['Waiting on GMU', 'warn']; @endphp
             <x-card title="Your interest">
                 <div class="flex flex-wrap items-center gap-2 text-[13.5px] text-gray-700">
@@ -129,7 +105,8 @@
             </x-card>
         @endif
 
-        @if($canSelect)
+        {{-- Interest from before "I'm applying" (24 Dec 2026) --}}
+        @if($canSelect && $call->interests->isNotEmpty())
             @php $n = $call->interests->count(); @endphp
             <x-card title="Select the team" flush
                 :description="$n ? $n . ' ' . Str::plural('person', $n) . ' interested. Those you select are told by email.' : 'Nobody has said they are interested yet.'">
@@ -192,21 +169,14 @@
             </dl>
         </x-card>
 
-        <x-card title="Interest so far">
-            <div class="grid grid-cols-2 gap-3">
-                <div class="flex flex-col gap-1 rounded-xl border border-review-line bg-violet-50 px-4 py-3.5">
-                    <span class="text-[12.5px] text-muted-foreground">Interested</span>
-                    <span class="text-xl font-semibold tabular-nums">{{ $canSelect ? $call->interests->count() : $call->interests()->count() }}</span>
-                </div>
-                <div class="flex flex-col gap-1 rounded-xl border border-review-line bg-violet-50 px-4 py-3.5">
-                    <span class="text-[12.5px] text-muted-foreground">Proposals</span>
-                    <span class="text-xl font-semibold tabular-nums">{{ $call->proposals->count() }}</span>
-                </div>
-            </div>
-            @if($call->proposals->isNotEmpty())
-                <a href="{{ route('proposals.index', ['funding_call_id' => $call->id]) }}" class="mt-3 inline-block text-[13px] text-primary hover:underline">See the {{ $call->proposals->count() }} {{ Str::plural('proposal', $call->proposals->count()) }}</a>
-            @endif
-        </x-card>
+        @if($canSelect)
+            <x-card title="Who is applying">
+                <p class="text-[26px] font-semibold tracking-[-0.03em] tabular-nums">{{ $leading }}</p>
+                <p class="text-[13.5px] text-muted-foreground">{{ $leading === 1 ? 'person is' : 'people are' }} leading an application. {{ $call->applications_allowed ? 'The donor accepts ' . $call->applications_allowed . '.' : 'The donor gives no limit.' }}</p>
+                <x-button :href="route('donor.calls.applying', $call)" class="mt-3">See who is applying</x-button>
+                @if($call->proposals->isNotEmpty())<a href="{{ route('proposals.index', ['funding_call_id' => $call->id]) }}" class="mt-3 block text-[13px] text-primary hover:underline">See the {{ $call->proposals->count() }} earlier {{ Str::plural('proposal', $call->proposals->count()) }}</a>@endif
+            </x-card>
+        @endif
     </div>
 </div>
 @endif

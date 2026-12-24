@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Http\Controllers\SeedGrant\ApprovalsController;
+use App\Models\DonorReview;
 use App\Models\Proposal;
 use App\Models\Role;
 use App\Models\Seed\SeedApplication;
@@ -39,7 +40,20 @@ final class RoleSwitch
     public static function isReviewer(User $user): bool
     {
         return ! $user->isOnlySystemAdmin()
-            && ($user->is_reviewer || SeedReviewerAssignment::where('reviewer_id', $user->id)->whereNull('removed_at')->exists());
+            && ($user->is_reviewer || SeedReviewerAssignment::where('reviewer_id', $user->id)->whereNull('removed_at')->exists() || self::donorReviews($user)->exists());
+    }
+
+    /** Donor proposals they are asked to comment on, while donor funding is switched on. */
+    public static function donorReviews(User $user)
+    {
+        return DonorReview::where('reviewer_id', $user->id)->whereNull('left_at')->when(! config('gmu.external_grants'), fn ($q) => $q->whereRaw('1 = 0'));
+    }
+
+    /** Where a Reviewer starts: the reviews they have, the internal grant's first. */
+    public static function reviewsUrl(User $user): string
+    {
+        return ! SeedReviewerAssignment::where('reviewer_id', $user->id)->whereNull('removed_at')->exists() && self::donorReviews($user)->exists()
+            ? route('donor.reviews.index') : route('seed.reviews.index');
     }
 
     /** Put the right one of their roles in hand for this request. */
@@ -80,7 +94,8 @@ final class RoleSwitch
         // Their own application and My grants are theirs as Staff, whatever they were doing.
         $staff = array_values(array_intersect($held, User::RESEARCH_ROLES));
         if ($staff && ! in_array($current, $staff, true) && ($request->routeIs('my-grants')
-            || ($request->routeIs('seed.applications.*') && self::leads($request)))) {
+            || ($request->routeIs('seed.applications.*') && self::leads($request))
+            || ($request->routeIs('donor.applications.*') && ! $request->routeIs('donor.applications.files.show')))) {
             return $staff[0];
         }
         if (! $approver || ! $request->routeIs('seed.approvals.*')) {
@@ -149,7 +164,7 @@ final class RoleSwitch
             return self::REVIEWER; // reviewing is all they do
         }
         if (! request()->routeIs(...self::SHARED_PAGES)) {
-            session([self::SESSION => request()->routeIs('seed.reviews.*') ? self::REVIEWER : $own]);
+            session([self::SESSION => request()->routeIs('seed.reviews.*', 'donor.reviews.*') ? self::REVIEWER : $own]);
         }
 
         return session(self::SESSION) === self::REVIEWER ? self::REVIEWER : $own;
@@ -203,7 +218,7 @@ final class RoleSwitch
         ]])->all();
 
         if (self::isReviewer($user)) {
-            $options[self::REVIEWER] = ['label' => 'Reviewer', 'about' => RoleLook::about(self::REVIEWER), 'url' => route('seed.reviews.index')];
+            $options[self::REVIEWER] = ['label' => 'Reviewer', 'about' => RoleLook::about(self::REVIEWER), 'url' => self::reviewsUrl($user)];
         }
 
         return $options ?: ['' => ['label' => 'No role', 'about' => '', 'url' => route('dashboard')]];

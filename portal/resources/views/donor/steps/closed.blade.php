@@ -1,0 +1,1 @@
+<x-donor.next label="Closed" title="Someone else leads for NIMR" text="You are on their team. Their application is on My grants."><x-donor.button kind="white" :href="route('my-grants')" arrow>Go to My grants</x-donor.button></x-donor.next>

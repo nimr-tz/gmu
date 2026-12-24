@@ -22,6 +22,10 @@ class GmuNotification extends Model
             return $this->related?->button_url;
         }
 
+        if (\App\Support\DonorNotice::is($this->type)) {
+            return $this->related ? \App\Support\DonorNotice::url($this) : null;
+        }
+
         return $this->user ? NotificationLook::url($this->type, $this->user, NotificationLook::subject($this)) : null;
     }
 

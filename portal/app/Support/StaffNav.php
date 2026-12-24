@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Models\Award;
+use App\Models\DonorApplication;
+use App\Models\DonorRequest;
 use App\Models\Seed\SeedApplication;
 use App\Models\User;
 use App\Support\SeedGrant as S;
@@ -43,15 +45,16 @@ final class StaffNav
      */
     public static function applications(User $user): array
     {
-        $running = SeedApplication::with(['call', 'rounds'])->where('pi_id', $user->id)
+        $seed = SeedApplication::with(['call', 'rounds'])->where('pi_id', $user->id)
             ->whereNotIn('status', [...S::CLOSED_STATUSES, S::AWARDED])->latest('id')->get()
-            ->reject(fn (SeedApplication $a) => $a->submissionClosed())
-            ->sortByDesc(fn (SeedApplication $a) => ApplicantView::needsYou($a))->values();
+            ->reject(fn (SeedApplication $a) => $a->submissionClosed())->map(fn (SeedApplication $a) => self::card($a));
+        $donor = DonorNext::mine($user)->filter->isRunning()->map(fn (DonorApplication $a) => self::donorCard($a, $user));
+        $running = $seed->toBase()->concat($donor)->sortByDesc('needs')->values();
 
-        return ['shown' => $running->take(self::SHOWN)->map(fn (SeedApplication $a) => self::card($a)), 'more' => max(0, $running->count() - self::SHOWN)];
+        return ['shown' => $running->take(self::SHOWN), 'more' => max(0, $running->count() - self::SHOWN)];
     }
 
-    /** One application: what is next, who for, and by when. */
+    /** One internal grant application: what is next, who for, and by when. */
     private static function card(SeedApplication $a): array
     {
         $task = ApplicantView::task($a);
@@ -60,12 +63,30 @@ final class StaffNav
         $reviews = ! $task && $label === 'Reviews due' && $date;
 
         return [
-            'application' => $a,
+            'url' => route('seed.applications.show', $a), 'on' => self::opened('seed.applications.*', SeedApplication::class, $a->id), 'reference' => $a->reference,
+            'title' => $a->title ?: 'Untitled concept note', 'status' => $a->statusLabel(), 'tone' => $a->statusTone(), 'step' => $a->trackIndex(), 'steps' => count(S::TRACK),
             'needs'       => $task !== null,
             'next'        => $task ? $task[0] : ($reviews ? $label : ApplicantView::waiting($a)[0]),
             // A returned note may come back after the deadline: then the old date says nothing.
             'date'        => $task ? ($a->isReturned() && Days::isPast($task[1]) ? null : $task[1]) : ($reviews ? $date : null),
         ];
+    }
+
+    private static function donorCard(DonorApplication $a, User $user): array
+    {
+        $next = DonorNext::of($a, $user);
+
+        return ['url' => route('donor.applications.show', $a), 'on' => self::opened('donor.applications.*', DonorApplication::class, $a->id), 'reference' => $a->reference(),
+            'title' => $a->name(), 'status' => $a->statusLabel(), 'tone' => $a->statusTone(), 'step' => $a->step(), 'steps' => count($a->steps()),
+            'needs' => $next['needs'], 'next' => $next['words'], 'date' => $next['more'] ? $a->due_on : null];
+    }
+
+    /** Whether the page they are on is this application's. */
+    private static function opened(string $routes, string $model, int $id): bool
+    {
+        $open = request()->routeIs($routes) ? request()->route('application') : null;
+
+        return ($open instanceof $model ? $open->id : (int) $open) === $id;
     }
 
     /**
@@ -84,10 +105,14 @@ final class StaffNav
         }
 
         $donor = collect(DonorNav::groups($user))->map(fn ($items) => array_map(fn ($i) => [...$i, false], $items));
+        // Proposals and awards from before "I'm applying" show only to those who have some.
         $own = collect($donor['Donor funding (external)'])->reject(fn ($i) => $i[0] === 'Funding calls')->values()->all();
+        $teams = DonorRequest::open()->whereHas('application', fn ($q) => $q->running())->count();
 
         return ['Home' => $home,
-            'Calls' => [...$calls, ['Donor calls', route('calls.index'), 'globe', 'calls.*', null, false]],
+            'Calls' => [...$calls, ['Donor calls', route('calls.index'), 'globe', 'calls.*|donor.apply|donor.tell', null, false],
+                ['Regular calls', route('donor.regular'), 'calendar', 'donor.regular*', null, false],
+                ['Join a team', route('donor.teams'), 'users', 'donor.teams', $teams ?: null, false]],
             'My donor funding' => $own,
             'Resources' => $donor['Resources'] ?? []];
     }

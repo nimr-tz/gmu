@@ -22,6 +22,10 @@ class NotificationLook
     /** Icon, and the icon tile's tone classes. */
     public static function icon(string $type): array
     {
+        if (DonorNotice::is($type)) {
+            return DonorNotice::icon($type);
+        }
+
         return match ($type) {
             'seed_agreement'                       => ['pen-line', 'bg-warn-soft text-warn-ink'],
             'seed_reminder', 'seed_reviews_late', 'seed_conflict', 'seed_returned', 'seed_reopened' => ['clock', 'bg-warn-soft text-warn-ink'],
@@ -117,6 +121,10 @@ class NotificationLook
     /** The page's button words for a stored notification. */
     public static function action(GmuNotification $n, User $user): string
     {
+        if (DonorNotice::is($n->type)) {
+            return DonorNotice::button($n->type);
+        }
+
         return $n->type === 'gmu_message' ? ($n->related?->button_label ?? 'Open') : self::button($n->type, $user, self::subject($n));
     }
 

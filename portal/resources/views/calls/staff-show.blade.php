@@ -1,7 +1,7 @@
 {{--
     A donor call as staff read it, shaped like a seed grant call's page: the band in the donor
     violet (grey once it is over), the facts lifted over it, the call to read, and beside it the
-    one thing they can do: say they are interested, or see what became of that.
+    one thing they can do: say "I'm applying", or go to the application they have.
 --}}
 @php
     use App\Support\DonorLook;
@@ -9,11 +9,8 @@
     $facts = [
         ['Budget', $call->estimated_budget !== null ? DonorLook::shortMoney($call->estimated_budget, $call->currency) : 'Not given', $call->estimated_budget !== null ? DonorLook::money($call->estimated_budget, $call->currency) : null],
         ['Donor', $call->donor?->acronym ?: ($call->donor?->name ?? 'Not recorded'), $call->donor?->acronym ? $call->donor->name : null],
-        ['Theme', $call->theme ?: 'Any', $call->solicitation_number ? 'Solicitation ' . $call->solicitation_number : null],
+        ['From NIMR', $call->applications_allowed ? $call->applications_allowed . ' ' . Str::plural('application', $call->applications_allowed) : 'No limit given', $call->applications_allowed ? 'The most the donor accepts' : null],
     ];
-    $n = $call->interests()->count(); $p = $call->proposals->count();
-    $state = $userInterest ? (['selected' => ['You are on the proposal team', 'ok', 'GMU selected you' . ($userInterest->gmu_notes ? ': ' . $userInterest->gmu_notes : '.')], 'not_selected' => ['Not selected this time', 'neutral', 'GMU did not select you for this team.']][$userInterest->status]
-        ?? ['Waiting on GMU', 'warn', 'GMU reads every one before it selects the team, and tells you by email.']) : null;
 @endphp
 <div class="{{ $over ? 'tint-closed' : 'tint-4' }}">
     <x-staff-band :title="$call->title" :hue="$over ? 'tint-closed' : 'tint-4'" :description="($call->donor?->name ?? 'No donor recorded') . ', posted by GMU on ' . DonorLook::date($call->created_at)">
@@ -59,31 +56,21 @@
         </div>
 
         <div class="flex flex-col gap-4 xl:sticky xl:top-16">
-            @if($state)
-                <section class="rounded-[16px] border border-border bg-card p-5 shadow-xs">
-                    <h2 class="text-[13px] text-muted-foreground">Your interest, sent {{ DonorLook::date($userInterest->created_at) }}</h2>
-                    <p class="mt-2"><x-badge :tone="$state[1]" dot>{{ $state[0] }}</x-badge></p>
-                    <p class="mt-2 text-[13.5px] leading-normal text-gray-700">{{ $state[2] }}</p>
+            @if($mine)
+                <section class="rounded-[16px] border border-tint-line bg-card p-6 shadow-lift">
+                    <h2 class="text-[20px] font-semibold tracking-[-0.015em]">You are applying</h2>
+                    <p class="mb-4 mt-1 text-[14.5px] text-gray-700">{{ $mine->statusLabel() }}@if($mine->due_on && $mine->isRunning()), by {{ $mine->due_on->format('j M Y') }}@endif.</p>
+                    <x-donor.button :href="route('donor.applications.show', $mine)" class="w-full" arrow>Go to my application</x-donor.button>
                 </section>
-            @endif
-            @if($canInterest && (! $userInterest || $userInterest->status === 'pending'))
-                <section class="overflow-hidden rounded-[16px] border border-tint-line bg-card shadow-lift">
-                    <header class="bg-tint px-5 py-4"><h2 class="text-[17px] font-semibold tracking-[-0.015em]">{{ $userInterest ? 'What you wrote' : 'Say you are interested' }}</h2><p class="mt-0.5 text-[13px] text-gray-600">{{ $userInterest ? 'You can still change it until GMU selects the team.' : 'GMU reads every one before it selects the proposal team.' }}</p></header>
-                    <form method="POST" action="{{ route('calls.interest', $call) }}" class="flex flex-col gap-4 border-t border-tint-line p-5">
-                        @csrf
-                        <x-field label="Why this call fits your work" name="motivation" required help="At least 50 characters">
-                            <textarea id="motivation" name="motivation" rows="5" class="textarea" required minlength="50">{{ old('motivation', $userInterest?->motivation) }}</textarea>
-                        </x-field>
-                        <x-field label="Relevant experience" name="relevant_experience" required help="Studies, grants or roles that show you can deliver">
-                            <textarea id="relevant_experience" name="relevant_experience" rows="4" class="textarea" required minlength="30">{{ old('relevant_experience', $userInterest?->relevant_experience) }}</textarea>
-                        </x-field>
-                        <button type="submit" class="inline-flex h-11 items-center justify-center rounded-xl bg-primary px-5 text-[14.5px] font-semibold text-white hover:bg-blue-700">{{ $userInterest ? 'Update my interest' : 'Send my interest' }}</button>
-                    </form>
+            @elseif(! $over)
+                <section class="rounded-[16px] border border-tint-line bg-card p-6 shadow-lift">
+                    <h2 class="text-[20px] font-semibold tracking-[-0.015em]">Would you like to apply?</h2>
+                    <p class="mb-4 mt-1 text-[14.5px] leading-normal text-gray-700">{{ $offered ? 'You offered to join a team. Whoever leads tells you either way. You can still lead one yourself.' : 'Lead an application, offer to join a team, or tell us you are in a consortium.' }}</p>
+                    <x-donor.button :href="route('donor.apply', $call)" class="w-full" arrow>I’m applying</x-donor.button>
                 </section>
-            @elseif(! $userInterest)
-                <section class="rounded-[16px] border border-border bg-muted p-5"><h2 class="text-[15px] font-semibold">This call is over</h2><p class="mt-1 text-[13.5px] leading-normal text-gray-700">{{ $call->status === 'archived' ? 'It stays here for the record.' : 'GMU builds the proposal team from those interested, and those selected hear by email.' }}</p></section>
+            @else
+                <section class="rounded-[16px] border border-border bg-muted p-5"><h2 class="text-[15px] font-semibold">This call is over</h2><p class="mt-1 text-[13.5px] leading-normal text-gray-700">It stays here to read. <a href="{{ route('calls.index', ['filter' => 'open']) }}" class="font-medium text-primary hover:underline">See the open calls</a></p></section>
             @endif
-            <p class="px-1 text-[13px] text-muted-foreground">{{ $n ? $n . ' ' . Str::plural('person', $n) . ' interested so far' : 'Nobody has said they are interested yet' }}@if($p) · {{ $p }} {{ Str::plural('proposal', $p) }} registered @endif</p>
         </div>
     </div>
 </div>

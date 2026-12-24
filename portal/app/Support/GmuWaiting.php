@@ -2,8 +2,11 @@
 
 namespace App\Support;
 
+use App\Http\Controllers\DonorFunding\OfficeController;
 use App\Models\Award;
 use App\Models\CallInterest;
+use App\Models\CallTip;
+use App\Models\DonorApplication;
 use App\Models\FoundCall;
 use App\Models\FundingCall;
 use App\Models\Proposal;
@@ -84,7 +87,8 @@ final class GmuWaiting
     /** Donor funding work waiting on GMU: reports, proposals, interest in calls and closeouts. */
     public static function donor(): Collection
     {
-        $rows = collect();
+        // Applications are GMU's own work, a consortium's most of all: no other office sees them here.
+        $rows = auth()->user() && ! auth()->user()->can('manage-donors') ? collect() : self::applying();
         $label = fn (Award $award) => $award->reference() . ' · ' . ($award->donor?->name ?? 'No donor');
 
         Report::with('award.donor:id,name,acronym')
@@ -125,6 +129,25 @@ final class GmuWaiting
                 'when' => 'Ended ' . Days::overdueBy($award->end_date) . ' ' . Str::plural('day', Days::overdueBy($award->end_date)) . ' ago']));
 
         return $rows;
+    }
+
+    /** Applications to donors, and the calls behind them, that wait on GMU (OfficeController::next()). */
+    private static function applying(): Collection
+    {
+        $me = auth()->user();
+        $piles = [DonorApplication::GMU => 'panel', DonorApplication::REVIEWING => 'comments', DonorApplication::CHECKING => 'version', DonorApplication::APPROVED => 'letter', DonorApplication::PART_CHECK => 'part'];
+        $all = DonorApplication::with(['lead', 'nextLead', 'call.donor', 'people.user', 'files', 'reviews.comments', 'reviews.reviewer', 'request'])->running()->get();
+        $row = fn ($pile, $model, $title, $meta, $url, $action, $date, $late) => ['part' => 'donor', 'pile' => $pile, 'model' => $model, 'title' => $title, 'meta' => $meta, 'url' => $url,
+            'action' => $action, 'date' => $date, 'late' => $late, 'when' => null];
+
+        return CallTip::with('user')->where('status', 'waiting')->oldest('answer_by')->get()->toBase()
+            ->map(fn (CallTip $t) => $row('told', $t, $t->host(), 'From ' . $t->user->name, route('donor.tips.index'), 'Check the call', $t->answer_by, Days::isPast($t->answer_by)))
+            ->concat($all->reject(fn (DonorApplication $a) => ($me && $a->involves($me)) || ! OfficeController::waitsOnGmu($a))->toBase()
+                ->map(fn (DonorApplication $a) => $row($a->needs_lead_at || $a->lead_unchecked_at ? 'newlead' : $piles[$a->status], $a, $a->name(), $a->reference() . ' · ' . $a->lead->name,
+                    route('donor.proposals.show', $a), OfficeController::next($a), $a->due_on, $a->isLate())))
+            ->concat(FundingCall::whereNotNull('applications_allowed')->whereNull('leads_to_drcp_at')->whereIn('id', $all->pluck('funding_call_id')->filter())->get()->toBase()
+                ->filter(fn (FundingCall $c) => $c->hasTooMany() && ! ($me && $all->where('funding_call_id', $c->id)->contains(fn ($a) => $a->involves($me))))
+                ->map(fn (FundingCall $c) => $row('leads', $c, $c->title, $c->reference(), route('donor.calls.applying', $c), 'Bring them together', $c->deadline, false)));
     }
 
     /** Calls the finder found, for GMU to post or dismiss, while the finder is switched on; closing soonest first. */

@@ -62,7 +62,7 @@ class CallsController extends Controller
         }
         $calls  = $query->orderBy('deadline')->paginate(15)->withQueryString();
         $donors = Donor::orderBy('name')->get();
-        $mine   = CallInterest::where('user_id', auth()->id())->whereIn('funding_call_id', $calls->pluck('id'))->pluck('status', 'funding_call_id');
+        $mine   = \App\Models\DonorApplication::where('lead_id', auth()->id())->running()->whereIn('funding_call_id', $calls->pluck('id'))->pluck('id', 'funding_call_id');
 
         return view('calls.index', compact('calls', 'donors', 'counts', 'mine') + \App\Services\CallFinder::forGmu(auth()->user()));
     }
@@ -97,6 +97,7 @@ class CallsController extends Controller
             'link'                => 'nullable|url:http,https|max:500',
             'estimated_budget'    => 'nullable|numeric|min:0',
             'currency'            => 'required|string|max:10',
+            'applications_allowed' => 'nullable|integer|between:1,50',
             'open_date'           => 'nullable|date',
             'deadline'            => 'required|date|after:today',
             'initiation_type'     => 'required|in:gmu_posted,researcher_initiated',
@@ -135,7 +136,13 @@ class CallsController extends Controller
 
         $userInterest = $call->interests->firstWhere('user_id', auth()->id());
 
-        return view('calls.show', compact('call', 'userInterest', 'canSeeInterests'));
+        // Their own application or offer to it; GMU sees how many are applying (donor/calls/{call}/who-is-applying).
+        $applying = \App\Models\DonorApplication::with('people')->where('funding_call_id', $call->id)->where('status', '!=', 'closed')->get();
+        $mine = $applying->first(fn ($a) => $a->includes(auth()->user()));
+        $offered = \App\Models\DonorPerson::where('funding_call_id', $call->id)->where('user_id', auth()->id())->where('state', 'offered')->exists();
+        $leading = $applying->where('route', 'lead')->count();
+
+        return view('calls.show', compact('call', 'userInterest', 'canSeeInterests', 'mine', 'offered', 'leading'));
     }
 
     public function edit(FundingCall $call)
@@ -160,6 +167,7 @@ class CallsController extends Controller
             'link'                => 'nullable|url:http,https|max:500',
             'estimated_budget'    => 'nullable|numeric|min:0',
             'currency'            => 'required|string|max:10',
+            'applications_allowed' => 'nullable|integer|between:1,50',
             'open_date'           => 'nullable|date',
             'deadline'            => 'required|date',
             'initiation_type'     => 'required|in:gmu_posted,researcher_initiated',

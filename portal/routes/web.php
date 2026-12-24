@@ -30,6 +30,7 @@ use App\Http\Controllers\Admin\UsersController;
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\EmailContactsController;
 use App\Http\Controllers\Admin\EmailsController;
+use App\Http\Controllers\DonorFunding;
 use App\Http\Controllers\SeedGrant;
 use Illuminate\Support\Facades\Route;
 
@@ -180,6 +181,76 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware('feature:external_grants')->group(function () {
         Route::get('/analytics',  [AnalyticsController::class,  'index'])->name('analytics')
             ->middleware('role:coordinator,planning_officer,finance_officer');
+
+        // Applying for donor funding (the owner, 24 Dec 2026): App\Services\DonorFunding\Applying owns every step.
+        Route::prefix('donor')->name('donor.')->group(function () {
+            Route::controller(DonorFunding\ApplyController::class)->group(function () {
+                Route::get('tell-gmu', 'tell')->name('tell');
+                Route::post('tell-gmu', 'storeTell')->name('tell.store');
+                Route::get('calls/{call}/apply', 'create')->name('apply');
+                Route::post('calls/{call}/apply', 'store')->name('apply.store');
+                Route::get('teams', 'teams')->name('teams');
+                Route::post('teams/{need}', 'offer')->name('teams.offer');
+                Route::get('regular-calls', 'regular')->name('regular');
+                Route::post('regular-calls', 'storeRegularCall')->name('regular.store');
+                Route::delete('regular-calls/{regular}', 'destroyRegularCall')->name('regular.destroy');
+                Route::post('regular-calls/{regular}/watch', 'watch')->name('regular.watch');
+                Route::get('regular-calls/{regular}/apply', 'createRegular')->name('regular.apply');
+                Route::post('regular-calls/{regular}/apply', 'storeRegular')->name('regular.apply.store');
+            });
+            Route::controller(DonorFunding\ApplicationsController::class)->prefix('applications/{application}')->name('applications.')->group(function () {
+                Route::get('/', 'show')->name('show');
+                Route::get('time', 'time')->name('time');
+                Route::post('ask', 'ask')->name('ask');
+                Route::post('ask/answer', 'answerAsk')->name('ask.answer');
+                Route::post('need', 'need')->name('need');
+                Route::post('people/{person}', 'pick')->name('pick');
+                Route::post('draft', 'draft')->name('draft');
+                Route::post('hand-over', 'handOver')->name('hand-over');
+                Route::post('hand-over/answer', 'answerHandOver')->name('hand-over.answer');
+                Route::patch('details', 'details')->name('details');
+                Route::post('files', 'upload')->name('files.store');
+                Route::get('files/{file}', 'download')->name('files.show');
+                Route::get('everything', 'everything')->name('everything');
+                Route::post('send', 'send')->name('send');
+                Route::post('answers', 'answers')->name('answers');
+                Route::post('applied', 'applied')->name('applied');
+            });
+            Route::controller(DonorFunding\OfficeController::class)->group(function () {
+                Route::get('told-us', 'tips')->name('tips.index');
+                Route::post('told-us/{tip}', 'answerTip')->name('tips.answer');
+                Route::get('calls/{call}/who-is-applying', 'call')->name('calls.applying');
+                Route::post('calls/{call}/invite', 'invite')->name('calls.invite');
+                Route::post('calls/{call}/to-drcp', 'toDrcp')->name('calls.to-drcp');
+                Route::post('calls/{call}/lead', 'settle')->name('calls.settle');
+                Route::get('proposals', 'index')->name('proposals.index');
+                Route::prefix('proposals/{application}')->name('proposals.')->group(function () {
+                    Route::get('/', 'show')->name('show');
+                    Route::post('reviewers', 'reviewers')->name('reviewers');
+                    Route::post('reviewers/{review}/replace', 'replace')->name('replace');
+                    Route::post('reviewers/{review}/remind', 'remind')->name('remind');
+                    Route::post('comments', 'comments')->name('comments');
+                    Route::post('back', 'back')->name('back');
+                    Route::post('up', 'up')->name('up');
+                    Route::post('letter', 'letter')->name('letter');
+                    Route::post('hand-out', 'handOut')->name('hand-out');
+                    Route::post('part', 'part')->name('part');
+                    Route::post('lead-checked', 'leadChecked')->name('lead-checked');
+                    Route::post('suggest', 'suggest')->name('suggest');
+                });
+            });
+            Route::controller(DonorFunding\ReviewsController::class)->prefix('reviews')->name('reviews.')->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::get('{review}', 'show')->name('show');
+                Route::post('{review}', 'save')->name('save');
+                Route::post('{review}/cannot', 'cannot')->name('cannot');
+            });
+            Route::controller(DonorFunding\ApprovalsController::class)->prefix('approvals')->name('approvals.')->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::post('/', 'approve')->name('approve');
+                Route::post('calls/{call}/lead', 'settle')->name('settle');
+            });
+        });
 
         Route::resource('calls', CallsController::class);
         Route::get('calls/{call}/document',       [CallsController::class, 'downloadDocument'])->name('calls.document');

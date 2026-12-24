@@ -62,7 +62,8 @@ class EmptyAndNotYourTurnTest extends TestCase
         $this->assertStringNotContainsString('Step ', $empty);
         $this->assertStringContainsString(route('my-grants'), $empty);
         $this->assertStringContainsString('Donor calls', $empty);
-        $this->assertStringContainsString('My proposals', $empty);
+        $this->assertStringContainsString('Regular calls', $empty);
+        $this->assertStringContainsString('Join a team', $empty);
         $this->assertStringNotContainsString('My awards', $empty);
         $this->assertStringNotContainsString('My reports', $empty);
 

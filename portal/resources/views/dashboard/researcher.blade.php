@@ -31,7 +31,7 @@
         </div>
     @elseif($awards->isEmpty())
         <x-staff-empty icon="file-text" title="You have not applied for anything yet">
-            An internal grant starts with a short concept note. For donor funding, open a call and say you are interested; GMU builds the team.
+            An internal grant starts with a short concept note. For donor funding, open a call and choose “I’m applying”.
             <x-slot:action>
                 <a href="{{ route('seed.calls.index') }}" class="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-[14px] font-semibold text-white hover:bg-blue-700">See the internal grant calls<x-icon name="arrow-right" class="size-4" /></a>
                 <a href="{{ route('calls.index') }}" class="inline-flex h-11 items-center rounded-xl border border-input px-5 text-[14px] font-medium hover:bg-muted">See donor calls</a>

@@ -58,6 +58,14 @@ Schedule::command('gmu:send-deadline-reminders')
     ->when($external)
     ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/deadline-reminders.log'));
 
+// Donor applications: a reminder three days before a step is due, and once when it is late; regular
+// calls two months before they open.
+Schedule::command('gmu:donor-dates')
+    ->dailyAt('07:10')
+    ->timezone('Africa/Dar_es_Salaam')
+    ->when($external)
+    ->appendOutputTo(config('logging.scheduler_output') ?: storage_path('logs/donor-dates.log'));
+
 // Weekly management digest every Monday at 08:00 EAT to coordinators and planning officers.
 Schedule::command('gmu:send-weekly-digest')
     ->weeklyOn(1, '08:00')

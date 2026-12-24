@@ -12,7 +12,6 @@
 --}}
 
 @php
-    use App\Support\SeedGrant as S;
     $first = $calls->first();
     $n = $calls->count();
     $parts = $calls->countBy('part');
@@ -90,8 +89,8 @@
 
         {{-- Their own, as a ring on the eight steps --}}
         @if($own)
-            @php $a = $own['application']; $step = $a->trackIndex() + 1; $steps = count(S::TRACK); @endphp
-            <a href="{{ route('seed.applications.show', $a) }}" class="group flex items-center gap-5 rounded-[18px] border border-border bg-card px-6 py-6 shadow-lift transition-shadow hover:shadow-pop lg:flex-col lg:justify-center lg:gap-3.5 lg:text-center">
+            @php $step = $own['step'] + 1; $steps = $own['steps']; @endphp
+            <a href="{{ $own['url'] }}" class="group flex items-center gap-5 rounded-[18px] border border-border bg-card px-6 py-6 shadow-lift transition-shadow hover:shadow-pop lg:flex-col lg:justify-center lg:gap-3.5 lg:text-center">
                 <span class="relative block size-[108px] shrink-0">
                     <svg viewBox="0 0 36 36" class="size-full -rotate-90" aria-hidden="true">
                         @for($i = 0; $i < $steps; $i++)<circle cx="18" cy="18" r="15.5" fill="none" stroke-width="3.4" pathLength="100" stroke-dasharray="{{ 100 / $steps - 2.4 }} 100" stroke-dashoffset="-{{ $i * 100 / $steps }}" class="{{ $i + 1 < $step ? 'stroke-pass' : ($i + 1 === $step ? 'stroke-primary' : 'stroke-gray-200') }}" />@endfor
@@ -99,11 +98,19 @@
                     <span class="absolute inset-0 flex flex-col items-center justify-center leading-none"><b class="text-[28px] font-semibold tracking-[-0.03em] tabular-nums">{{ $step }}</b><span class="mt-1 text-[11.5px] text-muted-foreground">of {{ $steps }}</span></span>
                 </span>
                 <span class="min-w-0 text-[13.5px] leading-snug text-muted-foreground">
-                    <b class="block text-[15px] font-semibold text-foreground">Yours: {{ $a->statusLabel() }}</b>
-                    <span class="mt-0.5 line-clamp-2">{{ $a->title ?: 'Untitled concept note' }}</span>
+                    <b class="block text-[15px] font-semibold text-foreground">Yours: {{ $own['status'] }}</b>
+                    <span class="mt-0.5 line-clamp-2">{{ $own['title'] }}</span>
                     <span class="mt-2 inline-block rounded-md px-2 py-0.5 text-[12.5px] font-medium {{ $own['needs'] ? 'bg-warn-soft text-warn-ink' : 'bg-gray-100 text-gray-700' }}">{{ $own['next'] }}{{ $own['date'] ? ' ' . $own['date']->format('j M Y') : '' }}</span>
                     @if($mine['shown']->count() + $mine['more'] > 1)<span class="mt-1.5 block text-[12.5px]">and {{ $mine['shown']->count() + $mine['more'] - 1 }} more on My grants</span>@endif
                 </span>
+            </a>
+        @elseif($donor)
+            {{-- Donor calls start with what staff see and hear: a way to tell GMU --}}
+            <a href="{{ route('donor.tell') }}" class="group flex flex-col items-start justify-center gap-1.5 rounded-[18px] border border-border bg-card px-6 py-6 shadow-lift transition-shadow hover:shadow-pop">
+                <span class="mb-1 grid size-11 place-items-center rounded-xl bg-violet-100 text-violet-700"><x-icon name="globe" class="size-6" /></span>
+                <b class="text-[18px] font-semibold tracking-[-0.015em]">Seen a call that isn’t here?</b>
+                <span class="text-[14px] leading-snug text-muted-foreground">Send GMU the link, or tell us you are in a consortium.</span>
+                <span class="mt-1.5 inline-flex items-center gap-1 text-[14px] font-semibold text-primary group-hover:underline">Tell GMU about it<x-icon name="arrow-right" class="size-3.5" /></span>
             </a>
         @else
             <a href="{{ route('seed.calls.index') }}" class="group flex flex-col items-start justify-center gap-1.5 rounded-[18px] border border-border bg-card px-6 py-6 shadow-lift transition-shadow hover:shadow-pop">
@@ -114,6 +121,14 @@
             </a>
         @endif
     </div>
+
+    @if($donor && $own)
+        <a href="{{ route('donor.tell') }}" class="group flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[16px] border border-border bg-card px-5 py-4 transition-colors hover:bg-muted">
+            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-700"><x-icon name="globe" class="size-5" /></span>
+            <span class="min-w-0 flex-[1_1_260px]"><b class="block text-[15.5px] font-semibold tracking-[-0.01em]">Seen a call that isn’t here?</b><span class="text-[14px] text-muted-foreground">Send GMU the link, or tell us you are in a consortium.</span></span>
+            <span class="inline-flex items-center gap-1 text-[14px] font-semibold text-primary group-hover:underline">Tell GMU about it<x-icon name="arrow-right" class="size-3.5" /></span>
+        </a>
+    @endif
 
     {{-- Every open call, by date --}}
     @if($n > 1)

@@ -20,7 +20,7 @@ class FundingCall extends Model
         'title', 'donor_id', 'posted_by', 'description', 'theme', 'eligibility',
         'solicitation_number', 'link', 'estimated_budget', 'currency', 'open_date', 'deadline',
         'initiation_type', 'status', 'call_document',
-        'exchange_rate', 'base_estimated_budget',
+        'exchange_rate', 'base_estimated_budget', 'applications_allowed',
     ];
 
     /** Indicative budget => reporting-currency equivalent (finding M3). */
@@ -31,11 +31,24 @@ class FundingCall extends Model
         'open_date' => 'date',
         'estimated_budget' => 'decimal:2',
         'base_estimated_budget' => 'decimal:2',
+        'leads_invited_at' => 'datetime',
+        'leads_to_drcp_at' => 'datetime',
     ];
 
     public function donor() { return $this->belongsTo(Donor::class); }
     public function postedBy() { return $this->belongsTo(User::class, 'posted_by'); }
     public function interests() { return $this->hasMany(CallInterest::class); }
+    public function applications() { return $this->hasMany(DonorApplication::class); }
+
+    /** Those leading an application to it now; a consortium is only GMU's to know. */
+    public function leads() { return $this->applications()->where('route', 'lead')->where('status', '!=', DonorApplication::CLOSED); }
+
+    /** More people want to lead than the donor accepts from NIMR. */
+    public function hasTooMany(): bool
+    {
+        return $this->applications_allowed !== null && $this->leads()->count() > $this->applications_allowed;
+    }
+
     public function proposals() { return $this->hasMany(Proposal::class); }
 
     /** The call's portal reference, "FC-2026-014": the year it was recorded and its number. */

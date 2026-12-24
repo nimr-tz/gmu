@@ -2,6 +2,9 @@
 
 namespace App\Support;
 
+use App\Http\Controllers\DonorFunding\ApprovalsController;
+use App\Http\Controllers\DonorFunding\OfficeController;
+use App\Models\DonorApplication;
 use App\Models\Proposal;
 use App\Models\Report;
 use App\Models\User;
@@ -39,13 +42,24 @@ final class DonorNav
         if (! $approver) {
             $donor[] = ['Funding calls', route('calls.index'), 'globe', 'calls.*', $gmu ? GmuWaiting::found()->count() ?: null : null];
         }
+        if ($gmu) {
+            $waiting = DonorApplication::with(['people', 'reviews'])->running()->get()->filter(fn ($a) => ! $a->involves($user) && OfficeController::waitsOnGmu($a))->count();
+            $donor[] = ['Proposals', route('donor.proposals.index'), 'file-text', 'donor.proposals.*|donor.calls.*|donor.tips.*', $waiting ?: null];
+            $donor[] = ['Regular calls', route('donor.regular'), 'calendar', 'donor.regular*', null];
+        }
         if ($approver) {
-            $toClear = Proposal::where('status', 'approved')->with('approvals')
-                ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])
-                ->get()->filter(fn ($p) => DonorLook::awaiting($p) === $role)->count();
-            $donor[] = ['Proposals to clear', route('proposals.index', ['stage' => 'clearance']), 'file-text', 'proposals.*', $toClear ?: null];
-        } elseif ($role !== 'finance_officer') {
-            $donor[] = [$staff ? 'My proposals' : 'Proposals', route('proposals.index'), 'file-text', 'proposals.*', null];
+            $waiting = ApprovalsController::waiting($user)->count() + ApprovalsController::toSettle($user)->count();
+            $donor[] = ['Donor approvals', route('donor.approvals.index'), 'shield-check', 'donor.approvals.*', $waiting ?: null];
+        }
+        // Proposals from before "I'm applying" (24 Dec 2026): listed only while there are some that are not awards yet.
+        $earlier = $role === 'finance_officer' ? collect() : Proposal::where('status', '!=', 'withdrawn')->whereDoesntHave('award')
+            ->when($staff, fn ($q) => $q->where(fn ($q) => $q->where('lead_pi_id', $user->id)->orWhereHas('teamMembers', fn ($t) => $t->where('user_id', $user->id))))
+            ->when($approver, fn ($q) => $q->where('status', 'approved'))->with('approvals')->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->where('status', 'approved')])->get();
+        if ($approver) {
+            $earlier = $earlier->filter(fn ($p) => DonorLook::awaiting($p) === $role);
+        }
+        if ($earlier->isNotEmpty() || request()->routeIs('proposals.*')) {
+            $donor[] = ['Earlier proposals', route('proposals.index', $approver ? ['stage' => 'clearance'] : []), 'layers', 'proposals.*', $approver ? $earlier->count() ?: null : null];
         }
         // Staff see My awards and My reports once they lead or work on an award (or while on one of
         // those pages): before that both are empty.

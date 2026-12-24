@@ -64,7 +64,7 @@ class Notifier
             'new_call',
             'New funding call: ' . $call->title,
             sprintf(
-                '%s has opened a call closing %s (%s). Express your interest through the portal if you intend to apply.',
+                '%s has opened a call closing %s (%s). If you would like to apply, open the call and choose “I’m applying”.',
                 $call->donor?->name ?? 'A donor',
                 $call->deadline?->format('j M Y'),
                 Days::describe($call->deadline)

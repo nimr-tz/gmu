@@ -303,10 +303,10 @@ class DonorFundingPagesTest extends TestCase
 
         // Donor calls: the open ones first, and what they said about each.
         $open = FundingCall::where('status', 'open')->whereDate('deadline', '>=', today())->orderBy('deadline')->first();
-        \App\Models\CallInterest::updateOrCreate(['funding_call_id' => $open->id, 'user_id' => $lead->id], ['motivation' => str_repeat('It fits my work. ', 5), 'relevant_experience' => str_repeat('Two trials led. ', 4), 'status' => 'pending']);
-        $page = $this->actingAs($lead)->get(route('calls.index'))->assertOk()->assertSee('You are interested: waiting on GMU');
+        $mine = app(\App\Services\DonorFunding\Applying::class)->lead($lead, $open);
+        $page = $this->actingAs($lead)->get(route('calls.index'))->assertOk()->assertSee('You are applying');
         $this->assertSame($open->id, $page->viewData('calls')->first()->id);
-        $this->actingAs($lead)->get(route('calls.show', $open))->assertOk()->assertSee('Update my interest');
+        $this->actingAs($lead)->get(route('calls.show', $open))->assertOk()->assertSee(route('donor.applications.show', $mine))->assertDontSee('interest');
     }
 
     public function test_the_home_page_shows_both_parts_for_gmu_and_staff(): void

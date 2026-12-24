@@ -1,0 +1,13 @@
+{{-- One call a colleague told GMU about: post it, or say why not. Expects $tip and $calls (the open ones); $lift for the first on a page. --}}
+@php $bag = 'tip' . $tip->id; @endphp
+<section class="rounded-[16px] border border-border bg-card p-6 {{ $lift ?? false ? 'shadow-lift' : '' }}" x-data="{ how: @js(old('posted') !== null && $errors->{$bag}->any() ? old('posted') : null) }">
+    <div class="flex flex-wrap items-start justify-between gap-4"><div class="min-w-0"><h2 class="text-[19px] font-semibold tracking-[-0.015em]">{{ $tip->host() }}</h2><p class="break-all text-[14px]"><a href="{{ $tip->link }}" target="_blank" rel="noopener noreferrer" class="font-medium text-primary hover:underline">{{ $tip->link }}</a></p><p class="mt-1 text-[14px] text-muted-foreground">From {{ $tip->user->name }}, {{ $tip->created_at->format('j M Y') }}. <span class="{{ App\Support\Days::isPast($tip->answer_by) ? 'font-semibold text-danger-ink' : '' }}">Answer by {{ $tip->answer_by->format('j M Y') }}</span></p></div>
+        <x-donor.button kind="plain" :href="$tip->link" target="_blank" rel="noopener noreferrer" icon="external-link">Read the call</x-donor.button></div>
+    <div class="mt-4 flex flex-wrap gap-2.5" x-show="how === null"><x-donor.button hue="office" :href="route('calls.create', ['link' => $tip->link])">Post this call</x-donor.button><x-donor.button kind="plain" type="button" x-on:click="how = '1'">I have posted it</x-donor.button><x-donor.button kind="plain" type="button" x-on:click="how = '0'">Don’t post it</x-donor.button></div>
+    <form method="POST" action="{{ route('donor.tips.answer', $tip) }}" class="mt-4 flex max-w-[620px] flex-col gap-3" x-show="how !== null" x-cloak>@csrf<input type="hidden" name="posted" :value="how">
+        <div x-show="how === '1'"><label for="call{{ $tip->id }}" class="mb-1.5 block text-[14px] font-semibold">Which call is it?</label><select id="call{{ $tip->id }}" name="funding_call_id" class="select h-[46px] text-[15px]" x-bind:disabled="how !== '1'"><option value="">Choose the call</option>@foreach($calls as $c)<option value="{{ $c->id }}">{{ $c->title }}</option>@endforeach</select></div>
+        <div x-show="how === '0'"><x-donor.input name="answer" :id="'answer' . $tip->id" :bag="$bag" type="area" label="Why not?" :help="$tip->user->name . ' reads this.'" /></div>
+        @if($errors->{$bag}->has('funding_call_id'))<span class="error-text">{{ $errors->{$bag}->first('funding_call_id') }}</span>@endif
+        <div class="flex gap-2.5"><x-donor.button hue="office">Tell {{ $tip->user->name }}</x-donor.button><x-donor.button kind="plain" type="button" x-on:click="how = null">Cancel</x-donor.button></div>
+    </form>
+</section>

@@ -33,7 +33,7 @@
         </x-field>
         @if(! $found)
         <x-field label="Donor’s page for this call" name="link" class="sm:col-span-2" help="A full web address, starting with https://">
-            <input id="link" type="url" name="link" class="input" value="{{ old('link', $call?->link) }}" maxlength="500" placeholder="https://" @error('link') aria-invalid="true" @enderror>
+            <input id="link" type="url" name="link" class="input" value="{{ old('link', $call?->link ?? request('link')) }}" maxlength="500" placeholder="https://" @error('link') aria-invalid="true" @enderror>
         </x-field>
         @endif
         <x-field label="Description" name="description" class="sm:col-span-2">
@@ -61,6 +61,9 @@
             </select>
         </x-field>
         @endif
+        <x-field label="Applications from NIMR" name="applications_allowed" help="How many the donor accepts. Leave blank if there is no limit">
+            <input id="applications_allowed" type="number" min="1" max="50" name="applications_allowed" class="input font-mono text-[13px]" value="{{ old('applications_allowed', $call?->applications_allowed ?? ($found?->per_institution === 'limited' ? ($found->per_institution_count ?: 1) : null)) }}">
+        </x-field>
         <x-field label="Solicitation number" name="solicitation_number">
             <input id="solicitation_number" name="solicitation_number" class="input font-mono text-[13px]" value="{{ old('solicitation_number', $call?->solicitation_number ?? $found?->reference) }}" maxlength="100">
         </x-field>

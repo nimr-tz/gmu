@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\DonorFunding\ApprovalsController as DonorApprovals;
+use App\Http\Controllers\SeedGrant\ApprovalsController;
 use App\Models\Award;
 use App\Models\ComplianceCalendar;
 use App\Models\EthicsRenewal;
@@ -39,7 +41,7 @@ class DashboardController extends Controller
         $user = auth()->user();
 
         if (\App\Support\RoleSwitch::startsAtReviews($user)) {
-            return redirect()->route('seed.reviews.index');
+            return redirect()->to(\App\Support\RoleSwitch::reviewsUrl($user));
         }
 
         // The System administrator has no grant pages: People and roles is their home.
@@ -50,6 +52,10 @@ class DashboardController extends Controller
         // Staff: what is happening in the portal, theirs or not; their own work is on My grants.
         if (StaffNav::isStaff($user)) {
             return $this->staff($user);
+        }
+
+        if (config('gmu.external_grants') && in_array($level = ApprovalsController::levelFor($user), ['drcp', 'dg'], true)) {
+            return $this->approver($user, $level);
         }
 
         return config('gmu.external_grants')
@@ -74,6 +80,7 @@ class DashboardController extends Controller
 
         return view('dashboard.staff', [
             'user'     => $user,
+            'donor'    => StaffDesk::donor(),
             'calls'    => $calls,
             'timeline' => StaffDesk::timeline($calls),
             'mine'     => StaffNav::applications($user),
@@ -81,6 +88,16 @@ class DashboardController extends Controller
             'news'     => StaffDesk::news(),
             'funded'   => StaffDesk::funded(),
         ]);
+    }
+
+    /** The DRCP and the Director General: only what waits for their approval, from both parts. */
+    private function approver(User $user, string $level)
+    {
+        $internal = SeedApplication::with(['pi:id,name', 'budgetItems', 'call:id,title'])->where('status', ApprovalsController::QUEUE_STATUS[$level])
+            ->where('pi_id', '!=', $user->id)->oldest('updated_at')->get();
+
+        return view('dashboard.approver', ['level' => $level, 'internal' => $internal,
+            'donor' => DonorApprovals::waiting($user), 'settle' => DonorApprovals::toSettle($user)]);
     }
 
     // ── GMU and the office roles ─────────────────────────────────────────────
@@ -222,11 +239,12 @@ class DashboardController extends Controller
             ->where('lead_pi_id', $user->id)->where('status', '!=', 'withdrawn')
             ->whereDoesntHave('award', fn ($q) => $q->where('status', 'active')) // shown as an award instead
             ->latest('id')->get()->map(fn (Proposal $p) => StaffDesk::donorRow($p));
-        $rows = $seed->concat($donor)->sortBy(fn ($row) => $row['needs'] ? 0 : ($row['over'] ? 2 : 1))->values();
+        $applying = \App\Support\DonorNext::mine($user)->map(fn ($a) => \App\Support\DonorNext::row($a, $user));
+        $rows = $seed->toBase()->concat($applying)->concat($donor)->sortBy(fn ($row) => $row['needs'] ? 0 : ($row['over'] ? 2 : 1))->values();
 
         // What else they could apply to: not the seed grant calls they are already in.
         $in = $seed->map(fn ($row) => $row['application']->seed_call_id)->all();
-        $calls = StaffDesk::openCalls()->reject(fn ($c) => $c['part'] === 'seed' && in_array($c['id'], $in, true))->take(3)->values();
+        $calls = StaffDesk::openCalls()->reject(fn ($c) => ($c['part'] === 'seed' && in_array($c['id'], $in, true)) || ($c['part'] === 'donor' && $applying->contains('call', $c['id'])))->take(3)->values();
 
         return view('dashboard.researcher', [
             'user'         => $user,

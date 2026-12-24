@@ -15,7 +15,9 @@
     $home = request()->routeIs('seed.reviews.index');
 
     // The entries below the card: label, link, icon, whether it is the page they are on, count.
+    $donor = \App\Support\RoleSwitch::donorReviews(auth()->user())->get();
     $entries = array_filter([
+        $donor->isNotEmpty() ? ['Donor proposals', route('donor.reviews.index'), 'globe', request()->routeIs('donor.reviews.*'), $donor->whereNull('sent_at')->count()] : null,
         $done ? ['Reviewed', route('seed.reviews.done'), 'check-circle', in_array($here, $done, true) || request()->routeIs('seed.reviews.done'), count($done)] : null,
         ['Reviewer declaration', route('seed.reviews.agreement'), 'shield-check', request()->routeIs('seed.reviews.agreement'), null],
     ]);
