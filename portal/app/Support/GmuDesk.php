@@ -36,7 +36,7 @@ final class GmuDesk
         'ranking'    => ['approval', 'Sign off recommended', 'Ticked best first, as far as each call’s money goes', 'list-ordered', 'ladder'],
         'agreement'  => ['approval', 'Issue agreements', 'Approved, and waiting for the grant agreement', 'file-text', 'papers'],
         'signed'     => ['approval', 'Upload signed copies', 'Accepted online, and the signed copy is still to file', 'upload', 'papers'],
-        'found'      => ['donor', 'Check found calls', 'Found by the call finder. Staff see nothing until GMU posts it', 'globe', 'found'],
+        'found'      => ['donor', 'Check found calls', 'From the daily search. Read, check, then post', 'globe', 'found'],
         'chase'      => ['donor', 'Chase late reports', 'The lead PI has not sent the report', 'bell', 'calendar'],
         'report'     => ['donor', 'Review reports', 'Check the report before it goes to the donor', 'eye', 'calendar'],
         'send'       => ['donor', 'Send reports to donors', 'Checked and ready to go', 'send', 'calendar'],

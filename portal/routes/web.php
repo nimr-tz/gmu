@@ -171,6 +171,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('upload',              'upload')->name('upload');
         Route::get('{foundCall}',          'show')->whereNumber('foundCall')->name('show');
         Route::post('{foundCall}',         'post')->whereNumber('foundCall')->name('post');
+        Route::post('{foundCall}/check',   'check')->whereNumber('foundCall')->name('check');
         Route::post('{foundCall}/dismiss', 'dismiss')->whereNumber('foundCall')->name('dismiss');
     });
 
