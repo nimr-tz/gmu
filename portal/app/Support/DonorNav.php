@@ -16,7 +16,7 @@ final class DonorNav
 {
     /** Group marks: the small square before each heading. */
     public const MARKS = [
-        'Seed grant (internal)'    => 'bg-primary',
+        'Internal grants'          => 'bg-primary',
         'Donor funding (external)' => 'bg-violet-500',
         'Resources'                => 'bg-sky-500',
         'Insight'                  => 'bg-pink-500',

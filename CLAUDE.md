@@ -99,6 +99,7 @@ New pages should follow one of these:
 
 ## Words, numbers and dates
 
+- Say **"internal grant"**, never "seed grant", in anything people read (the owner, 24 Dec 2026): not every internal grant will be a seed grant. A call's own title may still say "Seed Grant". Code names, routes and file paths (`SeedGrant`, `seed.*`, `/seed-grant/…`) stay as they are.
 - Status names come only from `SeedGrant::STATUS_LABELS`, and colours only from `STATUS_TONES`, through `$application->statusLabel()` and `statusTone()`: a draft GMU returned at screening reads `SeedGrant::RETURNED_LABEL` ("Returned for correction"), in amber. Never write a status label by hand in a view.
 - Money: `SeedGrant::tzs($amount)` gives `TZS 2,500,000`. Budget tables show whole shillings with thousands separators.
 - Dates: `j M Y` (`4 Nov 2026`), and `j M Y H:i` when the time matters. Don't use `d M Y` in new work. Use relative time (`diffForHumans`) only beside an absolute date, never alone for a deadline.

@@ -45,7 +45,7 @@ class SeedApplication extends Model
 
     public function auditLabel(): string
     {
-        return 'Seed grant ' . $this->reference;
+        return 'Internal grant ' . $this->reference;
     }
 
     // ── Relations ───────────────────────────────────────────────────────────

@@ -32,7 +32,7 @@ final class StaffDesk
         $m = fn ($n) => rtrim(rtrim(number_format($n / 1e6, 1), '0'), '.') . 'M';
 
         $seed = SeedCall::where('status', 'open')->get()->filter->acceptingConceptNotes()->map(fn (SeedCall $c) => [
-            'id' => $c->id, 'part' => 'seed', 'title' => $c->title, 'by' => 'NIMR seed grant', 'code' => $c->code,
+            'id' => $c->id, 'part' => 'seed', 'title' => $c->title, 'by' => 'NIMR internal grant', 'code' => $c->code,
             'money' => 'TZS ' . $m($c->min_amount) . ' to ' . $m($c->max_amount) . ' each', 'about' => $c->summary,
             'closes' => $c->conceptClosesAt(), 'what' => 'Concept notes close', 'hue' => $c->tintClass(), 'url' => route('seed.calls.show', $c),
         ]);
@@ -164,7 +164,7 @@ final class StaffDesk
     {
         $since = now()->subDays(60);
         $opened = SeedCall::where('status', 'open')->where('opened_at', '>=', $since)->get()
-            ->map(fn (SeedCall $c) => ['megaphone', $c->title . ' opened', $c->concept_deadline ? 'Concept notes close ' . $c->concept_deadline->format('j M Y') : 'Seed grant', $c->opened_at, route('seed.calls.show', $c)]);
+            ->map(fn (SeedCall $c) => ['megaphone', $c->title . ' opened', $c->concept_deadline ? 'Concept notes close ' . $c->concept_deadline->format('j M Y') : 'Internal grant', $c->opened_at, route('seed.calls.show', $c)]);
         $posted = self::donor() ? FundingCall::with('donor:id,name,acronym')->where('status', 'open')->where('created_at', '>=', $since)->get()
             ->groupBy(fn (FundingCall $c) => $c->created_at->toDateString())->map(fn (Collection $day) => $day->count() === 1
                 ? ['globe', $day->first()->title, 'New donor call from ' . ($day->first()->donor?->name ?? 'a donor'), $day->first()->created_at, route('calls.show', $day->first())]

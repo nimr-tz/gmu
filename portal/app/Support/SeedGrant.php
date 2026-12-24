@@ -163,7 +163,7 @@ final class SeedGrant
     /** Section E, the applicant declaration: every box must be ticked. Stored in the concept JSON under "declarations". */
     public const DECLARATIONS = [
         'accurate'   => 'I confirm that the information provided in this application is accurate and complete.',
-        'eligible'   => 'I confirm that I meet the eligibility requirements for this seed grant call.',
+        'eligible'   => 'I confirm that I meet the eligibility requirements for this internal grant call.',
         'disclosed'  => 'I have disclosed relevant previous research funding and any potential conflicts of interest.',
         'stage_two'  => 'I understand that shortlisted applicants will be required to submit a full proposal, detailed budget and signed scientific mentor commitment letter during Stage Two.',
     ];

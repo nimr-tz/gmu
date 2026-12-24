@@ -46,7 +46,7 @@
           <tr><td style="padding:28px 32px;">
             <div style="font-size:13px;color:#67676F;">{{ now()->format('l, j M Y') }}</div>
             <h1 style="margin:4px 0 0;font-size:21px;line-height:28px;font-weight:bold;color:#18181B;">GMU weekly digest</h1>
-            <p style="margin:4px 0 0;font-size:14px;line-height:22px;color:#3F3F46;">Dear {{ $recipientName }}, here is what needs the Grants Management Unit this week, across the seed grant and donor funding.</p>
+            <p style="margin:4px 0 0;font-size:14px;line-height:22px;color:#3F3F46;">Dear {{ $recipientName }}, here is what needs the Grants Management Unit this week, across the internal grant and donor funding.</p>
 
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:22px;border-collapse:separate;border-spacing:0;">
               <tr>

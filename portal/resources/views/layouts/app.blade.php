@@ -59,8 +59,8 @@
             continue; // the account menu at the foot holds notifications and the profile
         }
         if ($external && in_array($heading, ['Grants', 'My grants'], true)) {
-            $heading = 'Seed grant (internal)';
-            $items = array_map(fn ($i) => $i[0] === 'Calls' ? array_replace($i, [0 => 'Seed grant calls']) : $i, $items);
+            $heading = 'Internal grants';
+            $items = array_map(fn ($i) => $i[0] === 'Calls' ? array_replace($i, [0 => 'Internal grant calls']) : $i, $items);
         }
         $panel[$heading] = [$external ? (\App\Support\DonorNav::MARKS[$heading] ?? null) : null, $items];
     }

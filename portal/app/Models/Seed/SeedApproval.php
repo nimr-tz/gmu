@@ -28,6 +28,6 @@ class SeedApproval extends Model
 
     public function auditLabel(): string
     {
-        return 'Seed grant approval (' . $this->level . ') for ' . ($this->application?->reference ?? '#' . $this->seed_application_id);
+        return 'Internal grant approval (' . $this->level . ') for ' . ($this->application?->reference ?? '#' . $this->seed_application_id);
     }
 }

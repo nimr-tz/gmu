@@ -5,7 +5,7 @@
     Part of dashboard/index. Expects $piles (GmuDesk::piles()) and $open, the pile to open on.
 --}}
 @php
-    $parts = ['seed' => 'Seed grant', 'donor' => 'Donor funding'];
+    $parts = ['seed' => 'Internal grant', 'donor' => 'Donor funding'];
     // Each stage's hue, as in the bar on the band.
     $hues = ['concept' => 'bg-blue-100 text-blue-700', 'proposal' => 'bg-pink-100 text-pink-700', 'approval' => 'bg-sky-100 text-sky-700', 'donor' => 'bg-violet-100 text-violet-700'];
     // How long a row has waited on GMU, in whole days.

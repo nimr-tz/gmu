@@ -46,7 +46,7 @@
                 @endcan
             @endif
             @if($runsSeed)
-                <a href="{{ route('seed.calls.create') }}" class="{{ $ghost }} bg-white text-office hover:bg-office-soft"><x-icon name="plus" class="size-4" />New seed grant call</a>
+                <a href="{{ route('seed.calls.create') }}" class="{{ $ghost }} bg-white text-office hover:bg-office-soft"><x-icon name="plus" class="size-4" />New internal grant call</a>
             @endif
         </div>
     </div>

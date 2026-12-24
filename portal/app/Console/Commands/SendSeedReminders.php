@@ -12,7 +12,7 @@ class SendSeedReminders extends Command
 {
     protected $signature = 'gmu:seed-reminders {--dry-run : Count what would be sent without sending}';
 
-    protected $description = 'Remind seed grant reviewers, applicants and GMU of deadlines that are near or missed.';
+    protected $description = 'Remind internal grant reviewers, applicants and GMU of deadlines that are near or missed.';
 
     private const LABELS = [
         'review-due'   => 'review due soon',
@@ -33,7 +33,7 @@ class SendSeedReminders extends Command
                 $this->line(sprintf('  %d × %s', $count, self::LABELS[$kind]));
             }
         }
-        $this->info(($dryRun ? '[dry run] ' : '') . array_sum($counts) . ' seed grant reminder(s)' . ($dryRun ? ' due.' : ' sent.'));
+        $this->info(($dryRun ? '[dry run] ' : '') . array_sum($counts) . ' internal grant reminder(s)' . ($dryRun ? ' due.' : ' sent.'));
 
         return self::SUCCESS;
     }

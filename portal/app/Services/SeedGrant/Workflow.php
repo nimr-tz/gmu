@@ -417,7 +417,7 @@ class Workflow
         $application->unsetRelation('assignments');
 
         $this->tell($reviewer, 'seed_review', 'Review request: ' . $application->reference,
-            'GMU has asked you to review a seed grant ' . $stage . '. First declare whether you have any conflict of interest.', $application);
+            'GMU has asked you to review an internal grant ' . $stage . '. First declare whether you have any conflict of interest.', $application);
 
         return $assignment;
     }
@@ -581,7 +581,7 @@ class Workflow
                 $existing ? $existing->update($fields) : $application->assignments()->create($fields + ['stage' => 'concept', 'reviewer_id' => $user->id]);
 
                 $this->tell($user, 'seed_review', 'Review request: ' . $application->reference,
-                    'GMU has asked you to review ' . ($application->call->form()->scored('concept') ? 'and mark ' : '') . 'a seed grant concept note as Reviewer ' . $label . '. ' . $this->timeGiven($ends) . ' If you cannot review it, say so on the review page so GMU can ask someone else.', $application);
+                    'GMU has asked you to review ' . ($application->call->form()->scored('concept') ? 'and mark ' : '') . 'an internal grant concept note as Reviewer ' . $label . '. ' . $this->timeGiven($ends) . ' If you cannot review it, say so on the review page so GMU can ask someone else.', $application);
             }
 
             $application->status = SeedGrant::CONCEPT_REVIEW;
@@ -1470,7 +1470,7 @@ class Workflow
                 try {
                     Mail::to($user->email)->send($mail);
                 } catch (Throwable $e) {
-                    Log::warning('Seed grant email not sent', ['type' => $type, 'user_id' => $user->id, 'reason' => $e->getMessage()]);
+                    Log::warning('Internal grant email not sent', ['type' => $type, 'user_id' => $user->id, 'reason' => $e->getMessage()]);
                 }
             }
         };

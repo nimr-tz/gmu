@@ -98,7 +98,7 @@ class EmptyAndNotYourTurnTest extends TestCase
         $page = fn () => $this->actingAs($viewer)->get(route('dashboard'))->assertOk();
 
         // The call, its date and how many notes came in (a draft is not received); nobody's title or name.
-        $page()->assertSee('1 call is open')->assertSee($call->concept_deadline->format('j M Y'))->assertSee('How far the seed grants have come')
+        $page()->assertSee('1 call is open')->assertSee($call->concept_deadline->format('j M Y'))->assertSee('How far the internal grants have come')
             ->assertSee('You have no application running')->assertDontSee('Malaria in pregnancy')->assertDontSee($other->name)->assertDontSee('Projects awarded');
         $this->assertSame(1, \App\Support\StaffDesk::standing()->first()['received']);
 

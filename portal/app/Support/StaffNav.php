@@ -74,7 +74,7 @@ final class StaffNav
      */
     public static function groups(User $user): array
     {
-        $calls = [['Seed grant calls', route('seed.calls.index'), 'megaphone', 'seed.calls.*|seed.call', null, false]];
+        $calls = [['Internal grant calls', route('seed.calls.index'), 'megaphone', 'seed.calls.*|seed.call', null, false]];
         $home = [
             ['Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false],
             ['My grants', route('my-grants'), 'file-text', 'my-grants', null, false],

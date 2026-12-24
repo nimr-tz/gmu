@@ -97,7 +97,7 @@ class SendWeeklyDigest extends Command
         FundingCall::with('donor')->where('status', 'open')->get()->filter(fn ($c) => $soon($c->deadline))
             ->each(fn ($c) => $rows->push(['label' => trim(($c->donor?->acronym ?: $c->donor?->name) . ' ' . $c->title) . ' call closes', 'ref' => null, 'due' => $c->deadline]));
         SeedCall::where('status', 'open')->get()->filter(fn ($c) => $soon($c->concept_deadline))
-            ->each(fn ($c) => $rows->push(['label' => 'Seed grant concept notes close', 'ref' => $c->title, 'due' => $c->concept_deadline]));
+            ->each(fn ($c) => $rows->push(['label' => 'Internal grant concept notes close', 'ref' => $c->title, 'due' => $c->concept_deadline]));
 
         return $rows->sortBy(fn ($row) => $row['due']->timestamp)->values()->all();
     }

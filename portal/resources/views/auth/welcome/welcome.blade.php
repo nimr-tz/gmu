@@ -11,7 +11,7 @@
 
     <ul class="mt-8 flex flex-col gap-3">
         @foreach([
-            ['award', 'NIMR’s own grants', 'Funding the Institute opens to its scientists, from seed grants onwards.', 'bg-blue-50 text-blue-700'],
+            ['award', 'NIMR’s own grants', 'Internal grants the Institute opens to its own scientists.', 'bg-blue-50 text-blue-700'],
             ['building', 'Awards from funders and partners', 'Grants from donors and research partners around the world, managed with the GMU.', 'bg-sky-50 text-sky-700'],
             ['clipboard-check', 'Every step in one place', 'From the first call to the final report: applications, review, approval and reporting.', 'bg-violet-50 text-violet-700'],
         ] as [$icon, $head, $body, $chip])

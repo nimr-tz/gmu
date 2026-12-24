@@ -62,7 +62,7 @@ class SeedCall extends Model
 
     public function auditLabel(): string
     {
-        return 'Seed grant call ' . $this->fiscal_year;
+        return 'Internal grant call ' . $this->fiscal_year;
     }
 
     public function applications()

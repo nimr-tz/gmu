@@ -192,7 +192,7 @@ class NotificationsTest extends TestCase
         $this->inReview('2026-12-03');
         $this->travelTo($this->eat('2026-12-04 07:00'));
 
-        $this->artisan('gmu:seed-reminders --dry-run')->expectsOutputToContain('[dry run] 2 seed grant reminder(s) due.')->assertSuccessful();
+        $this->artisan('gmu:seed-reminders --dry-run')->expectsOutputToContain('[dry run] 2 internal grant reminder(s) due.')->assertSuccessful();
 
         $this->assertSame(0, GmuNotification::count());
         Mail::assertNothingSent();

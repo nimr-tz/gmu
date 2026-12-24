@@ -54,7 +54,7 @@
             </div>
             @if($parts->count() > 1)
                 <p class="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[13px] text-blue-50">
-                    <span class="flex items-center gap-2"><span class="size-2.5 rounded-full bg-white" aria-hidden="true"></span>NIMR seed grant <b class="font-semibold tabular-nums">{{ $parts['seed'] }}</b></span>
+                    <span class="flex items-center gap-2"><span class="size-2.5 rounded-full bg-white" aria-hidden="true"></span>NIMR internal grant <b class="font-semibold tabular-nums">{{ $parts['seed'] }}</b></span>
                     <span class="flex items-center gap-2"><span class="size-2.5 rounded-full bg-violet-200" aria-hidden="true"></span>Donor funding <b class="font-semibold tabular-nums">{{ $parts['donor'] }}</b></span>
                 </p>
             @endif
@@ -109,8 +109,8 @@
             <a href="{{ route('seed.calls.index') }}" class="group flex flex-col items-start justify-center gap-1.5 rounded-[18px] border border-border bg-card px-6 py-6 shadow-lift transition-shadow hover:shadow-pop">
                 <span class="mb-1 grid size-11 place-items-center rounded-xl bg-primary-soft text-primary"><x-icon name="file-text" class="size-6" /></span>
                 <b class="text-[16px] font-semibold tracking-[-0.01em]">You have no application running</b>
-                <span class="text-[13.5px] leading-snug text-muted-foreground">A seed grant starts with a short concept note.</span>
-                <span class="mt-1.5 inline-flex items-center gap-1 text-[13.5px] font-medium text-primary group-hover:underline">See the seed grant calls<x-icon name="arrow-right" class="size-3.5" /></span>
+                <span class="text-[13.5px] leading-snug text-muted-foreground">An internal grant starts with a short concept note.</span>
+                <span class="mt-1.5 inline-flex items-center gap-1 text-[13.5px] font-medium text-primary group-hover:underline">See the internal grant calls<x-icon name="arrow-right" class="size-3.5" /></span>
             </a>
         @endif
     </div>
@@ -122,7 +122,7 @@
                 <div><h2 id="open-title" class="text-[17px] font-semibold tracking-[-0.015em]">Open calls</h2><p class="mt-0.5 text-[13px] text-muted-foreground">The first to close comes first</p></div>
                 @if($parts->count() > 1)
                     <div class="flex gap-0.5 rounded-[10px] bg-gray-200/70 p-[3px]" role="group" aria-label="Show calls">
-                        @foreach(['all' => ['All', $n], 'seed' => ['Seed grant', $parts['seed']], 'donor' => ['Donor', $parts['donor']]] as $key => [$label, $count])
+                        @foreach(['all' => ['All', $n], 'seed' => ['Internal grant', $parts['seed']], 'donor' => ['Donor', $parts['donor']]] as $key => [$label, $count])
                             <button type="button" x-on:click="part = '{{ $key }}'" :aria-pressed="part === '{{ $key }}'" :class="part === '{{ $key }}' ? 'bg-card text-foreground shadow-xs' : 'text-gray-600 hover:text-foreground'" class="inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-medium">{{ $label }}<span class="text-[12px] tabular-nums text-muted-foreground">{{ $count }}</span></button>
                         @endforeach
                     </div>
@@ -145,7 +145,7 @@
         {{-- How far each running call has come: totals only --}}
         @if($standing->isNotEmpty())
             <section aria-labelledby="far-title" class="overflow-hidden rounded-[16px] border border-border">
-                <header class="border-b border-border bg-muted px-5 py-3.5"><h2 id="far-title" class="text-[17px] font-semibold tracking-[-0.015em]">How far the seed grants have come</h2><p class="mt-0.5 text-[13px] text-muted-foreground">Concept notes in each open call</p></header>
+                <header class="border-b border-border bg-muted px-5 py-3.5"><h2 id="far-title" class="text-[17px] font-semibold tracking-[-0.015em]">How far the internal grants have come</h2><p class="mt-0.5 text-[13px] text-muted-foreground">Concept notes in each open call</p></header>
                 @foreach($standing as $row)
                     @php $cells = [['Being decided', $row['deciding'], 'bg-review', 'text-review-ink'], ['Shortlisted', $row['shortlisted'], 'bg-primary', 'text-blue-700'], ['Not taken forward', $row['out'], 'bg-gray-300', 'text-gray-600']]; @endphp
                     <div class="bg-card px-5 py-5 {{ $loop->last ? '' : 'border-b border-border' }}">
@@ -181,7 +181,7 @@
     @if($funded->isNotEmpty())
         <section aria-labelledby="funded-title">
             <h2 id="funded-title" class="text-[17px] font-semibold tracking-[-0.015em]">Projects awarded</h2>
-            <p class="mt-0.5 text-[13px] text-muted-foreground">Seed grants and donor awards with a signed agreement, the latest first</p>
+            <p class="mt-0.5 text-[13px] text-muted-foreground">Internal grants and donor awards with a signed agreement, the latest first</p>
             <ul class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 @foreach($funded as $project)
                     <li class="{{ $project['hue'] }} flex flex-col justify-between gap-5 rounded-[16px] bg-tint-ink p-5 text-white">

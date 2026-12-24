@@ -153,7 +153,7 @@
     </div>
 @else
     {{-- Staff: the calls they can apply to, and earlier ones (the owner's "Staff Pages" design, its blue band). --}}
-    <x-staff-list title="Seed grant calls" :description="($n = $calls->filter->acceptingConceptNotes()->count()) ? 'NIMR’s own grants. ' . $n . ($n === 1 ? ' is' : ' are') . ' taking concept notes now.' : 'NIMR’s own grants. None is taking concept notes right now.'" :tabs="$filters" :active="$here" :total="count($filters) > 2 ? $total : 0">
+    <x-staff-list title="Internal grant calls" :description="($n = $calls->filter->acceptingConceptNotes()->count()) ? 'NIMR’s own grants. ' . $n . ($n === 1 ? ' is' : ' are') . ' taking concept notes now.' : 'NIMR’s own grants. None is taking concept notes right now.'" :tabs="$filters" :active="$here" :total="count($filters) > 2 ? $total : 0">
     <div>
         @if($calls->isEmpty())
             <section class="rounded-2xl border border-border bg-card px-6 py-12 text-center shadow-pop">

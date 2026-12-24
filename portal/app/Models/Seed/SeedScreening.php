@@ -85,6 +85,6 @@ class SeedScreening extends Model
 
     public function auditLabel(): string
     {
-        return 'Seed grant screening for ' . ($this->application?->reference ?? '#' . $this->seed_application_id);
+        return 'Internal grant screening for ' . ($this->application?->reference ?? '#' . $this->seed_application_id);
     }
 }
