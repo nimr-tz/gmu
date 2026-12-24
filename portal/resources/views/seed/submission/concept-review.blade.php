@@ -53,7 +53,7 @@
             @elseif($live && $left->isNotEmpty())
                 <div class="{{ $band }} border-danger-line bg-danger-soft">
                     <div><p class="{{ $bandKey }} text-danger-ink">Pick a new Reviewer {{ $left->keys()->join(' and ') }}</p>
-                        <p class="mt-0.5 text-[13.5px] text-gray-700">@foreach($left as $a){{ $a->reviewer->name }} {{ $a->leftBecause() }}{{ $a->released_at ? ', by ' . $a->due_at->format('j M Y H:i') . ' EAT' : '' }}{{ $a->decline_note ? ': “' . $a->decline_note . '”' : '.' }} @endforeach The note is back with you: pick someone else on the right.@if($firstEnd) Reviewer {{ $firstEnd->label }} still has it, until {{ $firstEnd->due_at->format('j M Y H:i') }} EAT.@endif</p></div>
+                        <p class="mt-0.5 text-[13.5px] text-gray-700">@foreach($left as $a){{ $a->reviewer->name }} {{ $a->leftBecause() }}{{ $a->released_at ? ', by ' . $a->due_at->format('j M Y H:i') . ' EAT' : '' }}{{ $a->decline_note ? ': “' . $a->decline_note . '”' : '.' }} @endforeach The note is back with you: pick someone else on the right.@if($firstEnd) Reviewer {{ $firstEnd->label }} still has it; their time {{ $firstEnd->timeIsUp() ? 'ended' : 'ends' }} at {{ $firstEnd->due_at->format('j M Y H:i') }} EAT.@endif</p></div>
                 </div>
             @elseif($live)
                 <div class="{{ $band }} border-violet-200 bg-violet-50">
@@ -61,7 +61,8 @@
                         <p class="mt-0.5 text-[13.5px] text-gray-700">
                             @if($firstEnd)
                                 @php $together = $waitingOn->count() === 2 && $waitingOn->pluck('due_at')->map->format('YmdHi')->unique()->count() === 1; @endphp
-                                {{ $together ? 'Both reviewers’ time ends' : ($waitingOn->count() === 2 ? 'Time ends first for Reviewer ' . $firstEnd->label . ',' : 'Reviewer ' . $firstEnd->label . '’s time ends') }} at {{ $firstEnd->due_at->format('j M Y H:i') }} EAT. If they have not submitted, the note comes back here for someone else.
+                                @php $up = $firstEnd->timeIsUp(); $ends = $up ? 'ended' : 'ends'; @endphp
+                                {{ $together ? 'Both reviewers’ time ' . $ends : ($waitingOn->count() === 2 ? 'Time ' . $ends . ' first for Reviewer ' . $firstEnd->label . ',' : 'Reviewer ' . $firstEnd->label . '’s time ' . $ends) }} at {{ $firstEnd->due_at->format('j M Y H:i') }} EAT. {{ $up ? 'They can still submit, or you can withdraw them on the right and pick someone else.' : '' }}
                             @endif
                             @if($empty->isNotEmpty()) Reviewer {{ $empty->join(' and ') }}’s place is empty: pick someone on the right.@endif
                         </p></div>
@@ -107,7 +108,7 @@
                             @if($working && $a->due_at)
                                 <div>
                                     <x-countdown :to="$a->due_at" hours :tones="['text-violet-700', 'text-warn-ink', 'text-danger-ink']" class="text-[26px] font-semibold" />
-                                    <p class="text-[12.5px] text-muted-foreground">Sent {{ $a->sent_at?->format('j M H:i') }}{{ $a->opened_at ? ' · opened ' . $a->opened_at->format('j M H:i') : '' }} · time ends {{ $a->due_at->format('j M H:i') }} EAT</p>
+                                    <p class="text-[12.5px] text-muted-foreground">Sent {{ $a->sent_at?->format('j M H:i') }}{{ $a->opened_at ? ' · opened ' . $a->opened_at->format('j M H:i') : '' }} · time {{ $a->timeIsUp() ? 'ended' : 'ends' }} {{ $a->due_at->format('j M H:i') }} EAT</p>
                                 </div>
                             @endif
                             @if($review)

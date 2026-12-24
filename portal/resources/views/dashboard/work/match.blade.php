@@ -39,7 +39,7 @@
                     @if($slot)
                         <div class="flex min-h-[64px] items-center gap-3 rounded-2xl bg-gray-100 px-4 py-3">
                             <span class="grid size-9 shrink-0 place-items-center rounded-full bg-gray-300 text-[14px] font-semibold text-gray-800">{{ $label }}</span>
-                            <div class="min-w-0"><p class="truncate text-[14.5px] font-semibold">{{ $slot->reviewer?->name }}</p><p class="text-[12.5px] text-muted-foreground">{{ $slot->submittedIn($round) ? 'Review is in' : ($slot->due_at ? 'Has it until ' . $slot->due_at->format('j M Y H:i') : 'Already has it') }}</p></div>
+                            <div class="min-w-0"><p class="truncate text-[14.5px] font-semibold">{{ $slot->reviewer?->name }}</p><p class="text-[12.5px] text-muted-foreground">{{ $slot->submittedIn($round) ? 'Review is in' : ($slot->due_at ? ($slot->timeIsUp() ? 'Still has it; time ended ' : 'Has it until ') . $slot->due_at->format('j M Y H:i') : 'Already has it') }}</p></div>
                         </div>
                     @else
                         <button type="button" x-on:click="pick['{{ $label }}'] = null" class="flex min-h-[64px] items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left transition-colors"

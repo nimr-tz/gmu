@@ -125,7 +125,7 @@ class SeedGrantNotice extends Mailable
             $kind === 'action'   => [['Award', S::tzs($application->approved_amount)], ['Project', $application->title]],
             // A concept note: this reviewer's own 48 hours; a full proposal: the round's due day.
             $kind === 'review'   => [($own = $application->assignments()->where('reviewer_id', $user->id)->where('stage', 'concept')->active()->latest('id')->first()?->due_at) && $round?->stage === 'concept'
-                ? ['Your time ends', $own->format('j M Y H:i') . ' EAT']
+                ? [$own->isPast() ? 'Your time ended' : 'Your time ends', $own->format('j M Y H:i') . ' EAT']
                 : ($round?->due_at ? ['Review due', $round->due_at->format('j M Y')] : null)],
             $kind === 'deadline' => [($due = NotificationLook::deadline($application)) ? ['Deadline', $due] : null],
             $type === 'seed_reviews_late' => [$round?->due_at ? ['Reviews were due', $round->due_at->format('j M Y')] : null],

@@ -186,7 +186,7 @@ export default (config) => ({
                 if (sent === JSON.stringify(this.data())) { this.dirty = false; this.saveState = 'saved'; this.forget(); }
                 else this.again = true;
             } else if ([401, 419].includes(answer.status)) this.saveState = 'signedout';
-            else if (answer.status === 410) return this.timeUp();
+            else if (answer.status === 410) return this.gone();
             else if (answer.status === 422) {
                 this.problem = Object.values((await answer.json()).errors ?? {})[0]?.[0] ?? '';
                 this.saveState = 'refused';
@@ -213,7 +213,7 @@ export default (config) => ({
     },
     problem: '',
     // Their time ran out: the note is back with GMU, and My reviews says so.
-    timeUp() {
+    gone() {
         this.leaving = true;
         clearTimeout(this.timer);
         this.forget();

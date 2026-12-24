@@ -672,48 +672,91 @@ class ConceptReviewTest extends TestCase
         $this->assertSame(0, array_sum($reminders->clocks()));
 
         $this->travel(2)->hours();   // 25 hours: 23 left for both, and B has not opened it
-        $this->assertSame(['review-released' => 0, 'review-left' => 2, 'review-unopened' => 1], $reminders->clocks());
+        $this->assertSame(['review-over' => 0, 'review-left' => 2, 'review-unopened' => 1], $reminders->clocks());
         $this->assertStringContainsString('Reviewer B', $this->gmu->notifications()->latest('id')->first()->message);
         $this->assertStringContainsString('by 16 Dec 2026 09:00 EAT', $this->a->notifications()->latest('id')->first()->message);
         $this->assertSame(0, array_sum($reminders->clocks()));   // each once
     }
 
-    public function test_a_note_not_submitted_in_48_hours_goes_back_to_gmu_for_someone_else(): void
+    public function test_when_the_48_hours_end_the_reviewer_keeps_the_note_and_can_still_submit(): void
     {
         $this->send(['A' => $this->a->id, 'B' => $this->b->id]);
         $this->review('A');                                                       // A is in time
         $b = $this->slot('B');
         $save = fn (array $data) => $this->actingAs($this->b)->putJson(route('seed.reviews.save', $b), $data);
-        $save(['action' => 'draft', 'marks' => self::MARKS])->assertOk();         // B marks it all, but never submits
+        $save(['action' => 'draft', 'marks' => self::MARKS])->assertOk();
 
-        $this->travel(48)->hours();
-        $this->artisan('gmu:seed-review-clocks')->assertSuccessful();
-        $b->refresh();
-        $this->assertNotNull($b->released_at);
-        $this->assertFalse($b->isActive());
-        $this->assertNotNull($this->slot('A')->submittedIn($this->application->fresh()->openRound('concept')));   // a submitted review stays
-        $this->assertSame([1, 0], [$this->told($this->b, 'seed_review_withdrawn'), $this->told($this->a, 'seed_review_withdrawn')]);
-        $this->assertStringContainsString('Pick someone else as Reviewer B', $this->gmu->notifications()->where('type', 'seed_conflict')->sole()->message);
-        $this->assertSame(0, app(Workflow::class)->releaseOverdue());             // once
+        $this->travel(50)->hours();
+        $reminders = app(Reminders::class);
+        $this->assertSame(['review-over' => 2, 'review-left' => 0, 'review-unopened' => 0], $reminders->clocks());   // B and GMU
+        $this->assertSame(0, array_sum($reminders->clocks()));                    // once
+        $this->assertTrue($b->fresh()->isActive());
+        $this->assertSame(0, $this->told($this->b, 'seed_review_withdrawn'));
+        $this->assertStringContainsString('you can still submit your review', $this->b->notifications()->latest('id')->first()->message);
+        $this->assertStringContainsString('can still submit', $this->gmu->notifications()->where('type', 'seed_reviews_late')->sole()->message);
 
-        // B is told plainly, and can neither open, save nor submit it.
-        $this->actingAs($this->b)->get(route('seed.reviews.show', $b))->assertRedirect(route('seed.reviews.index'));
-        $this->get(route('seed.reviews.index'))->assertOk()->assertSee('Your time on that note ended')->assertSee('gone back to GMU')->assertSee('Nothing to review right now');
-        $save(['action' => 'draft', 'marks' => []])->assertStatus(410);
-        $save(['action' => 'submit', 'comments' => 'Late.', 'marks' => self::MARKS])->assertStatus(410);
-        $this->assertSame(1, SeedReview::whereNotNull('submitted_at')->count());
-
-        // GMU sees why the place is empty and picks again. The same person may be asked: their marks are still there.
+        // The clock stays at zero, on both sides, and the note is still theirs.
+        $this->actingAs($this->b)->get(route('seed.reviews.index'))->assertOk()->assertSee('00:00:00')->assertSee('You can still submit')->assertDontSee('Nothing to review right now');
+        $this->get(route('seed.reviews.show', $b))->assertOk()->assertSee('00:00:00')->assertSee('Time is up');
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()
-            ->assertSee('Pick a new Reviewer B')->assertSee('did not submit in 48 hours')->assertSee('Send to Reviewer B')->assertSee('Ran out of time on this note before')
-            ->assertDontSee($this->b->name . ' · seen by GMU only');   // their unfinished review is not shown as Reviewer B's
-        $this->assertSame('Pick a reviewer', \App\Support\GmuNext::step($this->application->fresh(), app(Workflow::class))[0]);
-        $this->send(['B' => $this->b->id])->assertSessionHasNoErrors();
-        $again = $this->slot('B');
-        $this->assertTrue($again->due_at->eq(now()->addHours(48)) && $again->released_at === null);
-        $this->assertSame(12.0, (float) SeedReview::where('seed_reviewer_assignment_id', $again->id)->sole()->question_scores['problem']);
+            ->assertSee('00:00:00')->assertSee('time ended at 16 Dec 2026 09:00 EAT')->assertSee('They can still submit')->assertDontSee('Pick a new Reviewer');
+        $this->assertNotSame('Pick a reviewer', \App\Support\GmuNext::step($this->application->fresh(), app(Workflow::class))[0] ?? null);
+
+        $save(['action' => 'draft', 'marks' => self::MARKS])->assertOk();
         $this->review('B');
         $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()->assertSee('Both reviews are in');
+    }
+
+    public function test_gmu_can_still_replace_a_reviewer_whose_time_is_up(): void
+    {
+        $this->send(['A' => $this->a->id, 'B' => $this->b->id]);
+        $this->travel(50)->hours();
+        $this->actingAs($this->gmu)->delete(route('seed.submissions.unassign', [$this->application, $this->slot('B')]))->assertSessionHasNoErrors();
+        $c = $this->user('research_scientist', ['is_reviewer' => true]);
+        $this->send(['B' => $c->id])->assertSessionHasNoErrors();
+        $this->assertSame($c->id, $this->slot('B')->reviewer_id);
+    }
+
+    public function test_notes_taken_back_before_go_to_the_same_reviewer_unless_replaced(): void
+    {
+        $this->send(['A' => $this->a->id, 'B' => $this->b->id]);
+        [$a, $b] = [$this->slot('A'), $this->slot('B')];
+        $this->travel(50)->hours();
+        SeedReviewerAssignment::query()->update(['removed_at' => now(), 'released_at' => now()]);   // as the portal used to
+        $c = $this->user('research_scientist', ['is_reviewer' => true]);
+        $this->application->assignments()->create(['stage' => 'concept', 'reviewer_id' => $c->id, 'label' => 'A', 'coi_status' => 'none', 'assigned_by' => $this->gmu->id, 'sent_at' => now(), 'due_at' => now()->addHours(48)]);
+
+        (require database_path('migrations/2026_12_24_100000_return_concept_notes_taken_back.php'))->up();
+
+        $this->assertFalse($a->fresh()->isActive());                              // GMU has given A's place to someone else
+        $this->assertTrue($b->fresh()->isActive());
+        $this->assertTrue($b->fresh()->due_at->eq($b->due_at));                   // still at 00:00:00
+        $this->actingAs($this->b)->get(route('seed.reviews.show', $b))->assertOk()->assertSee('Time is up');
+        $this->actingAs($this->a)->get(route('seed.reviews.show', $a))->assertRedirect(route('seed.reviews.index'));
+
+        $reminders = app(Reminders::class);
+        $this->assertSame(2, $reminders->clocks()['review-over']);
+        $this->assertStringContainsString('It is with you again', $this->b->notifications()->latest('id')->first()->message);
+        $this->assertStringContainsString('do not need to pick someone else', $this->gmu->notifications()->where('type', 'seed_reviews_late')->sole()->message);
+        $this->assertNull($b->fresh()->released_at);
+        $this->assertSame(0, array_sum($reminders->clocks()));
+    }
+
+    public function test_a_reviewer_who_said_no_or_was_withdrawn_is_never_given_the_note_back(): void
+    {
+        $this->send(['A' => $this->a->id, 'B' => $this->b->id]);
+        [$a, $b] = [$this->slot('A'), $this->slot('B')];
+        $this->actingAs($this->a)->post(route('seed.reviews.decline', $a), ['decline_note' => 'I know who wrote it.'])->assertSessionHasNoErrors();
+        $this->actingAs($this->gmu)->delete(route('seed.submissions.unassign', [$this->application, $b]))->assertSessionHasNoErrors();
+
+        (require database_path('migrations/2026_12_24_100000_return_concept_notes_taken_back.php'))->up();
+
+        $this->assertFalse($a->fresh()->isActive());
+        $this->assertFalse($b->fresh()->isActive());
+        $this->assertNotNull($a->fresh()->declined_at);
+        $this->assertSame(['A', 'B'], $this->application->fresh()->leftPlaces()->keys()->all());   // still GMU's to replace
+        $this->travel(50)->hours();
+        $this->assertSame(0, array_sum(app(Reminders::class)->clocks()));
     }
 
     public function test_reviewers_sort_what_is_left_and_the_urgent_one_stays_first_above(): void
@@ -743,20 +786,6 @@ class ConceptReviewTest extends TestCase
         $page = $this->get(route('seed.reviews.index', ['show' => 'marked']))->assertOk()->assertSee("reviewList('time', 'marked')", false)
             ->assertSee('Marked, not submitted')->assertSee('Not started')->assertSee('Quickest to read');
         $page->assertSee("only('new')", false)->assertDontSee("only('started')", false)->assertDontSee('Notes of the same call together');
-    }
-
-    public function test_time_up_holds_even_when_the_scheduler_is_late(): void
-    {
-        $this->send(['A' => $this->a->id, 'B' => $this->b->id]);
-        $a = $this->slot('A');
-        $this->travel(48 * 3600 - 1)->seconds();
-        $this->actingAs($this->a)->get(route('seed.reviews.show', $a))->assertOk()->assertSee('00:00:01');
-        $this->travel(1)->seconds();
-        $this->actingAs($this->a)->put(route('seed.reviews.save', $a), ['action' => 'submit', 'comments' => 'Late.', 'marks' => self::MARKS])->assertRedirect(route('seed.reviews.index'));
-        $this->assertSame(0, SeedReview::count());
-        $this->assertNotNull($a->fresh()->released_at);
-        $this->actingAs($this->gmu)->get(route('seed.submissions.show', $this->application))->assertOk()->assertSee('Pick a new Reviewer A and B');
-        $this->assertNotNull(SeedReviewerAssignment::where('label', 'B')->sole()->released_at);
     }
 
     public function test_reviewers_see_their_48_hours_counting_down(): void
