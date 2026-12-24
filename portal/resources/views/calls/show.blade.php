@@ -18,7 +18,7 @@
 @endphp
 
 @section('title', $call->title)
-@section('context', (\App\Support\StaffNav::viewing() ? 'Calls · Donor calls · ' : 'Donor funding · Funding calls · ') . $call->reference())
+@section('context', (\App\Support\StaffNav::viewing() ? 'Donor grants · Donor calls · ' : 'Donor funding · Funding calls · ') . $call->reference())
 @if(\App\Support\StaffNav::viewing())@section('topbar-colour', ($stTone === 'neutral' ? 'tint-closed' : 'tint-4') . ' bg-tint-ink')@endif
 @section('band', DonorLook::band($user))
 

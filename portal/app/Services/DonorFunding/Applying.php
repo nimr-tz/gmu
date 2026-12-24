@@ -405,7 +405,7 @@ class Applying
         if ($left = $a->comments()->whereNull('answer')->count()) {
             throw new DomainException('Say what you changed for every comment. ' . $left . ($left === 1 ? ' is' : ' are') . ' still empty.');
         }
-        if (! $a->files->contains(fn (DonorFile $f) => $f->created_at->gte($a->comments_sent_at))) {
+        if (! $a->files->contains(fn (DonorFile $f) => $f->created_at->gt($a->comments_sent_at))) {
             throw new DomainException('Upload the new version of the proposal or the budget before you send it back.');
         }
         $a->forceFill(['answered_at' => now()]);

@@ -50,7 +50,7 @@ class EmptyAndNotYourTurnTest extends TestCase
         $this->assertLessThan(500, $this->actingAs($gmu)->get(route('seed.submissions.index'))->status());
     }
 
-    public function test_the_staff_side_panel_leads_with_their_own_applications(): void
+    public function test_the_staff_side_panel_is_plain_links(): void
     {
         config(['gmu.external_grants' => true]);
         $staff = $this->staff();
@@ -61,25 +61,18 @@ class EmptyAndNotYourTurnTest extends TestCase
         $empty = $panel();
         $this->assertStringNotContainsString('Step ', $empty);
         $this->assertStringContainsString(route('my-grants'), $empty);
-        $this->assertStringContainsString('Donor calls', $empty);
+        $this->assertMatchesRegularExpression('/Dashboard.*My work.*My grants.*Internal grants.*Internal grant calls.*Donor grants.*Donor calls/s', strip_tags($empty));
         $this->assertStringContainsString('Regular calls', $empty);
         $this->assertStringContainsString('Join a team', $empty);
         $this->assertStringNotContainsString('My awards', $empty);
         $this->assertStringNotContainsString('My reports', $empty);
 
         $a = SeedApplication::forceCreate(['seed_call_id' => $call->id, 'pi_id' => $staff->id, 'reference' => 'SG-2627-001', 'title' => 'Malaria in pregnancy', 'status' => S::DRAFT]);
+        // Plain links for now: their applications are on My grants, and Resources is set aside (the owner, 24 Dec 2026).
         $draft = $panel();
-        $this->assertStringContainsString(route('seed.applications.show', $a), $draft);
-        $this->assertStringContainsString('Step 1 of 8', $draft);
-        $this->assertStringContainsString('Concept note due', $draft);
-        $this->assertStringContainsString($call->concept_deadline->format('j M Y'), $draft);
-
-        $a->forceFill(['status' => S::SUBMITTED])->save();
-        $this->assertStringContainsString('With GMU', $panel());
-
-        // A closed one is on My grants, not beside every page.
-        $a->forceFill(['status' => S::CONCEPT_DECLINED])->save();
-        $this->assertStringNotContainsString('SG-2627-001', $panel());
+        $this->assertStringNotContainsString('SG-2627-001', $draft);
+        $this->assertStringNotContainsString('Resources', $draft);
+        $this->actingAs($staff)->get(route('my-grants'))->assertOk()->assertSee('Malaria in pregnancy');
 
         // Someone else never sees it, and GMU keeps the usual entries.
         $a->forceFill(['status' => S::SUBMITTED])->save();

@@ -30,7 +30,7 @@
 @endphp
 
 @section('title', $title)
-@section('context', 'Donor funding · ' . ($mine ? 'My awards' : 'Awards'))
+@section('context', (\App\Support\StaffNav::viewing() ? 'My work · My awards' : 'Donor funding · ' . ($mine ? 'My awards' : 'Awards')))
 @section('band', DonorLook::band($user))
 
 @section('content')

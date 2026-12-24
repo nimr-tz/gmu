@@ -81,7 +81,6 @@
     if ($asStaff) {
         $panel = array_map(fn ($items) => [null, $items], \App\Support\StaffNav::groups($user));
     }
-    $mine = $asStaff ? \App\Support\StaffNav::applications($user) : null;
 
     $link = fn (bool $active) => 'group flex h-8 items-center gap-2.5 rounded-md px-2 text-[13.5px] transition-colors '
         . ($dark ? ($active ? 'bg-office font-medium text-white' : 'text-white/85 hover:bg-white/10 hover:text-white') . ' focus-visible:ring-white'
@@ -119,7 +118,8 @@
         @foreach($panel as $heading => [$mark, $items])
             @continue(empty($items))
             <div>
-                <p class="mb-1 flex items-center gap-1.5 px-2 text-[13px] {{ $dark ? 'text-office-bright' : 'text-muted-foreground' }}">
+                {{-- Staff's Dashboard stands alone, so it needs no heading over it --}}
+                <p class="mb-1 flex items-center gap-1.5 px-2 text-[13px] {{ $asStaff && $heading === 'Home' ? 'sr-only' : '' }} {{ $dark ? 'text-office-bright' : 'text-muted-foreground' }}">
                     @if($mark && ! $dark)<span class="size-1.5 rounded-sm {{ $mark }}" aria-hidden="true"></span>@endif{{ $heading === 'Home' || $mark || $asStaff ? $heading : ucfirst(strtolower($heading)) }}
                 </p>
                 <div class="space-y-px">
@@ -135,7 +135,6 @@
                     @endforeach
                 </div>
             </div>
-            @if($heading === 'Home' && $mine && $mine['shown']->isNotEmpty())<x-staff-applications :applications="$mine" />@endif
         @endforeach
     </nav>
     @endif

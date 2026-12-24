@@ -1,7 +1,7 @@
 @extends('layouts.app')
 {{-- A staff member tells GMU about a call: one they only saw, or one they are in a consortium for (which only GMU sees). --}}
 @section('title', 'Tell GMU about a call')
-@section('context', 'Calls · Tell GMU about a call')
+@section('context', 'Donor grants · Tell GMU about a call')
 @section('topbar-colour', 'bg-primary')
 @section('content')
 <x-donor.band title="Tell GMU about a call" description="Answer one question, then give us the details you have." />

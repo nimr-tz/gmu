@@ -1,7 +1,7 @@
 @extends('layouts.app')
 {{-- Leads who need people, in their words. A consortium's donor and call are never named. --}}
 @section('title', 'Teams looking for people')
-@section('context', 'Calls · Teams looking for people')
+@section('context', 'Donor grants · Teams looking for people')
 @section('topbar-colour', 'bg-primary')
 @section('content')
 <x-donor.band title="Teams looking for people" description="Colleagues need your skills. Offer to join, and they choose." />

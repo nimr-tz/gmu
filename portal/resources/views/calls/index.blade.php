@@ -20,7 +20,7 @@
 @endphp
 
 @section('title', \App\Support\StaffNav::viewing() ? 'Donor calls' : 'Funding calls')
-@section('context', \App\Support\StaffNav::viewing() ? 'Calls · Donor calls' : 'Donor funding · Funding calls')
+@section('context', \App\Support\StaffNav::viewing() ? 'Donor grants · Donor calls' : 'Donor funding · Funding calls')
 @section('band', DonorLook::band(auth()->user()))
 
 @section('content')

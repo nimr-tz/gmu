@@ -148,6 +148,7 @@ class ApplyingTest extends TestCase
     public function test_gmu_and_the_team_see_comments_only_when_sent_and_never_a_reviewers_name(): void
     {
         $a = $this->reviewing();
+        $this->freezeSecond();   // a file from the same second as the comments is not a new version
         [$one, $two] = $a->reviews;
         $this->actingAs($one->reviewer)->postJson(route('donor.reviews.save', $one), ['comments' => ['Half a thought']])->assertOk();
         $this->actingAs($this->gmu)->get(route('donor.proposals.show', $a))->assertOk()->assertDontSee('Half a thought');

@@ -11,8 +11,9 @@ use App\Support\SeedGrant as S;
 use Illuminate\Support\Collection;
 
 /**
- * The Staff side panel (components/staff-applications and the entries under it): the person's
- * own applications still running, each with where it stands and what is due, before any link.
+ * The Staff side panel: plain links only, while people get to know the system (the owner, 24 Dec
+ * 2026). The cards of their running applications (components/staff-applications) and the Resources
+ * group are set aside, not dropped; applications() still feeds the dashboard.
  * Entries that would open an empty page stay out until there is something behind them.
  */
 final class StaffNav
@@ -90,18 +91,18 @@ final class StaffNav
     }
 
     /**
-     * The panel's entries: heading => items as in SeedNav. One Calls group for everyone, seed grant
-     * and donor; the person's own donor work only once there is some.
+     * The panel's entries: heading => items as in SeedNav. Dashboard, then everything that is theirs in
+     * one place, then internal grants and donor grants apart (the owner, 24 Dec 2026).
      */
     public static function groups(User $user): array
     {
         $calls = [['Internal grant calls', route('seed.calls.index'), 'megaphone', 'seed.calls.*|seed.call', null, false]];
-        $home = [
-            ['Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false],
-            ['My grants', route('my-grants'), 'file-text', 'my-grants', null, false],
+        $home = [['Dashboard', route('dashboard'), 'layout-dashboard', 'dashboard', null, false]];
+        $mine = [
+            ['My grants', route('my-grants'), 'file-text', 'my-grants|seed.applications.*|donor.applications.*', null, false],
         ];
         if (! config('gmu.external_grants')) {
-            return ['Home' => $home, 'Calls' => $calls];
+            return ['Home' => $home, 'My work' => $mine, 'Internal grants' => $calls];
         }
 
         $donor = collect(DonorNav::groups($user))->map(fn ($items) => array_map(fn ($i) => [...$i, false], $items));
@@ -110,11 +111,11 @@ final class StaffNav
         $teams = DonorRequest::open()->whereHas('application', fn ($q) => $q->running())->count();
 
         return ['Home' => $home,
-            'Calls' => [...$calls, ['Donor calls', route('calls.index'), 'globe', 'calls.*|donor.apply|donor.tell', null, false],
+            'My work' => [...$mine, ...$own],
+            'Internal grants' => $calls,
+            'Donor grants' => [['Donor calls', route('calls.index'), 'globe', 'calls.*|donor.apply|donor.tell', null, false],
                 ['Regular calls', route('donor.regular'), 'calendar', 'donor.regular*', null, false],
-                ['Join a team', route('donor.teams'), 'users', 'donor.teams', $teams ?: null, false]],
-            'My donor funding' => $own,
-            'Resources' => $donor['Resources'] ?? []];
+                ['Join a team', route('donor.teams'), 'users', 'donor.teams', $teams ?: null, false]]];
     }
 
     /** Whether they lead or work on an award: until then My awards and My reports are empty pages. */

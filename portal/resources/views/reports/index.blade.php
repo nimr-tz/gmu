@@ -22,7 +22,7 @@
 @endphp
 
 @section('title', $title)
-@section('context', 'Donor funding · ' . $title)
+@section('context', (\App\Support\StaffNav::viewing() ? 'My work · ' : 'Donor funding · ') . $title)
 @section('band', DonorLook::band($user))
 
 @section('content')

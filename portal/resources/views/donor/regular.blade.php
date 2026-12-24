@@ -2,7 +2,7 @@
 {{-- Calls that come back every year, or are open all year. Staff ask to be told; GMU keeps the list. --}}
 @php $names = ['January','February','March','April','May','June','July','August','September','October','November','December']; @endphp
 @section('title', 'Regular calls')
-@section('context', ($staff ? 'Calls' : 'Donor funding') . ' · Regular calls')
+@section('context', ($staff ? 'Donor grants' : 'Donor funding') . ' · Regular calls')
 @section('topbar-colour', $staff ? 'bg-primary' : 'bg-office')
 @section('content')
 <x-donor.band :colour="$staff ? 'bg-primary' : 'bg-office'" title="Regular calls" description="These calls are always there, or come back every year. Start preparing early." />
